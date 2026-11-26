@@ -8,17 +8,29 @@
 
 #include <F4SE/API.h>
 #include <F4SE/Interfaces.h>
+#include <RE/Bethesda/TESDataHandler.h>
+#include <RE/Bethesda/TESFile.h>
+#include <RE/Bethesda/TESForms.h>
+#include <RPS/Runtime/SavedForm.h>
 
 #include <Windows.h>
+#include <array>
 #include <cstdint>
 
 namespace rock::weapon_hand_save
 {
     namespace
     {
+        namespace saved_forms = RPS::Runtime::SavedForms;
+        using FormDirectory = saved_forms::EngineFormDirectory<RE::TESDataHandler, RE::TESForm>;
+
         constexpr std::uint32_t kUniqueId = 0x524F434B; // 'ROCK'
         constexpr std::uint32_t kRecordType = 0x484E4453; // 'HNDS'
-        constexpr std::uint32_t kRecordVersion = 1;
+        // Version 2: primary, secondary, right grip and left grip weapons as
+        // saved forms (plugin and local ID), then the flags. Version 1 stored
+        // raw form IDs, resolved through F4SE.
+        constexpr std::uint32_t kRecordVersion = 2;
+        constexpr std::uint32_t kRecordVersionRawIds = 1;
 
         enum Flags : std::uint32_t
         {
@@ -30,8 +42,15 @@ namespace rock::weapon_hand_save
             kLeftGripReversed = 1u << 5,
         };
 
-        // Version 1 layout; a change needs a new version.
+        // The record's forms in their saved order.
         struct Record
+        {
+            std::array<std::uint32_t, 4> forms{}; // primary, secondary, right grip, left grip
+            std::uint32_t flags{};
+        };
+
+        // Version 1 layout, still read.
+        struct RecordV1
         {
             std::uint32_t primaryForm;
             std::uint32_t secondaryForm;
@@ -39,7 +58,7 @@ namespace rock::weapon_hand_save
             std::uint32_t flags;
         };
 
-        static_assert(sizeof(Record) == 20);
+        static_assert(sizeof(RecordV1) == 20);
 
         // No exception crosses the F4SE callback boundary.
         template <class Body>
@@ -70,10 +89,37 @@ namespace rock::weapon_hand_save
                 flags |= kRightGripReversed;
             if (left.reversed)
                 flags |= kLeftGripReversed;
-            const Record record{ hands.primaryForm, hands.secondaryForm, { right.formID, left.formID }, flags };
-            if (!serialization->WriteRecord(kRecordType, kRecordVersion, &record, sizeof(record))) {
-                ROCK_LOG_WARN(Weapon, "Saved weapon hands not written: the co-save refused the record");
+            const Record record{ { hands.primaryForm, hands.secondaryForm, right.formID, left.formID }, flags };
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            if (!handler) {
+                ROCK_LOG_WARN(Weapon, "Saved weapon hands not written: no data handler");
+                return;
             }
+            const FormDirectory directory{ *handler };
+            const auto write = [&](const void* data, const std::uint32_t bytes) {
+                return serialization->WriteRecordData(data, bytes);
+            };
+            if (!serialization->OpenRecord(kRecordType, kRecordVersion)) {
+                ROCK_LOG_WARN(Weapon, "Saved weapon hands not written: the co-save refused the record");
+                return;
+            }
+            for (const auto formID : record.forms) {
+                auto saved = saved_forms::save(formID, directory);
+                if (!saved) {
+                    ROCK_LOG_WARN(Weapon, "Saved weapon hands: form {:08X} names no loaded plugin; saved as none", formID);
+                    saved = saved_forms::SavedForm{};
+                }
+                if (!saved_forms::write(*saved, write)) {
+                    ROCK_LOG_WARN(Weapon, "Saved weapon hands not written: the co-save refused a form");
+                    return;
+                }
+            }
+            if (!serialization->WriteRecordData(record.flags)) {
+                ROCK_LOG_WARN(Weapon, "Saved weapon hands not written: the co-save refused the flags");
+                return;
+            }
+            ROCK_LOG_INFO(Weapon, "Saved weapon hands written version={} primary={:08X} secondary={:08X} grips={:08X}/{:08X}",
+                kRecordVersion, record.forms[0], record.forms[1], record.forms[2], record.forms[3]);
         }
 
         void clear()
@@ -104,6 +150,40 @@ namespace rock::weapon_hand_save
             return 0;
         }
 
+        // Version 1: raw form IDs, resolved through F4SE as before.
+        [[nodiscard]] bool readRawIds(const F4SE::SerializationInterface* serialization, const std::uint32_t length, Record& record)
+        {
+            RecordV1 old{};
+            if (length != sizeof(old) || serialization->ReadRecordData(&old, sizeof(old)) != sizeof(old))
+                return false;
+            record = { { resolve(serialization, old.primaryForm), resolve(serialization, old.secondaryForm),
+                           resolve(serialization, old.gripForm[0]), resolve(serialization, old.gripForm[1]) },
+                old.flags };
+            return true;
+        }
+
+        [[nodiscard]] bool readSavedForms(const F4SE::SerializationInterface* serialization, std::uint32_t length, Record& record)
+        {
+            auto* handler = RE::TESDataHandler::GetSingleton();
+            if (!handler)
+                return false;
+            const FormDirectory directory{ *handler };
+            const auto read = [&](void* data, const std::uint32_t bytes) { return serialization->ReadRecordData(data, bytes); };
+            for (auto& formID : record.forms) {
+                const auto saved = saved_forms::read(read, length);
+                if (!saved)
+                    return false;
+                const auto resolved = saved_forms::resolve(*saved, directory);
+                formID = resolved.formID;
+                if (resolved.status != saved_forms::Status::Resolved && resolved.status != saved_forms::Status::None) {
+                    ROCK_LOG_INFO(Weapon, "Saved weapon hands: {} {:06X} {}", saved->file, saved->id,
+                        saved_forms::statusName(resolved.status));
+                }
+            }
+            return length == sizeof(record.flags) &&
+                   serialization->ReadRecordData(&record.flags, sizeof(record.flags)) == sizeof(record.flags);
+        }
+
         void loadRecords(const F4SE::SerializationInterface* serialization)
         {
             std::uint32_t type = 0, version = 0, length = 0;
@@ -111,23 +191,25 @@ namespace rock::weapon_hand_save
                 if (type != kRecordType)
                     continue;
                 Record record{};
-                if (version != kRecordVersion || length != sizeof(record) ||
-                    serialization->ReadRecordData(&record, sizeof(record)) != sizeof(record)) {
+                const bool read = version == kRecordVersion          ? readSavedForms(serialization, length, record) :
+                                  version == kRecordVersionRawIds ? readRawIds(serialization, length, record) :
+                                                                         false;
+                if (!read) {
                     ROCK_LOG_WARN(Weapon, "Saved weapon hands unreadable version={} length={}", version, length);
                     continue;
                 }
+                ROCK_LOG_INFO(Weapon, "Saved weapon hands read version={} primary={:08X} secondary={:08X} grips={:08X}/{:08X}",
+                    version, record.forms[0], record.forms[1], record.forms[2], record.forms[3]);
                 native_hand_equipment::restoreHands({
-                    .primaryForm = resolve(serialization, record.primaryForm),
+                    .primaryForm = record.forms[0],
                     .primaryLeft = (record.flags & kPrimaryLeft) != 0,
                     .primaryFiring = (record.flags & kPrimaryFiring) != 0,
                     .primarySupported = (record.flags & kPrimarySupported) != 0,
-                    .secondaryForm = resolve(serialization, record.secondaryForm),
+                    .secondaryForm = record.forms[1],
                     .secondaryLeft = (record.flags & kSecondaryLeft) != 0,
                 });
-                knife_reverse_grip::restoreGrip(false,
-                    { resolve(serialization, record.gripForm[0]), (record.flags & kRightGripReversed) != 0 });
-                knife_reverse_grip::restoreGrip(true,
-                    { resolve(serialization, record.gripForm[1]), (record.flags & kLeftGripReversed) != 0 });
+                knife_reverse_grip::restoreGrip(false, { record.forms[2], (record.flags & kRightGripReversed) != 0 });
+                knife_reverse_grip::restoreGrip(true, { record.forms[3], (record.flags & kLeftGripReversed) != 0 });
             }
         }
     }
