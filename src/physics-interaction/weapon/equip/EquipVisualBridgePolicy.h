@@ -37,14 +37,14 @@ namespace rock::equip_visual_bridge_policy
 
     inline WeaponTwoHandedSolverResult<RE::NiTransform> solvePairedGunstockBridge(const RE::NiTransform& capturedWorld,
         const RE::NiPoint3& primaryLocal, const RE::NiTransform& primaryController,
-        const RE::NiTransform& supportController, const bool centerOnControllerLine)
+        const RE::NiTransform& supportController, const gunstock_mode::Centering centering, const bool firingLeft)
     {
         WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3> aim{};
         aim.weaponWorldTransform = capturedWorld;
         aim.primaryGripLocal = primaryLocal;
         aim.primaryTargetWorld = transform_math::localPointToWorld(capturedWorld, primaryLocal);
-        return gunstock_mode::solveVirtualAim(aim, primaryController, supportController, {}, 1.0f,
-            centerOnControllerLine);
+        return gunstock_mode::solveVirtualAim(aim, primaryController, supportController, {}, 1.0f, centering,
+            firingLeft);
     }
 
     // The detached loose model is visual-only. It may cover the native

@@ -747,7 +747,7 @@ namespace rock
                 // Acquisition is already eased below. Solve the full stock
                 // endpoint here, exactly as equipped dynamic acquisition does.
                 solved = gunstock_mode::solveVirtualAim(solverInput, primaryWand, supportWand, {}, 1.0f,
-                    g_rockConfig.rockGunstockCentering);
+                    g_rockConfig.gunstockCentering(), primary._isLeft);
             }
             if (!solved.solved) {
                 // Tracking loss is not release intent. Both constraints hold

@@ -561,13 +561,28 @@
               "storage": { "path": ["WeaponHandling", "GunstockMode"] }
             },
             {
-              "type": "switcher",
-              "valueType": "bool",
+              "type": "dropdown",
+              "valueType": "int",
               "text": "Gunstock Centering",
-              "help": "With Gunstock Mode on, slides the weapon sideways so its centerline runs through both controllers, whatever side offset its firing grip pose has. Grip height stays as authored. Off: the weapon keeps the side offset of its firing grip pose.",
-              "default": true,
+              "help": "With Gunstock Mode on, where the weapon's centerline sits sideways. Grip height stays as authored.",
+              "default": 2,
+              "valueOptions": {
+                "options": [
+                  { "value": 1, "text": "Off", "help": "The weapon keeps the side offset of its firing grip pose." },
+                  {
+                    "value": 2,
+                    "text": "Hand",
+                    "help": "The centerline runs through the same point of your firing hand on every weapon, and stays there however you move your hands."
+                  },
+                  {
+                    "value": 3,
+                    "text": "Controllers",
+                    "help": "The centerline runs through the tracking points of both controllers; the weapon slides sideways in your hand as the angle between your hands changes."
+                  }
+                ]
+              },
               "enabledWhen": { "setting": "gunstockMode", "equals": true },
-              "storage": { "path": ["WeaponHandling", "GunstockCentering"] }
+              "storage": { "path": ["WeaponHandling", "GunstockCenteringMode"] }
             },
             {
               "type": "stepper",

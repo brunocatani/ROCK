@@ -656,7 +656,7 @@ namespace rock
                         frik_hand_world_authority::tryGetHandlingWandWorld(!_isLeftHand, supportInput)) {
                         solved = equip_visual_bridge_policy::solvePairedGunstockBridge(desiredWorld,
                             _capturedGrips.primary.gripWeaponLocal, primaryInput, supportInput,
-                            g_rockConfig.rockGunstockCentering);
+                            g_rockConfig.gunstockCentering(), _isLeftHand);
                     }
                 } else {
                     solved = equip_visual_bridge_policy::solvePairedBridge(desiredWorld,

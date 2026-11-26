@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "RE/NetImmerse/NiPoint.h"
+#include "physics-interaction/weapon/handling/GunstockCenteringPolicy.h"
 #include "physics-interaction/weapon/native/ShellCasingGracePolicy.h"
 
 #ifndef NOMINMAX
@@ -106,8 +107,13 @@ namespace rock
         bool rockEmergencyDisableRecoil = false;
         bool rockBipodMode = true;
         bool rockGunstockMode = false;
-        // Gunstock mode centres the weapon laterally on the controller line.
-        bool rockGunstockCentering = true;
+        // Where gunstock mode puts the weapon's centerline sideways: a
+        // gunstock_mode::Centering value, sanitized by the loader.
+        int rockGunstockCentering = static_cast<int>(gunstock_mode::kDefaultCentering);
+        [[nodiscard]] gunstock_mode::Centering gunstockCentering() const noexcept
+        {
+            return static_cast<gunstock_mode::Centering>(rockGunstockCentering);
+        }
         // FRIK's weapon offsets replace ROCK's grip and scale (opt-in).
         bool rockFrikUserWeaponOffsets = false;
         // FRIK's built-in offsets count too, not only the player's saved ones (opt-in).

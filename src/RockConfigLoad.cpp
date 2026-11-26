@@ -505,7 +505,8 @@ namespace rock
             ini.boolean("DeveloperControls", "EmergencyDisableRecoil", rockEmergencyDisableRecoil);
         rockBipodMode = ini.boolean("WeaponHandling", "BipodMode", rockBipodMode);
         rockGunstockMode = ini.boolean("WeaponHandling", "GunstockMode", rockGunstockMode);
-        rockGunstockCentering = ini.boolean("WeaponHandling", "GunstockCentering", rockGunstockCentering);
+        rockGunstockCentering = gunstock_mode::sanitizeCentering(
+            static_cast<int>(ini.integer("WeaponHandling", "GunstockCenteringMode", rockGunstockCentering)));
         rockFrikUserWeaponOffsets =
             ini.boolean("WeaponHandling", "FrikUserWeaponOffsets", rockFrikUserWeaponOffsets);
         rockFrikBuiltInWeaponOffsets =

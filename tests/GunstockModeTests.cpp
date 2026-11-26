@@ -31,7 +31,7 @@ namespace
     }
 
     bool check(const RE::NiTransform& rear, const RE::NiTransform& front, const RE::NiTransform& weapon,
-        const RE::NiTransform& primary, const RE::NiTransform& support)
+        const RE::NiTransform& primary, const RE::NiTransform& support, const bool firingLeft)
     {
         WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3> input{};
         input.weaponWorldTransform = weapon;
@@ -40,13 +40,13 @@ namespace
         input.primaryTargetWorld = primary.translate;
         input.useSupportNormalTwist = true;
         const auto authoredSeat = input.primaryGripLocal;
-        if (!gunstock_mode::configureVirtualAim(input, rear, front, {}, 1, true))
+        if (!gunstock_mode::configureVirtualAim(input, rear, front, {}, 1, gunstock_mode::Centering::Controllers, firingLeft))
             return fail();
         // Only the lateral seat coordinate changes: authored height and depth stay.
         if (std::abs(input.primaryGripLocal.y - authoredSeat.y) > 0.00001f ||
             std::abs(input.primaryGripLocal.z - authoredSeat.z) > 0.00001f)
             return fail();
-        const auto solved = gunstock_mode::solveVirtualAim(input, rear, front, {}, 1, true);
+        const auto solved = gunstock_mode::solveVirtualAim(input, rear, front, {}, 1, gunstock_mode::Centering::Controllers, firingLeft);
         if (!solved.solved ||
             !nearPoint(transform_math::localPointToWorld(solved.weaponWorldTransform, input.primaryGripLocal),
                 primary.translate))
@@ -68,16 +68,46 @@ namespace
         // palm unchanged.
         auto authored = input;
         authored.primaryGripLocal = authoredSeat;
-        if (!gunstock_mode::configureVirtualAim(authored, rear, front, {}, 1, false) ||
+        if (!gunstock_mode::configureVirtualAim(authored, rear, front, {}, 1, gunstock_mode::Centering::Off, firingLeft) ||
             !nearPoint(authored.primaryGripLocal, authoredSeat, 0.00001f))
             return fail();
-        const auto uncentered = gunstock_mode::solveVirtualAim(authored, rear, front, {}, 1, false);
+        const auto uncentered = gunstock_mode::solveVirtualAim(authored, rear, front, {}, 1, gunstock_mode::Centering::Off, firingLeft);
         if (!uncentered.solved || !sameRotation(uncentered.weaponWorldTransform, solved.weaponWorldTransform) ||
             !nearPoint(transform_math::localPointToWorld(uncentered.weaponWorldTransform, authoredSeat),
                 primary.translate))
             return fail();
+        // Hand centering: the centerline sits the same side distance from the
+        // palm on every seat and for every support position, with the aim and
+        // the palm seat of the other modes.
+        const float handSeatX = gunstock_mode::handCenteredSeatSideGameUnits(firingLeft) / weapon.scale;
+        for (const auto& supportController : { front, transform_math::composeTransforms(front, [] {
+                 auto moved = RE::NiTransform{};
+                 moved.translate = { 6.0f, -3.0f, 4.0f };
+                 return moved;
+             }()) }) {
+            for (const float authoredX : { -0.6f, 0.1f, 0.8f }) {
+                auto hand = input;
+                hand.primaryGripLocal = authoredSeat;
+                hand.primaryGripLocal.x = authoredX;
+                const auto handSeat = hand.primaryGripLocal;
+                if (!gunstock_mode::configureVirtualAim(hand, rear, supportController, {}, 1,
+                        gunstock_mode::Centering::Hand, firingLeft) ||
+                    std::abs(hand.primaryGripLocal.x - handSeatX) > 0.00001f ||
+                    std::abs(hand.primaryGripLocal.y - authoredSeat.y) > 0.00001f ||
+                    std::abs(hand.primaryGripLocal.z - authoredSeat.z) > 0.00001f)
+                    return fail();
+                auto unconfigured = input;
+                unconfigured.primaryGripLocal = handSeat;
+                const auto handSolved = gunstock_mode::solveVirtualAim(unconfigured, rear, supportController, {}, 1,
+                    gunstock_mode::Centering::Hand, firingLeft);
+                if (!handSolved.solved ||
+                    !nearPoint(transform_math::localPointToWorld(handSolved.weaponWorldTransform, hand.primaryGripLocal),
+                        primary.translate))
+                    return fail();
+            }
+        }
         const auto bridge =equip_visual_bridge_policy::solvePairedGunstockBridge(solved.weaponWorldTransform,
-            input.primaryGripLocal, rear, front, true);
+            input.primaryGripLocal, rear, front, gunstock_mode::Centering::Controllers, firingLeft);
         if (!bridge.solved || !sameRotation(bridge.weaponWorldTransform, solved.weaponWorldTransform) ||
             !nearPoint(transform_math::localPointToWorld(bridge.weaponWorldTransform, input.primaryGripLocal),
                 primary.translate))
@@ -88,8 +118,8 @@ namespace
         auto movedFront = front;
         movedFront.translate = weaponSolverAdd(front.translate, RE::NiPoint3{ 2.0f, -1.0f, 3.0f });
         const auto movingBridge = equip_visual_bridge_policy::solvePairedGunstockBridge(solved.weaponWorldTransform,
-            input.primaryGripLocal, rear, movedFront, true);
-        const auto movingEquipped = gunstock_mode::solveVirtualAim(input, rear, movedFront, {}, 1.0f, true);
+            input.primaryGripLocal, rear, movedFront, gunstock_mode::Centering::Controllers, firingLeft);
+        const auto movingEquipped = gunstock_mode::solveVirtualAim(input, rear, movedFront, {}, 1.0f, gunstock_mode::Centering::Controllers, firingLeft);
         if (!movingBridge.solved || !movingEquipped.solved ||
             !sameRotation(movingBridge.weaponWorldTransform, movingEquipped.weaponWorldTransform) ||
             !nearPoint(movingBridge.weaponWorldTransform.translate, movingEquipped.weaponWorldTransform.translate))
@@ -105,7 +135,7 @@ namespace
             const auto gripInBody = transform_math::worldPointToLocal(bodyInWeapon, input.primaryGripLocal);
             auto loose = input;
             loose.primaryGripLocal = transform_math::localPointToWorld(bodyInWeapon, gripInBody);
-            const auto looseSolved = gunstock_mode::solveVirtualAim(loose, rear, front, {}, 1, true);
+            const auto looseSolved = gunstock_mode::solveVirtualAim(loose, rear, front, {}, 1, gunstock_mode::Centering::Controllers, firingLeft);
             if (!looseSolved.solved)
                 return fail();
             const auto bodyWorld = transform_math::composeTransforms(looseSolved.weaponWorldTransform, bodyInWeapon);
@@ -128,9 +158,9 @@ namespace
             other.supportGripLocal = seat;
             auto turnedFront = front;
             turnedFront.rotate = weapon_aim_basis::weaponInController().rotate;
-            if (!gunstock_mode::configureVirtualAim(other, rear, turnedFront, {}, 1, true))
+            if (!gunstock_mode::configureVirtualAim(other, rear, turnedFront, {}, 1, gunstock_mode::Centering::Controllers, firingLeft))
                 return fail();
-            const auto result = gunstock_mode::solveVirtualAim(other, rear, turnedFront, {}, 1, true);
+            const auto result = gunstock_mode::solveVirtualAim(other, rear, turnedFront, {}, 1, gunstock_mode::Centering::Controllers, firingLeft);
             if (!result.solved || !sameRotation(solved.weaponWorldTransform, result.weaponWorldTransform))
                 return fail();
         }
@@ -139,9 +169,9 @@ namespace
         auto kicked = input;
         const RE::NiPoint3 kick{ 0.4f, -0.2f, 0.8f };
         kicked.primaryTargetWorld = weaponSolverAdd(primary.translate, kick);
-        if (!gunstock_mode::configureVirtualAim(kicked, rear, front, kick, 1, true))
+        if (!gunstock_mode::configureVirtualAim(kicked, rear, front, kick, 1, gunstock_mode::Centering::Controllers, firingLeft))
             return fail();
-        const auto kickResult = gunstock_mode::solveVirtualAim(kicked, rear, front, kick, 1, true);
+        const auto kickResult = gunstock_mode::solveVirtualAim(kicked, rear, front, kick, 1, gunstock_mode::Centering::Controllers, firingLeft);
         const auto kickDirection =
             weaponSolverNormalize(weaponSolverSub(weaponSolverSub(front.translate, rear.translate), kick));
         if (!kickResult.solved ||
@@ -156,20 +186,20 @@ namespace
         auto initial = input;
         RE::NiTransform seed{};
         if (!weapon_aim_basis::tryResolveWorld(rear, weapon.scale, seed) ||
-            !gunstock_mode::configureVirtualAim(initial, rear, front, {}, 0, true))
+            !gunstock_mode::configureVirtualAim(initial, rear, front, {}, 0, gunstock_mode::Centering::Controllers, firingLeft))
             return fail();
-        const auto start = gunstock_mode::solveVirtualAim(initial, rear, front, {}, 0, true);
+        const auto start = gunstock_mode::solveVirtualAim(initial, rear, front, {}, 0, gunstock_mode::Centering::Controllers, firingLeft);
         if (!start.solved || !sameRotation(start.weaponWorldTransform, seed))
             return fail();
 
         const auto unchanged = input;
-        if (gunstock_mode::configureVirtualAim(input, rear, rear, {}, 1, true))
+        if (gunstock_mode::configureVirtualAim(input, rear, rear, {}, 1, gunstock_mode::Centering::Controllers, firingLeft))
             return fail();
         if (!sameRotation(input.weaponWorldTransform, unchanged.weaponWorldTransform))
             return fail();
         auto invalid = front;
         invalid.translate.x = (std::numeric_limits<float>::quiet_NaN)();
-        if (gunstock_mode::configureVirtualAim(input, rear, invalid, {}, 1, true))
+        if (gunstock_mode::configureVirtualAim(input, rear, invalid, {}, 1, gunstock_mode::Centering::Controllers, firingLeft))
             return fail();
         return true;
     }
@@ -179,13 +209,13 @@ int main()
 {
     using namespace gunstock_fixture;
     bool ok = check(NoHeroics_right_controller, NoHeroics_left_controller, NoHeroics_weapon_after,
-        NoHeroics_primary_seat_world, NoHeroics_support_seat_world);
+        NoHeroics_primary_seat_world, NoHeroics_support_seat_world, false);
     ok &= check(Mk17_right_controller, Mk17_left_controller, Mk17_weapon_after, Mk17_primary_seat_world,
-        Mk17_support_seat_world);
+        Mk17_support_seat_world, false);
     // Reverse physical firing roles; geometry and pose preservation must obey
     // the selected hand, not hardcoded left/right controller slots.
     ok &= check(Mk17_left_controller, Mk17_right_controller, Mk17_weapon_after, Mk17_support_seat_world,
-        Mk17_primary_seat_world);
+        Mk17_primary_seat_world, true);
     auto world = weapon_aim_basis::weaponInController();
     world.translate = { 1100, -850, 92 };
     world.scale = 0.865347f;
@@ -193,7 +223,7 @@ int main()
         transform_math::composeTransforms(world, NoHeroics_left_controller),
         transform_math::composeTransforms(world, NoHeroics_weapon_after),
         transform_math::composeTransforms(world, NoHeroics_primary_seat_world),
-        transform_math::composeTransforms(world, NoHeroics_support_seat_world));
+        transform_math::composeTransforms(world, NoHeroics_support_seat_world), false);
     std::cout << (ok
             ? "Gunstock captured-pose geometry, pivot, role reversal, recoil and invalid-input checks passed.\n"
             : "Gunstock geometry check failed.\n");

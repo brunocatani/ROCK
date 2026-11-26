@@ -1777,6 +1777,13 @@ namespace rock
             computeGrabPalmPointWorldFromHandBasis(calibratedPrimaryTransform, primaryHandIsLeft);
         const RE::NiPoint3 supportController =
             computeGrabPalmPointWorldFromHandBasis(calibratedSupportTransform, supportHandIsLeft);
+        if (_gunstockSample.frame == runtime_state::currentFrame().frameIndex) {
+            RE::NiTransform palm{};
+            palm.translate = primaryController;
+            gunstock_debug::setPose(_gunstockSample, gunstock_debug::PrimaryPalm, palm);
+            palm.translate = supportController;
+            gunstock_debug::setPose(_gunstockSample, gunstock_debug::SupportPalm, palm);
+        }
 
         const RE::NiPoint3 supportGripLocal = resolvePartGripWeaponLocal(supportGrip, weaponNode);
         WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3> solverInput{};
@@ -1872,13 +1879,13 @@ namespace rock
             // The solve starts again from the authored seat: configuring the
             // already-centred seat would ease its lateral shift in twice.
             const auto authoredSolverInput = solverInput;
-            const bool centerOnControllerLine = g_rockConfig.rockGunstockCentering;
+            const auto centering = g_rockConfig.gunstockCentering();
             RE::NiTransform primaryWand{}, supportWand{};
             if (!frik_hand_world_authority::tryGetWeaponWandWorld(primaryHandIsLeft, primaryWand) ||
                 !frik_hand_world_authority::tryGetWeaponWandWorld(supportHandIsLeft, supportWand) ||
                 !gunstock_mode::configureVirtualAim(solverInput, primaryWand, supportWand,
                     sub(primaryController, primaryBeforeRecoil), dynamicAcquisition ? 1.0f : _support.rotationBlend,
-                    centerOnControllerLine)) {
+                    centering, primaryHandIsLeft)) {
                 _hasSolvedWeaponTransform = false;
                 ROCK_LOG_SAMPLE_WARN(Weapon, 2000,
                     "Gunstock aim retaining grip while controller baseline is unavailable or degenerate");
@@ -1886,7 +1893,7 @@ namespace rock
             }
             solved = gunstock_mode::solveVirtualAim(authoredSolverInput, primaryWand, supportWand,
                 sub(primaryController, primaryBeforeRecoil), dynamicAcquisition ? 1.0f : _support.rotationBlend,
-                centerOnControllerLine);
+                centering, primaryHandIsLeft);
         } else {
             solved = solveTwoHandedWeaponTransformFrikPivot(solverInput);
         }

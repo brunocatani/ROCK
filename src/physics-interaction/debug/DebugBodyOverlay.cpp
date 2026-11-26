@@ -1998,6 +1998,13 @@ namespace rock::debug
                 color[1] = 0.25f;
                 color[2] = 1.0f;
                 break;
+            case MarkerOverlayRole::GunstockPalm:
+                break; // white
+            case MarkerOverlayRole::GunstockHandPoint:
+                color[0] = 1.0f;
+                color[1] = 0.15f;
+                color[2] = 0.1f;
+                break;
             case MarkerOverlayRole::RightWeaponAuthorityMismatch:
             case MarkerOverlayRole::LeftWeaponAuthorityMismatch:
                 color[0] = 1.0f;

@@ -1,9 +1,11 @@
 // Gunstock mode: the two-handed solver aims the weapon along the line between
-// the controllers and centres it laterally on that line, using virtual seats;
-// the authored hand poses and the authored grip height are unchanged.
+// the controllers and centres it sideways as the centering mode sets, using
+// virtual seats; the authored hand poses and the authored grip height are
+// unchanged.
 #pragma once
 
 #include "physics-interaction/weapon/grip/WeaponSupport.h"
+#include "physics-interaction/weapon/handling/GunstockCenteringPolicy.h"
 #include "physics-interaction/weapon/handling/WeaponAimBasis.h"
 
 namespace rock::gunstock_mode
@@ -12,7 +14,8 @@ namespace rock::gunstock_mode
     // hand frames and finger poses remain unchanged. No weapon-specific trim.
     inline bool configureVirtualAim(WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3>& input,
         const RE::NiTransform& primaryController, const RE::NiTransform& supportController,
-        const RE::NiPoint3& primaryRecoilDisplacement, const float acquisitionAlpha, const bool centerOnControllerLine)
+        const RE::NiPoint3& primaryRecoilDisplacement, const float acquisitionAlpha, const Centering centering,
+        const bool firingLeft)
     {
         if (!transform_math::isInvertibleTransform(primaryController) ||
             !transform_math::isInvertibleTransform(supportController) ||
@@ -48,19 +51,38 @@ namespace rock::gunstock_mode
         if (!weapon_support_acquisition_math::isFiniteVector(candidate.supportGripLocal) ||
             !weapon_support_acquisition_math::isFiniteVector(candidate.supportTargetWorld))
             return false;
-        if (!centerOnControllerLine) {
+        if (centering == Centering::Off) {
             input = candidate;
             return true;
         }
 
         // Authored firing seats differ in how far the palm sits beside the
-        // model's centerline (weapon-local X = 0), so the same palm left some
-        // weapons beside the controller line. A stock holds the barrel on that
-        // line: slide the seat along weapon X only, keeping its authored
-        // height and depth, until the line through the (recoil-displaced)
-        // controller origins lies on the centerline. The orientation does not
-        // depend on the seat's X, so the solve is unchanged by this shift.
-        // Alpha eases it in with the aim, starting at the one-hand pose.
+        // model's centerline (weapon-local X = 0). Centering slides the seat
+        // along weapon X only, keeping its authored height and depth. The
+        // orientation does not depend on the seat's X, so the solve is
+        // unchanged by this shift. Alpha eases it in with the aim, starting
+        // at the one-hand pose.
+        const auto applySeatX = [&](const float centeredX) {
+            candidate.primaryGripLocal.x += (centeredX - candidate.primaryGripLocal.x) * alpha;
+            candidate.supportGripLocal.x = candidate.primaryGripLocal.x;
+            input = candidate;
+        };
+        if (centering == Centering::Hand) {
+            // A fixed side distance from the palm along the weapon's own side
+            // axis: the same on every weapon and for every angle between the
+            // hands, so the weapon never slides in the hand.
+            const float centeredX = handCenteredSeatSideGameUnits(firingLeft) / seed.scale;
+            if (!std::isfinite(centeredX))
+                return false;
+            applySeatX(centeredX);
+            return true;
+        }
+
+        // Controllers: the line through the (recoil-displaced) controller
+        // tracking origins lies on the centerline. The origins sit ahead of
+        // and above the palm, so the side distance between that line and the
+        // palm changes as the weapon turns around the palm, and the seat
+        // slides with it.
         // Orient around a zero pivot: palm-relative vectors keep full precision.
         auto orientation = candidate;
         orientation.weaponWorldTransform.translate = {};
@@ -78,16 +100,15 @@ namespace rock::gunstock_mode
         const float centeredX = -weaponSolverDot(palmToLine, lateralAxis) / seed.scale;
         if (!std::isfinite(centeredX))
             return false;
-        candidate.primaryGripLocal.x += (centeredX - candidate.primaryGripLocal.x) * alpha;
-        candidate.supportGripLocal.x = candidate.primaryGripLocal.x;
-        input = candidate;
+        applySeatX(centeredX);
         return true;
     }
 
     inline WeaponTwoHandedSolverResult<RE::NiTransform> solveVirtualAim(
         const WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3>& input,
         const RE::NiTransform& primaryController, const RE::NiTransform& supportController,
-        const RE::NiPoint3& primaryRecoilDisplacement, float acquisitionAlpha, const bool centerOnControllerLine)
+        const RE::NiPoint3& primaryRecoilDisplacement, float acquisitionAlpha, const Centering centering,
+        const bool firingLeft)
     {
         // Captures at world positions near 60,000/73,000 lose small recoil
         // offsets when two world-space aiming endpoints are subtracted. Solve
@@ -101,7 +122,7 @@ namespace rock::gunstock_mode
         primaryLocalController.translate = weaponSolverSub(primaryController.translate, input.primaryTargetWorld);
         supportLocalController.translate = weaponSolverSub(supportController.translate, input.primaryTargetWorld);
         if (!configureVirtualAim(local, primaryLocalController, supportLocalController, primaryRecoilDisplacement,
-                acquisitionAlpha, centerOnControllerLine))
+                acquisitionAlpha, centering, firingLeft))
             return {};
         local.weaponWorldTransform.translate = {};
         auto result = solveTwoHandedWeaponTransformFrikPivot(local);

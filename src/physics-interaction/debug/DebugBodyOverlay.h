@@ -119,6 +119,8 @@ namespace rock::debug
         GunstockWeapon,
         GunstockSeat,
         GunstockAim,
+        GunstockPalm,
+        GunstockHandPoint,
         RightGrabAnchor,
         LeftGrabAnchor,
         RightPalmNormal,

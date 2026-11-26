@@ -98,10 +98,13 @@ namespace rock::config
             "from its controller.\nMelee weapons, weapon parts you operate and bipod-latched weapons are not "
             "affected.\nFalse: normal two-hand aiming.",
             Group::Player },
-        { "WeaponHandling", "GunstockCentering", "05. Weapon Handling",
-            "Gunstock Centering\nWith Gunstock Mode on, slide the weapon sideways so its centerline runs through "
-            "both controllers, whatever side offset its firing grip pose has. Grip height stays as authored.\n"
-            "False: the weapon keeps the side offset of its firing grip pose. Applies at once.",
+        { "WeaponHandling", "GunstockCenteringMode", "05. Weapon Handling",
+            "Gunstock Centering\n1 = Off. 2 = Hand. 3 = Controllers.\nWith Gunstock Mode on, where the weapon's "
+            "centerline sits sideways. Grip height stays as authored.\nOff: the weapon keeps the side offset of its "
+            "firing grip pose.\nHand: the centerline runs through the same point of your firing hand on every "
+            "weapon, and stays there however you move your hands.\nControllers: the centerline runs through the "
+            "tracking points of both controllers; the weapon slides sideways in your hand as the angle between your "
+            "hands changes. Applies at once.",
             Group::Player },
         { "WeaponHandling", "FrikUserWeaponOffsets", "05. Weapon Handling",
             "FRIK Weapon Offsets\nUse FRIK's weapon offsets, including their weapon scale, instead of ROCK's grip: "

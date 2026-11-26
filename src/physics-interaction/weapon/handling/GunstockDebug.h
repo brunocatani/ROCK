@@ -20,6 +20,9 @@ namespace rock::gunstock_debug
         RightAimConfigured,
         LeftAimDamped,
         RightAimDamped,
+        // The palm points the solver holds the weapon at (translation only).
+        PrimaryPalm,
+        SupportPalm,
         PoseCount
     };
 

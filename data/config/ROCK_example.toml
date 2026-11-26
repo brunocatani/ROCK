@@ -73,9 +73,12 @@ ActivatePromptPlacement = 2
 GunstockMode = false
 
 ## Gunstock Centering
-## With Gunstock Mode on, slide the weapon sideways so its centerline runs through both controllers, whatever side offset its firing grip pose has. Grip height stays as authored.
-## False: the weapon keeps the side offset of its firing grip pose. Applies at once.
-GunstockCentering = true
+## 1 = Off. 2 = Hand. 3 = Controllers.
+## With Gunstock Mode on, where the weapon's centerline sits sideways. Grip height stays as authored.
+## Off: the weapon keeps the side offset of its firing grip pose.
+## Hand: the centerline runs through the same point of your firing hand on every weapon, and stays there however you move your hands.
+## Controllers: the centerline runs through the tracking points of both controllers; the weapon slides sideways in your hand as the angle between your hands changes. Applies at once.
+GunstockCenteringMode = 2
 
 ## FRIK Weapon Offsets
 ## Use FRIK's weapon offsets, including their weapon scale, instead of ROCK's grip: the ones you saved in FRIK's weapon adjustment, and FRIK's built-in ones while FRIK Built-in Offsets is on.

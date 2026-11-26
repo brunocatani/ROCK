@@ -2037,6 +2037,61 @@ namespace rock
                         addPanelLine(gunstockPanelAnchor, 60.0f, gold, line);
                     }
                 }
+                // Centering: the palms the weapon is held at (white), the
+                // fixed hand point Hand centering uses (red) and the weapon's
+                // centerline at grip height (green), against the controller
+                // tracking points and their line (cyan) drawn above.
+                const float red[4]{ 1.0f, 0.15f, 0.1f, 1.0f };
+                const float green[4]{ 0.2f, 1.0f, 0.2f, 1.0f };
+                if (sample.has(PrimaryPalm) && sample.has(SupportPalm)) {
+                    const auto firingPalm = sample.poses[PrimaryPalm].translate;
+                    const auto supportPalm = sample.poses[SupportPalm].translate;
+                    addMarkerPoint(debug::MarkerOverlayRole::GunstockPalm, firingPalm, 0.8f);
+                    addMarkerPoint(debug::MarkerOverlayRole::GunstockPalm, supportPalm, 0.8f);
+                    addMarkerLine(debug::MarkerOverlayRole::GunstockPalm, firingPalm, supportPalm);
+                    addTextLine(firingPalm + RE::NiPoint3{ 0, 0, -5 }, white, "FIRING PALM");
+                    addTextLine(supportPalm + RE::NiPoint3{ 0, 0, -5 }, white, "SUPPORT PALM");
+                    if (sample.gunstockAim && sample.has(WeaponRendered) && sample.has(PrimarySeat)) {
+                        const auto& weapon = sample.poses[WeaponRendered];
+                        const auto side = weaponSolverNormalize(
+                            transform_math::rotateLocalVectorToWorld(weapon.rotate, RE::NiPoint3{ 1, 0, 0 }));
+                        const auto forward = weaponSolverNormalize(
+                            transform_math::rotateLocalVectorToWorld(weapon.rotate, RE::NiPoint3{ 0, 1, 0 }));
+                        const auto handPoint = firingPalm -
+                            side * gunstock_mode::handCenteredSeatSideGameUnits(sample.firingLeft != 0);
+                        addMarkerPoint(debug::MarkerOverlayRole::GunstockHandPoint, handPoint, 0.8f);
+                        addMarkerLine(debug::MarkerOverlayRole::GunstockHandPoint, firingPalm, handPoint);
+                        addTextLine(handPoint + RE::NiPoint3{ 0, 0, 5 }, red, "HAND POINT");
+                        auto seatLocal = transform_math::worldPointToLocal(weapon, sample.poses[PrimarySeat].translate);
+                        seatLocal.x = 0.0f;
+                        const auto centerline = transform_math::localPointToWorld(weapon, seatLocal);
+                        const float length = weaponSolverLength(supportPalm - firingPalm) + 20.0f;
+                        addMarkerLine(debug::MarkerOverlayRole::GunstockWeapon, centerline - forward * 10.0f,
+                            centerline + forward * length);
+                        addTextLine(centerline + forward * length, green, "CENTERLINE");
+                        // Side distances, along the weapon's side axis, from the
+                        // centerline to the hand point and to the controller line.
+                        const float toHand = weaponSolverDot(handPoint - centerline, side);
+                        float toControllers = 0.0f;
+                        const bool controllers = sample.has(LeftController) && sample.has(RightController);
+                        if (controllers)
+                            toControllers = weaponSolverDot(
+                                sample.poses[sample.firingLeft ? LeftController : RightController].translate -
+                                    centerline,
+                                side);
+                        const auto mode = g_rockConfig.gunstockCentering();
+                        char centering[200]{};
+                        std::snprintf(centering, sizeof(centering),
+                            "Centering %s | centerline side gap: hand point %+.2f gu, controller line %s%+.2f gu",
+                            mode == gunstock_mode::Centering::Hand        ? "HAND"
+                                : mode == gunstock_mode::Centering::Controllers ? "CONTROLLERS"
+                                                                                : "OFF",
+                            toHand, controllers ? "" : "n/a ", toControllers);
+                        addPanelLine(gunstockPanelAnchor, 100.0f, red, centering);
+                    }
+                }
+                addPanelLine(gunstockPanelAnchor, 120.0f, white,
+                    "WHITE palms | RED hand point | GREEN centerline | CYAN controller tracking points");
             } else {
                 addPanelLine(gunstockPanelAnchor, 20.0f, gold,
                     "Waiting for current weapon tracking; previous markers hidden");
