@@ -31,11 +31,10 @@ namespace rock::setup_wizard
         namespace fw = rpsui::api::framework;
         using rpsui::api::Result;
 
-        // Game units (about 70 per metre): the panel's width, its distance in front
-        // of the headset and its drop below eye level when it opens.
-        constexpr float kPhysicalWidth = 96.0f;
-        constexpr float kOpenDistance = 85.0f;
-        constexpr float kOpenDrop = 12.0f;
+        // Game units (about 70 per metre): the panel's default width, its layout at the size Mods
+        // Config FO4 VR shows its menu's at Mods Config's default fScale. It opens where Mods Config's
+        // menu opens, at that size for the player's fScale (RPS UI's getOpeningPose).
+        constexpr float kPhysicalWidth = 160.0f;
         // The five buttons RPS UI can capture: B/Y, grip, A/X, stick click, trigger.
         constexpr std::uint64_t kCaptureButtons = (1ull << 1) | (1ull << 2) | (1ull << 7) | (1ull << 32) | (1ull << 33);
 
@@ -119,7 +118,7 @@ namespace rock::setup_wizard
                 if (query) s.bindGate.refused();
                 if (!s.absentReported) {
                     s.absentReported = true;
-                    ROCK_LOG_INFO(Config, "Setup wizard unavailable: RPS UI Framework 2.0 is not loaded");
+                    ROCK_LOG_INFO(Config, "Setup wizard unavailable: RPS UI Framework 2.1 is not loaded");
                 }
                 return false;
             }
@@ -141,10 +140,11 @@ namespace rock::setup_wizard
             panel.layoutHeight = kLayoutHeight;
             panel.defaultPhysicalWidth = kPhysicalWidth;
             panel.minimumPhysicalWidth = 72.0f;
-            panel.maximumPhysicalWidth = 180.0f;
+            panel.maximumPhysicalWidth = kPhysicalWidth * 2.0f;
             panel.sortOrder = 300;
+            // Curved as Mods Config's menu is, so going between them does not change the view.
             panel.flags = static_cast<std::uint32_t>(fw::PanelFlag::ConfigNavigation) |
-                static_cast<std::uint32_t>(fw::PanelFlag::Movable);
+                static_cast<std::uint32_t>(fw::PanelFlag::Movable) | static_cast<std::uint32_t>(fw::PanelFlag::Curved);
             panel.imgui = RPSUI_IMGUI_BUILD();
             panel.setupCallback = &WizardPanel::setupCallback;
             panel.drawCallback = &WizardPanel::drawCallback;
@@ -170,29 +170,11 @@ namespace rock::setup_wizard
             presentation.sequence = s.presentationSequence++;
             presentation.open = open ? 1 : 0;
             if (open) {
-                const auto* nodes = f4vr::getPlayerNodes();
-                if (!nodes || !nodes->HmdNode) return false;
-                const auto& world = nodes->HmdNode->world;
-                auto forward = world.rotate.Transpose() * RE::NiPoint3(0.0f, 1.0f, 0.0f);
-                forward.z = 0.0f;
-                const float length = std::sqrt(forward.x * forward.x + forward.y * forward.y);
-                if (!std::isfinite(length) || length < 1.0e-3f) return false;
-                forward = forward / length;
-                auto& pose = presentation.pose;
-                pose.center[0] = world.translate.x + forward.x * kOpenDistance;
-                pose.center[1] = world.translate.y + forward.y * kOpenDistance;
-                pose.center[2] = world.translate.z - kOpenDrop;
-                pose.right[0] = forward.y;
-                pose.right[1] = -forward.x;
-                pose.right[2] = 0.0f;
-                pose.up[0] = 0.0f;
-                pose.up[1] = 0.0f;
-                pose.up[2] = 1.0f;
-                pose.front[0] = -forward.x;
-                pose.front[1] = -forward.y;
-                pose.front[2] = 0.0f;
-                pose.physicalWidth = kPhysicalWidth;
-                pose.physicalHeight = kPhysicalWidth * kLayoutHeight / kLayoutWidth;
+                const auto placed = s.framework->getOpeningPose(s.owner, s.panel, &presentation.pose);
+                if (placed != Result::Ok) {
+                    ROCK_LOG_WARN(Config, "Setup wizard opening pose refused by RPS UI ({})", static_cast<std::uint32_t>(placed));
+                    return false;
+                }
             }
             const auto result = s.framework->submitPanelPresentation(s.owner, s.panel, &presentation);
             if (result != Result::Ok) {
