@@ -37,6 +37,20 @@ namespace rock::character_controller_shape
         [[nodiscard]] float apex() const noexcept { return topZ - upperRingZ; }
     };
 
+    // The player's character proxy this frame. Pointers are transient: use
+    // them in the frame that resolved them.
+    struct PlayerProxy
+    {
+        std::uintptr_t controller = 0;
+        void* proxy = nullptr;
+        // World position of the proxy, Havok units.
+        float positionX = 0.0f;
+        float positionY = 0.0f;
+        float positionZ = 0.0f;
+        std::uint32_t bodyId = 0x7FFF'FFFFu;
+        RE::hknpWorld* world = nullptr;
+    };
+
     // The player's hull as the engine holds it this frame. Pointers are
     // transient: use them in the frame that resolved them, or hold a reference.
     struct PlayerPencil
@@ -58,6 +72,9 @@ namespace rock::character_controller_shape
     // False, with one logged reason, when the game's code is not the build
     // these addresses and layouts were read from.
     [[nodiscard]] bool nativeReady() noexcept;
+
+    // False unless the player has a proxy controller with a body in a world.
+    [[nodiscard]] bool resolvePlayerProxy(PlayerProxy& out) noexcept;
 
     // False unless the player has a proxy controller whose active shape is the
     // hull-and-bumper compound with exactly one pencil child at unit scale.
