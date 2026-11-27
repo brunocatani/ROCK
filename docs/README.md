@@ -28,6 +28,7 @@ ROCK gives you physical hands in Fallout 4 VR. They collide with the world, pick
 - **Grenades:** hold B to draw a grenade into your hand, then throw it like a real one.
 - **Bipod:** rest any part of your weapon on a surface and click the right stick to latch it there.
 - **Stash:** let go of a held item behind your shoulder to put it in your inventory.
+- **Duck:** crouch, kneel or lie down for real and your collision lowers with your head, so you fit under whatever you fit under. It rises again as you stand, as far as there is room above you.
 - **Settings:** open [Mods Config FO4 VR](#settings) (hold both thumbsticks pressed in) and pick **ROCK**. Its front page has the **Setup Wizard** button.
 
 ## Default Controls
