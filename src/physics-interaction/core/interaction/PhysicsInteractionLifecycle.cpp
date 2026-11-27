@@ -10,6 +10,7 @@
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
+#include "physics-interaction/core/PlayerBumperSuppression.h"
 #include "physics-interaction/core/PlayerControllerHeight.h"
 #include "physics-interaction/native/query/PhysicsShapeCast.h"
 #include "physics-interaction/visual/GripZoneIndicators.h"
@@ -587,6 +588,7 @@ namespace rock
             unsubscribeContactEvents(hknp);
             clearNativePlayerCollisionFilter(hknp);
             player_controller_height::restore();
+            player_bumper_suppression::restore();
             restoreNativeGrenadeCollisionSuppression(hknp);
             clearWeaponHandSuppression(hknp, false);
             clearWeaponHandSuppression(hknp, true);

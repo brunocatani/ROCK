@@ -15,16 +15,15 @@
 // hull is never mistaken for a lowered one.
 #pragma once
 
-namespace RE
-{
-    class hknpWorld;
-}
+#include "physics-interaction/native/player/CharacterControllerShape.h"
 
 namespace rock::player_controller_height
 {
     // Frame thread, once per interaction frame, outside the physics step.
-    // headWorldZGame is the headset's world height in game units.
-    void update(RE::hknpWorld* world, float headWorldZGame, float deltaSeconds) noexcept;
+    // hull is the player's hull as resolved this frame, null when it was not
+    // recognised; headWorldZGame is the headset's world height in game units.
+    void update(const character_controller_shape::PlayerPencil* hull, RE::hknpWorld* world, float headWorldZGame,
+        float deltaSeconds) noexcept;
 
     // Gives the controller its native hull back. Frame thread.
     void restore() noexcept;

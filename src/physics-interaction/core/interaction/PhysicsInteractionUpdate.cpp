@@ -26,6 +26,7 @@
 #include "ROCKMain.h"
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
+#include "physics-interaction/core/PlayerBumperSuppression.h"
 #include "physics-interaction/core/PlayerControllerHeight.h"
 #include "physics-interaction/weapon/native/NativeHandEquipment.h"
 #include "physics-interaction/weapon/native/NativeMeleeWand.h"
@@ -1049,8 +1050,14 @@ namespace rock
             frame.left.disabled ? nullptr : &frame.left.rawHandWorld, frameIndex, frame.deltaSeconds, nullptr);
         updateBodyBoneCollisions(frame);
         updateNativePlayerCollisionFilter(bhk, hknp, frame.deltaSeconds);
-        if (frame.hasHmdFrame) {
-            player_controller_height::update(hknp, frame.hmdPositionWorld.z, frame.deltaSeconds);
+        {
+            character_controller_shape::PlayerPencil playerHull{};
+            const auto* resolvedHull =
+                character_controller_shape::resolvePlayerPencil(playerHull) ? std::addressof(playerHull) : nullptr;
+            player_bumper_suppression::update(resolvedHull);
+            if (frame.hasHmdFrame) {
+                player_controller_height::update(resolvedHull, hknp, frame.hmdPositionWorld.z, frame.deltaSeconds);
+            }
         }
         const auto equippedWeaponFrame = updateEquippedWeaponFrame(frame, bhk, hknp, equippedWeaponPreparation);
         finalizeInteractionFrame(frame, hknp, equippedWeaponFrame);

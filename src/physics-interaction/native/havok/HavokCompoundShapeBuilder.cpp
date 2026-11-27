@@ -325,6 +325,25 @@ namespace rock::havok_compound_shape_builder
         constexpr std::size_t kInstanceFreeMarker = 0x60;
         constexpr std::int32_t kMaxNativeCompoundSlots = 64;
 
+        /*
+         * Instance flags at +0x0C. The engine's character bumper switch
+         * (141E219F0) reads bit 6 as "this child collides" (141E21AF5: shr
+         * eax,6 / and al,1) and writes it back with the six bits 24..29 set
+         * (141E21B24..B37: or 0x40 to switch on, and 0xC0FFFFBF to switch
+         * off, then or 0x3F000000) before submitting the record through
+         * updateInstances.
+         */
+        constexpr std::size_t kInstanceFlags = 0x0C;
+        constexpr std::uint32_t kInstanceEnabled = 0x40;
+        constexpr std::uint32_t kInstanceSubmittedBits = 0x3F00'0000;
+
+        [[nodiscard]] std::uint32_t instanceFlags(const ShapeInstance& instance) noexcept
+        {
+            std::uint32_t flags = 0;
+            std::memcpy(&flags, instance.bytes.data() + kInstanceFlags, sizeof(flags));
+            return flags;
+        }
+
         [[nodiscard]] bool tryReadNativeInstance(const RE::hknpShape* compound, const std::int32_t index,
             ShapeInstance& out) noexcept
         {
@@ -371,6 +390,7 @@ namespace rock::havok_compound_shape_builder
             auto& child = out[count++];
             child.instanceIndex = static_cast<std::int16_t>(index);
             child.shape = instanceShape(instance);
+            child.enabled = (instanceFlags(instance) & kInstanceEnabled) != 0;
             child.transform.column0 = readInstanceVector(instance, 0x00, 0.0f);
             child.transform.column1 = readInstanceVector(instance, 0x10, 0.0f);
             child.transform.column2 = readInstanceVector(instance, 0x20, 0.0f);
@@ -402,6 +422,32 @@ namespace rock::havok_compound_shape_builder
         api.setShape(std::addressof(instance), newChild);
         api.updateInstances(compound, std::addressof(instanceIndex), 1, std::addressof(instance));
         havok_ref_count::release(newChild);
+        return true;
+    }
+
+    bool setDynamicCompoundChildEnabled(RE::hknpShape* compound, const std::int16_t instanceIndex,
+        const bool enabled) noexcept
+    {
+        const auto& api = nativeApi();
+        ShapeInstance instance;
+        if (!compound || !api.dynamicReady() || !tryReadNativeInstance(compound, instanceIndex, instance)) {
+            return false;
+        }
+        const auto* child = instanceShape(instance);
+        std::uint32_t flags = instanceFlags(instance);
+        if (!child) {
+            return false;
+        }
+        if (((flags & kInstanceEnabled) != 0) == enabled) {
+            return true;
+        }
+
+        flags = (enabled ? (flags | kInstanceEnabled) : (flags & ~kInstanceEnabled)) | kInstanceSubmittedBits;
+        std::memcpy(instance.bytes.data() + kInstanceFlags, &flags, sizeof(flags));
+        // The submitted copy owns a reference to its shape, as the engine's does.
+        havok_ref_count::addRef(child);
+        api.updateInstances(compound, std::addressof(instanceIndex), 1, std::addressof(instance));
+        havok_ref_count::release(child);
         return true;
     }
 

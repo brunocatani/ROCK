@@ -259,14 +259,14 @@ namespace rock::player_controller_height
         }
     }
 
-    void update(RE::hknpWorld* world, const float headWorldZGame, const float deltaSeconds) noexcept
+    void update(const PlayerPencil* hull, RE::hknpWorld* world, const float headWorldZGame,
+        const float deltaSeconds) noexcept
     {
-        PlayerPencil current{};
-        if (!world || !std::isfinite(headWorldZGame) ||
-            !character_controller_shape::resolvePlayerPencil(current) || current.world != world) {
+        if (!hull || !world || !std::isfinite(headWorldZGame) || hull->world != world) {
             noteUnrecognised(deltaSeconds);
             return;
         }
+        const PlayerPencil& current = *hull;
         s_state.unrecognisedSeconds = 0.0f;
 
         const bool bound = s_state.native && s_state.controller == current.controller &&

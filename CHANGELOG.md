@@ -10,6 +10,10 @@
 
 ### Fixed
 
+- **NPCs are no longer pushed before you reach them.** The game keeps an invisible
+  rod a short way ahead of the player that shoved NPCs from a distance. It is
+  switched off for the player; your body still stops at them, and NPCs keep theirs.
+
 - **Hinges and sliders from other mods work.** Doors and drawers the game animates
   can be taken: ROCK held them as a fixed surface instead. They stay exactly on
   their hinge or rail and follow the hand up to their own stops. The holding hand

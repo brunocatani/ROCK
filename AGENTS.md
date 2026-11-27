@@ -160,7 +160,7 @@ Under `src/physics-interaction/` unless the path says otherwise.
 | Ammo counters | `visual/AmmoCounters.cpp`, `core/interaction/AmmoCounterFrame.cpp` |
 | Indicators and debug drawing | `visual/WorldDrawClient.cpp`, `debug/`, `core/interaction/DebugOverlayPublish.cpp` |
 | Native HUD placement | `native/player/` |
-| Character controller | `native/player/CharacterControllerRuntime.cpp`; its collision hull and head-height following: `native/player/CharacterControllerShape.cpp`, `core/PlayerControllerHeight.cpp` |
+| Character controller | `native/player/CharacterControllerRuntime.cpp`; its collision hull and head-height following: `native/player/CharacterControllerShape.cpp`, `core/PlayerControllerHeight.cpp`; the player's character bumper: `core/PlayerBumperSuppression.cpp` |
 | Native crashes in Havok or ragdolls | `native/safety/` |
 | A setting | `src/config/SettingMetadata.h`, `src/RockConfigLoad.cpp`, `src/RockConfig.h`, then regenerate the examples and place a `ROCK.toml` option in `spec.json` or its `kLeftOut`, or regenerate the Developer page for a developer option with `ROCKModsConfigSpecTests --write-developer-page data/mod/ModsConfigFO4/Config/ROCK/spec.json` (`ROCKModsConfigSpecTests` fails until you do) |
 | The setup wizard | `src/setup-wizard/SetupWizardPanel.cpp` (pages), `SetupWizard.cpp` (game host); try it with the preview |

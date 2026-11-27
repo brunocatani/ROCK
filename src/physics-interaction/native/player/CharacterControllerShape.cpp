@@ -41,6 +41,13 @@ namespace rock::character_controller_shape
          * vertices, eight upper ring vertices and the apex. The manager
          * argument is not read. Its scale and margin come from the globals
          * below, which the same function initializes.
+         *
+         * Bumper: the engine's switch 141E219F0(controller, on) acts only
+         * while [controller+0x441] is set, records the wanted state at
+         * [controller+0x440], and finds the bumper among the compound's
+         * children as the one whose shape carries the bumper material: the
+         * dword at shape+0x18 (141E14A60 with -1: MOV EAX,[RCX+0x18]) equal
+         * to the global at 1465A4F44 (141E21AD0).
          */
         constexpr std::uintptr_t kFunc_CreatePencilShape = 0x1E2BA30;
         constexpr std::uintptr_t kFunc_CharacterProxy_SetShape = 0x1AF0A40;
@@ -50,9 +57,15 @@ namespace rock::character_controller_shape
         constexpr std::uintptr_t kGlobal_ShapeGameToHavok = 0x65A4F54;
         constexpr std::uintptr_t kGlobal_ShapeMargin = 0x65A4FC0;
         constexpr std::uintptr_t kGlobal_ShapeMarginGame = 0x65A4FC8;
+        constexpr std::uintptr_t kFunc_SetBumper = 0x1E219F0;
+        constexpr std::uintptr_t kSite_BumperChildTest = 0x1E21AD0;
+        constexpr std::uintptr_t kFunc_ShapeMaterial = 0x1E14A60;
+        constexpr std::uintptr_t kGlobal_BumperMaterial = 0x65A4F44;
 
         constexpr std::ptrdiff_t kController_ActiveShapeIndex = 0x354;
         constexpr std::ptrdiff_t kController_Shapes = 0x360;
+        constexpr std::ptrdiff_t kController_BumperWanted = 0x440;
+        constexpr std::ptrdiff_t kShape_Material = 0x18;
         constexpr std::ptrdiff_t kController_Proxy = 0x470;
         constexpr std::ptrdiff_t kProxy_Shape = 0x20;
         constexpr std::ptrdiff_t kProxy_BodyId = 0x30;
@@ -163,7 +176,19 @@ namespace rock::character_controller_shape
                 native_code::bytesMatch(kSite_ActiveShapeIndexRead,
                     std::array<std::uint8_t, 10>{ 0x48, 0x63, 0x81, 0x54, 0x03, 0x00, 0x00, 0x83, 0xF8, 0x02 }) &&
                 native_code::bytesMatch(kSite_ActiveShapeRead,
-                    std::array<std::uint8_t, 7>{ 0x4D, 0x8B, 0x81, 0x60, 0x03, 0x00, 0x00 });
+                    std::array<std::uint8_t, 7>{ 0x4D, 0x8B, 0x81, 0x60, 0x03, 0x00, 0x00 }) &&
+                // The bumper switch: its two controller flags, the material
+                // global and the child's shape at +0x50, and the material read.
+                native_code::bytesMatch(kFunc_SetBumper,
+                    std::array<std::uint8_t, 37>{ 0x40, 0x53, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xB8, 0x00, 0x00, 0x00, 0x80,
+                        0xB9, 0x41, 0x04, 0x00, 0x00, 0x00, 0x44, 0x0F, 0xB6, 0xFA, 0x48, 0x8B, 0xD9, 0x0F, 0x84, 0xED,
+                        0x01, 0x00, 0x00, 0x38, 0x91, 0x40, 0x04, 0x00, 0x00 }) &&
+                native_code::bytesMatch(kSite_BumperChildTest,
+                    std::array<std::uint8_t, 31>{ 0x8B, 0x3D, 0x6E, 0x34, 0x78, 0x04, 0x48, 0x0F, 0xBF, 0xEE, 0x83, 0xCA,
+                        0xFF, 0x48, 0xC1, 0xE5, 0x07, 0x48, 0x03, 0xE9, 0x48, 0x8B, 0x4D, 0x50, 0xE8, 0x73, 0x2F, 0xFF,
+                        0xFF, 0x3B, 0xC7 }) &&
+                native_code::bytesMatch(kFunc_ShapeMaterial + 35,
+                    std::array<std::uint8_t, 8>{ 0x83, 0xFA, 0xFF, 0x75, 0x08, 0x8B, 0x41, 0x18 });
             if (!matches) {
                 ROCK_LOG_ERROR(PlayerController, "Controller hull access unavailable: native code does not match");
             }
@@ -285,10 +310,20 @@ namespace rock::character_controller_shape
 
         std::array<havok_compound_shape_builder::NativeCompoundChild, 8> children{};
         const std::size_t childCount = havok_compound_shape_builder::readDynamicCompoundChildren(compound, children);
+        std::uint32_t bumperMaterial = 0;
+        (void)native_memory::tryReadValue(
+            reinterpret_cast<const std::uint32_t*>(REL::Module::get().base() + kGlobal_BumperMaterial), bumperMaterial);
         const havok_compound_shape_builder::NativeCompoundChild* hull = nullptr;
+        const havok_compound_shape_builder::NativeCompoundChild* bumper = nullptr;
         for (std::size_t i = 0; i < childCount; ++i) {
             PencilGeometry geometry{};
             if (!readPencilGeometry(children[i].shape, geometry)) {
+                std::uint32_t material = 0;
+                if (!bumper && bumperMaterial != 0 &&
+                    native_memory::tryReadField(children[i].shape, kShape_Material, material) &&
+                    material == bumperMaterial) {
+                    bumper = std::addressof(children[i]);
+                }
                 continue;
             }
             if (hull) {
@@ -314,7 +349,20 @@ namespace rock::character_controller_shape
         out.originZ = position[2] + hull->transform.translation.z;
         out.bodyId = bodyId;
         out.world = reinterpret_cast<RE::hknpWorld*>(world);
+        std::uint8_t bumperWanted = 0;
+        if (bumper && native_memory::tryReadField(controller, kController_BumperWanted, bumperWanted)) {
+            out.bumperInstanceIndex = bumper->instanceIndex;
+            out.bumperCollides = bumper->enabled;
+            out.bumperWanted = bumperWanted != 0;
+        }
         return true;
+    }
+
+    bool setBumperCollides(const PlayerPencil& target, const bool collides) noexcept
+    {
+        return nativeReady() && target.compound && target.bumperInstanceIndex >= 0 &&
+            havok_compound_shape_builder::setDynamicCompoundChildEnabled(target.compound, target.bumperInstanceIndex,
+                collides);
     }
 
     bool applyPencil(const PlayerPencil& target, RE::hknpShape* pencil) noexcept

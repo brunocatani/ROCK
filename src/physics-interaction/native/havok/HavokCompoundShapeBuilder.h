@@ -89,13 +89,15 @@ namespace rock::havok_compound_shape_builder
      * copied, changed and submitted through updateInstances. These two calls
      * read the live child records and replace one child's shape; the child
      * keeps its transform, scale, flags and tag, and the compound takes its
-     * own reference to the new shape. Frame thread.
+     * own reference to the new shape. A child can also be switched off: it
+     * stays in the compound and collides with nothing. Frame thread.
      */
     struct NativeCompoundChild
     {
         std::int16_t instanceIndex = -1;
         const RE::hknpShape* shape = nullptr;
         ChildTransform transform;
+        bool enabled = true;
     };
 
     // Number of children written; 0 when the compound cannot be read or has
@@ -105,6 +107,9 @@ namespace rock::havok_compound_shape_builder
 
     [[nodiscard]] bool replaceDynamicCompoundChildShape(RE::hknpShape* compound, std::int16_t instanceIndex,
         const RE::hknpShape* newChild) noexcept;
+
+    [[nodiscard]] bool setDynamicCompoundChildEnabled(RE::hknpShape* compound, std::int16_t instanceIndex,
+        bool enabled) noexcept;
 
     struct DynamicCompoundUpdateResult
     {

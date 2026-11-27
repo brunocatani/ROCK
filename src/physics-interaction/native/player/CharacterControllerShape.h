@@ -53,6 +53,13 @@ namespace rock::character_controller_shape
         float originZ = 0.0f;
         std::uint32_t bodyId = 0x7FFF'FFFFu;
         RE::hknpWorld* world = nullptr;
+        // The character bumper: a thin upright rod the engine keeps ahead of
+        // the actor, which meets other characters before the hull does. -1
+        // when the compound has none.
+        std::int16_t bumperInstanceIndex = -1;
+        bool bumperCollides = false;
+        // The engine's own switch for it (bhkCharacterController::useBumper).
+        bool bumperWanted = false;
     };
 
     // False, with one logged reason, when the game's code is not the build
@@ -71,4 +78,9 @@ namespace rock::character_controller_shape
     // Makes `pencil` the controller's hull and refreshes the proxy's body,
     // bounds and contacts. Frame thread, outside the physics step.
     [[nodiscard]] bool applyPencil(const PlayerPencil& target, RE::hknpShape* pencil) noexcept;
+
+    // Switches the bumper's collision on or off the way the engine does,
+    // leaving the engine's own switch as it is. Frame thread, outside the
+    // physics step.
+    [[nodiscard]] bool setBumperCollides(const PlayerPencil& target, bool collides) noexcept;
 }
