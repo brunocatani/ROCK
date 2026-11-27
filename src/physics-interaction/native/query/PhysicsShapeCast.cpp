@@ -92,6 +92,48 @@ namespace rock::physics_shape_cast
         }
     }
 
+    bool castShape(RE::hknpWorld* world, const ShapeCastInput& input, RE::hknpAllHitsCollector& collector)
+    {
+        if (!world || !input.shape || !physics_query_resources::nativeCleanupReady()) {
+            return false;
+        }
+
+        auto* filterRef = getQueryFilterRef(world);
+        if (!filterRef) {
+            ROCK_LOG_WARN(Hand, "Shape cast skipped: missing hknp query filter");
+            return false;
+        }
+
+        const auto startHavok = niPointToHkVector(input.startGame);
+        const physics_shape_cast_math::ShapeCastVec4 start{
+            startHavok.x,
+            startHavok.y,
+            startHavok.z,
+            startHavok.w,
+        };
+        physics_shape_cast_math::ShapeCastVec4 displacement{
+            input.displacementGame.x * gameToHavokScale(),
+            input.displacementGame.y * gameToHavokScale(),
+            input.displacementGame.z * gameToHavokScale(),
+            1.0f,
+        };
+
+        auto query = physics_shape_cast_math::buildRuntimeShapeCastQuery(filterRef, input.shape,
+            input.collisionFilterInfo, start, displacement);
+        auto transform = identityTransform();
+        prepareAllHitsCollector(collector);
+        /*
+         * The engine's broadphase cast reads candidate body shapes with no
+         * null check, so the cast must never observe world mutation
+         * mid-flight. Hold the world read lock exactly across the native
+         * cast; the collector stores hit copies, so consumers do not need
+         * the lock afterwards.
+         */
+        havok_world_lock::ScopedWorldReadLock worldReadLock(world);
+        world->CastShape(&query, &transform, &collector, &collector);
+        return true;
+    }
+
     bool castSelectionSphere(RE::hknpWorld* world, const SphereCastInput& input, RE::hknpAllHitsCollector& collector,
         SphereCastDiagnostics* diagnostics)
     {
@@ -124,40 +166,13 @@ namespace rock::physics_shape_cast
             return false;
         }
 
-        auto* filterRef = getQueryFilterRef(world);
-        if (!filterRef) {
-            ROCK_LOG_WARN(Hand, "Selection shape cast skipped: missing hknp query filter");
+        if (!castShape(world,
+                ShapeCastInput{ .shape = shape,
+                    .startGame = input.startGame,
+                    .displacementGame = direction * input.distanceGame,
+                    .collisionFilterInfo = input.collisionFilterInfo },
+                collector)) {
             return false;
-        }
-
-        const auto startHavok = niPointToHkVector(input.startGame);
-        const physics_shape_cast_math::ShapeCastVec4 start{
-            startHavok.x,
-            startHavok.y,
-            startHavok.z,
-            startHavok.w,
-        };
-        physics_shape_cast_math::ShapeCastVec4 displacement{
-            direction.x * input.distanceGame * gameToHavokScale(),
-            direction.y * input.distanceGame * gameToHavokScale(),
-            direction.z * input.distanceGame * gameToHavokScale(),
-            1.0f,
-        };
-
-        auto query = physics_shape_cast_math::buildRuntimeShapeCastQuery(filterRef, shape, input.collisionFilterInfo,
-            start, displacement);
-        auto transform = identityTransform();
-        prepareAllHitsCollector(collector);
-        {
-            /*
-             * The engine's broadphase cast reads candidate body shapes with no
-             * null check, so the cast must never observe world mutation
-             * mid-flight. Hold the world read lock exactly across the native
-             * cast; the collector stores hit copies, so consumers do not need
-             * the lock afterwards.
-             */
-            havok_world_lock::ScopedWorldReadLock worldReadLock(world);
-            world->CastShape(&query, &transform, &collector, &collector);
         }
 
         if (diagnostics) {

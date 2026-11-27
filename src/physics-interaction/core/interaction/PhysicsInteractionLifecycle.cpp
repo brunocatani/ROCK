@@ -10,6 +10,7 @@
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
+#include "physics-interaction/core/PlayerControllerHeight.h"
 #include "physics-interaction/native/query/PhysicsShapeCast.h"
 #include "physics-interaction/visual/GripZoneIndicators.h"
 #include "physics-interaction/weapon/authored/NativeIdleGripPreharvest.h"
@@ -585,6 +586,7 @@ namespace rock
                 _lifecycle.collisionGenerationAtomic.load(std::memory_order_acquire));
             unsubscribeContactEvents(hknp);
             clearNativePlayerCollisionFilter(hknp);
+            player_controller_height::restore();
             restoreNativeGrenadeCollisionSuppression(hknp);
             clearWeaponHandSuppression(hknp, false);
             clearWeaponHandSuppression(hknp, true);

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- **Your collision follows your height.** Crouch, kneel or lie down and the player's
+  collision lowers with your head, so you fit under whatever you physically fit
+  under. It rises again as you stand, as far as there is room above you.
+
 ### Fixed
 
 - **Hinges and sliders from other mods work.** Doors and drawers the game animates

@@ -310,6 +310,101 @@ namespace rock::havok_compound_shape_builder
         return compound;
     }
 
+    namespace
+    {
+        /*
+         * hknpCompoundShape child storage, FO4VR 1.2.72: the instance array
+         * pointer at +0x60 and its slot count at +0x68; a slot is live when
+         * the byte at +0x60 of its 0x80 record is zero. Raw witnesses: the
+         * controller bound scan at 141E2538B..141E253AD (count [R15+0x68],
+         * array [R15+0x60], CMP byte [slot+0x60],0) and updateInstances at
+         * 1416E4850, which indexes the same array by instance id.
+         */
+        constexpr std::ptrdiff_t kCompoundInstances = 0x60;
+        constexpr std::ptrdiff_t kCompoundInstanceSlots = 0x68;
+        constexpr std::size_t kInstanceFreeMarker = 0x60;
+        constexpr std::int32_t kMaxNativeCompoundSlots = 64;
+
+        [[nodiscard]] bool tryReadNativeInstance(const RE::hknpShape* compound, const std::int32_t index,
+            ShapeInstance& out) noexcept
+        {
+            std::uintptr_t instances = 0;
+            std::int32_t slots = 0;
+            if (!native_memory::tryReadField(compound, kCompoundInstances, instances) ||
+                !native_memory::tryReadField(compound, kCompoundInstanceSlots, slots) || instances < 0x1'0000 ||
+                (instances & 0xF) != 0 || index < 0 || index >= slots || slots > kMaxNativeCompoundSlots) {
+                return false;
+            }
+            const auto* source = reinterpret_cast<const void*>(instances + static_cast<std::size_t>(index) * 0x80);
+            return native_memory::guardedCopyFromMemory(source, out.bytes.data(), out.bytes.size()) &&
+                out.bytes[kInstanceFreeMarker] == std::byte{ 0 };
+        }
+
+        [[nodiscard]] Vector4 readInstanceVector(const ShapeInstance& instance, const std::size_t offset,
+            const float w) noexcept
+        {
+            Vector4 value{};
+            std::memcpy(&value, instance.bytes.data() + offset, sizeof(float) * 3);
+            value.w = w; // the record keeps flags in the fourth component
+            return value;
+        }
+    }
+
+    std::size_t readDynamicCompoundChildren(const RE::hknpShape* compound,
+        const std::span<NativeCompoundChild> out) noexcept
+    {
+        std::int32_t slots = 0;
+        if (!compound || !native_memory::tryReadField(compound, kCompoundInstanceSlots, slots) || slots <= 0 ||
+            slots > kMaxNativeCompoundSlots) {
+            return 0;
+        }
+
+        std::size_t count = 0;
+        for (std::int32_t index = 0; index < slots; ++index) {
+            ShapeInstance instance;
+            if (!tryReadNativeInstance(compound, index, instance)) {
+                continue;
+            }
+            if (count == out.size()) {
+                return 0;
+            }
+            auto& child = out[count++];
+            child.instanceIndex = static_cast<std::int16_t>(index);
+            child.shape = instanceShape(instance);
+            child.transform.column0 = readInstanceVector(instance, 0x00, 0.0f);
+            child.transform.column1 = readInstanceVector(instance, 0x10, 0.0f);
+            child.transform.column2 = readInstanceVector(instance, 0x20, 0.0f);
+            child.transform.translation = readInstanceVector(instance, 0x30, 1.0f);
+            child.transform.scale = readInstanceVector(instance, 0x40, 1.0f);
+        }
+        return count;
+    }
+
+    bool replaceDynamicCompoundChildShape(RE::hknpShape* compound, const std::int16_t instanceIndex,
+        const RE::hknpShape* newChild) noexcept
+    {
+        const auto& api = nativeApi();
+        ShapeInstance instance;
+        if (!compound || !newChild || !api.dynamicReady() || !tryReadNativeInstance(compound, instanceIndex, instance)) {
+            return false;
+        }
+        const auto* currentChild = instanceShape(instance);
+        if (!currentChild) {
+            return false;
+        }
+        if (currentChild == newChild) {
+            return true;
+        }
+
+        // The copy owns a reference to its shape, as the engine's own record
+        // copy (1416E3340) does; setShape then trades it for newChild.
+        havok_ref_count::addRef(currentChild);
+        api.setShape(std::addressof(instance), newChild);
+        api.updateInstances(compound, std::addressof(instanceIndex), 1, std::addressof(instance));
+        havok_ref_count::release(newChild);
+        return true;
+    }
+
     void HavokShapeRelease::operator()(RE::hknpShape* shape) const noexcept { havok_ref_count::release(shape); }
 
     bool DynamicCompoundShape::create(std::span<const CompoundChild> children) noexcept

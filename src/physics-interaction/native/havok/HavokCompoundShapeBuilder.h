@@ -83,6 +83,29 @@ namespace rock::havok_compound_shape_builder
 
     RE::hknpShape* buildStaticCompoundShape(std::span<const CompoundChild> children) noexcept;
 
+    /*
+     * A compound the engine built, such as a character controller's hull and
+     * bumper, is edited the way the engine edits it: the child record is
+     * copied, changed and submitted through updateInstances. These two calls
+     * read the live child records and replace one child's shape; the child
+     * keeps its transform, scale, flags and tag, and the compound takes its
+     * own reference to the new shape. Frame thread.
+     */
+    struct NativeCompoundChild
+    {
+        std::int16_t instanceIndex = -1;
+        const RE::hknpShape* shape = nullptr;
+        ChildTransform transform;
+    };
+
+    // Number of children written; 0 when the compound cannot be read or has
+    // more live children than `out` holds.
+    [[nodiscard]] std::size_t readDynamicCompoundChildren(const RE::hknpShape* compound,
+        std::span<NativeCompoundChild> out) noexcept;
+
+    [[nodiscard]] bool replaceDynamicCompoundChildShape(RE::hknpShape* compound, std::int16_t instanceIndex,
+        const RE::hknpShape* newChild) noexcept;
+
     struct DynamicCompoundUpdateResult
     {
         bool succeeded = false;
