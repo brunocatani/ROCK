@@ -211,9 +211,6 @@ namespace rock::roomscale_body_follow
         // game measures the headset offset for this frame.
         void hookedUpdateHeadsetOffset(void* roomTracking)
         {
-            // A request is for the physics step of the frame that made it; one
-            // no step took (a menu opened, a cell loaded) ends here.
-            s_requestedController.store(0, std::memory_order_release);
             const float movedX = s_movedX.exchange(0.0f, std::memory_order_acq_rel);
             const float movedY = s_movedY.exchange(0.0f, std::memory_order_acq_rel);
             if ((movedX != 0.0f || movedY != 0.0f) &&
@@ -224,16 +221,16 @@ namespace rock::roomscale_body_follow
             s_originalUpdateHeadsetOffset(roomTracking);
         }
 
-        // How far the head can stand from the body along (directionX,
-        // directionY) before it meets something the player's controller stops
-        // against within leadGame; kMaxHeadLead when it meets nothing.
+        // How far, at most leadGame, the head can stand from the body along
+        // (directionX, directionY) before it meets something the player's
+        // controller stops against.
         [[nodiscard]] float clearHeadLead(const character_controller_shape::PlayerProxy& hull, const float bodyX,
             const float bodyY, const float headZ, const float directionX, const float directionY,
             const float leadGame) noexcept
         {
             std::uint32_t filterInfo = 0;
             if (!havok_runtime::tryReadFilterInfo(hull.world, RE::hknpBodyId{ hull.bodyId }, filterInfo)) {
-                return kMaxHeadLead;
+                return leadGame;
             }
             physics_query_resources::AllHitsCollector ownedCollector;
             auto& collector = ownedCollector.get();
@@ -244,7 +241,7 @@ namespace rock::roomscale_body_follow
                         .radiusGame = kHeadRadius,
                         .collisionFilterInfo = filterInfo },
                     collector)) {
-                return kMaxHeadLead;
+                return leadGame;
             }
 
             float fraction = 1.0f;
@@ -260,7 +257,7 @@ namespace rock::roomscale_body_follow
                 }
                 fraction = (std::min)(fraction, hit.fraction.storage);
             }
-            return fraction >= 1.0f ? kMaxHeadLead : (std::max)(0.0f, fraction * leadGame - kHeadWallGap);
+            return fraction >= 1.0f ? leadGame : (std::max)(0.0f, fraction * leadGame - kHeadWallGap);
         }
 
         // Main thread, the player's VR update, in place of the game's teleport.
@@ -268,6 +265,8 @@ namespace rock::roomscale_body_follow
         // sets the room position from it next.
         void onHeadsetAwayFromBody(void* /*player*/, void* roomTracking, float* headGround)
         {
+            s_requestedController.store(0, std::memory_order_release);
+
             float offsetX = 0.0f;
             float offsetY = 0.0f;
             character_controller_shape::PlayerProxy hull{};
