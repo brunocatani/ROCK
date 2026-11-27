@@ -10,9 +10,9 @@
 
 ### Fixed
 
-- **NPCs are no longer pushed before you reach them.** The game keeps an invisible
-  rod a short way ahead of the player that shoved NPCs from a distance. It is
-  switched off for the player; your body still stops at them, and NPCs keep theirs.
+- **The player's character bumper stays off.** The game can switch on an invisible
+  rod a short way ahead of the player that shoves NPCs from a distance. ROCK keeps
+  it off for the player; your body still stops at NPCs, and NPCs keep theirs.
 
 - **Hinges and sliders from other mods work.** Doors and drawers the game animates
   can be taken: ROCK held them as a fixed surface instead. They stay exactly on
