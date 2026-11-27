@@ -7,11 +7,6 @@
 - **Your collision follows your height.** Crouch, kneel or lie down and the player's
   collision lowers with your head, so you fit under whatever you physically fit
   under. It rises again as you stand, as far as there is room above you.
-- **Your body walks with you instead of being teleported.** Walking around your
-  room moves the player's body under your headset step by step, stopping at walls
-  as the thumbstick does. The game no longer snaps you back after you lean into a
-  wall or over a table: you can lean over what stops your body, and at a wall the
-  view is held at the wall. `fVrHMDMovementThreshold` no longer does anything.
 
 ### Fixed
 

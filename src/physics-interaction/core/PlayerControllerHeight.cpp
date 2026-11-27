@@ -1,13 +1,15 @@
 #include "physics-interaction/core/PlayerControllerHeight.h"
 
 #include "physics-interaction/PhysicsLog.h"
-#include "physics-interaction/core/PlayerControllerObstacle.h"
+#include "physics-interaction/collision/CollisionLayerPolicy.h"
+#include "physics-interaction/core/NativePlayerCollisionPolicy.h"
 #include "physics-interaction/native/havok/HavokRefCount.h"
 #include "physics-interaction/native/havok/HavokRuntime.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
 #include "physics-interaction/native/player/CharacterControllerShape.h"
 #include "physics-interaction/native/query/PhysicsQueryResources.h"
 #include "physics-interaction/native/query/PhysicsShapeCast.h"
+#include "physics-interaction/object/PhysicsBodyClassifier.h"
 
 #include <algorithm>
 #include <cmath>
@@ -163,6 +165,23 @@ namespace rock::player_controller_height
             return true;
         }
 
+        // A body the controller stops against: world surfaces and fixed props.
+        [[nodiscard]] bool blocksController(RE::hknpWorld* world, const RE::hknpBodyId bodyId) noexcept
+        {
+            std::uint32_t filterInfo = 0;
+            const auto* body = havok_runtime::getBody(world, bodyId);
+            if (!body || !havok_runtime::tryReadFilterInfo(world, bodyId, filterInfo)) {
+                return false;
+            }
+            const std::uint32_t layer = filterInfo & collision_layer_policy::FO4_LAYER_FILTER_MASK;
+            const auto motion = physics_body_classifier::motionTypeFromBodyFlags(body->flags);
+            if (collision_layer_policy::isPlayerCharacterControllerSupportLayer(layer)) {
+                return motion != physics_body_classifier::BodyMotionType::Dynamic;
+            }
+            return collision_layer_policy::isDynamicPropInteractionLayer(layer) &&
+                native_player_collision::isFixedPropMotion(motion);
+        }
+
         // How far, in game units and at most riseGame, the hull's top can rise
         // from topWorldZGame before it meets something the controller stops against.
         [[nodiscard]] float clearRise(const PlayerPencil& current, RE::hknpWorld* world, const float topWorldZGame,
@@ -198,7 +217,7 @@ namespace rock::player_controller_height
                 // A surface beside the hull is not in the way of its top either.
                 if (hit.hitBodyInfo.m_bodyId.value == current.bodyId || !std::isfinite(hit.fraction.storage) ||
                     std::abs(hit.normal.z) < 0.3f || !(hit.position.z > sweepRingWorldZ - 0.002f) ||
-                    !player_controller_obstacle::blocksController(world, hit.hitBodyInfo.m_bodyId)) {
+                    !blocksController(world, hit.hitBodyInfo.m_bodyId)) {
                     continue;
                 }
                 fraction = (std::min)(fraction, hit.fraction.storage);

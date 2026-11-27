@@ -33,7 +33,6 @@
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/core/RockRuntimeState.h"
-#include "physics-interaction/core/RoomscaleBodyFollow.h"
 #include "physics-interaction/debug/DebugBodyOverlay.h"
 #include "physics-interaction/grab/SavedGrabOffsetStore.h"
 #include "physics-interaction/hand/NativeWandVisualSuppression.h"
@@ -1512,10 +1511,10 @@ extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Load(const F4SE::LoadInterface* a_f
         logger::warn("ROCK: Save-game weapon hands unavailable; a load returns weapons to their default hands.");
     }
 
-    // 4652 for ROCK's own call patches, plus a 14-byte stub for each of its 33
+    // 4624 for ROCK's own call patches, plus a 14-byte stub for each of its 33
     // entry hooks that may chain behind another plugin's detour.
-    logger::info("ROCK: Allocate trampoline (5114 bytes)...");
-    F4SE::AllocTrampoline(5114);
+    logger::info("ROCK: Allocate trampoline (5086 bytes)...");
+    F4SE::AllocTrampoline(5086);
     if (!rock::loose_weapon_state::install()) {
         spdlog::error("Loose weapon state model installation unavailable");
     }
@@ -1565,9 +1564,6 @@ extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Load(const F4SE::LoadInterface* a_f
         logger::warn("ROCK: A closed FRIK wrist Pip-Boy still reacts to gaze (native hum and look-open).");
     }
     (void)rock::native_holotape_playback::install();
-    if (!rock::roomscale_body_follow::install()) {
-        logger::warn("ROCK: The game still teleports the player to the headset past fVrHMDMovementThreshold.");
-    }
     logger::info("ROCK: Install held weapon instant-transition capability...");
     if (!rock::held_weapon_instant_transition::install()) {
         logger::warn(

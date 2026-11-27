@@ -245,7 +245,7 @@ namespace rock::character_controller_shape
             geometry.taper() - kLowerRingLift, geometry.inset ? 1 : 0);
     }
 
-    bool resolvePlayerProxy(PlayerProxy& out) noexcept
+    bool resolvePlayerPencil(PlayerPencil& out) noexcept
     {
         out = {};
         character_controller_runtime::PlayerControllerState state{};
@@ -254,50 +254,27 @@ namespace rock::character_controller_shape
             return false;
         }
 
+        const auto* controller = reinterpret_cast<const void*>(state.controllerIdentity);
+        std::int32_t activeIndex = -1;
         std::uintptr_t proxy = 0;
-        std::uintptr_t world = 0;
-        std::uint32_t bodyId = kInvalidBodyId;
-        std::array<float, 3> position{};
-        if (!native_memory::tryReadField(reinterpret_cast<const void*>(state.controllerIdentity), kController_Proxy,
-                proxy) ||
+        if (!native_memory::tryReadField(controller, kController_ActiveShapeIndex, activeIndex) || activeIndex < 0 ||
+            activeIndex > 1 || !native_memory::tryReadField(controller, kController_Proxy, proxy) ||
             !plausiblePointer(proxy)) {
             return false;
         }
-        const auto* proxyBase = reinterpret_cast<const void*>(proxy);
-        if (!native_memory::tryReadField(proxyBase, kProxy_BodyId, bodyId) || bodyId == kInvalidBodyId ||
-            !native_memory::tryReadField(proxyBase, kProxy_World, world) || !plausiblePointer(world) ||
-            !native_memory::tryReadField(proxyBase, kProxy_Position, position) || !std::isfinite(position[0]) ||
-            !std::isfinite(position[1]) || !std::isfinite(position[2])) {
-            return false;
-        }
 
-        out.controller = state.controllerIdentity;
-        out.proxy = reinterpret_cast<void*>(proxy);
-        out.positionX = position[0];
-        out.positionY = position[1];
-        out.positionZ = position[2];
-        out.bodyId = bodyId;
-        out.world = reinterpret_cast<RE::hknpWorld*>(world);
-        return true;
-    }
-
-    bool resolvePlayerPencil(PlayerPencil& out) noexcept
-    {
-        out = {};
-        PlayerProxy player{};
-        if (!resolvePlayerProxy(player)) {
-            return false;
-        }
-
-        const auto* controller = reinterpret_cast<const void*>(player.controller);
-        std::int32_t activeIndex = -1;
         std::uintptr_t activeShape = 0;
         std::uintptr_t proxyShape = 0;
-        if (!native_memory::tryReadField(controller, kController_ActiveShapeIndex, activeIndex) || activeIndex < 0 ||
-            activeIndex > 1 ||
-            !native_memory::tryReadField(controller, kController_Shapes + activeIndex * 8, activeShape) ||
-            !native_memory::tryReadField(player.proxy, kProxy_Shape, proxyShape) || !plausiblePointer(activeShape) ||
-            activeShape != proxyShape) {
+        std::uintptr_t world = 0;
+        std::uint32_t bodyId = kInvalidBodyId;
+        std::array<float, 3> position{};
+        const auto* proxyBase = reinterpret_cast<const void*>(proxy);
+        if (!native_memory::tryReadField(controller, kController_Shapes + activeIndex * 8, activeShape) ||
+            !native_memory::tryReadField(proxyBase, kProxy_Shape, proxyShape) || !plausiblePointer(activeShape) ||
+            activeShape != proxyShape || !native_memory::tryReadField(proxyBase, kProxy_BodyId, bodyId) ||
+            bodyId == kInvalidBodyId || !native_memory::tryReadField(proxyBase, kProxy_World, world) ||
+            !plausiblePointer(world) || !native_memory::tryReadField(proxyBase, kProxy_Position, position) ||
+            !std::isfinite(position[0]) || !std::isfinite(position[1]) || !std::isfinite(position[2])) {
             return false;
         }
 
@@ -327,16 +304,16 @@ namespace rock::character_controller_shape
             return false;
         }
 
-        out.controller = player.controller;
-        out.proxy = player.proxy;
+        out.controller = state.controllerIdentity;
+        out.proxy = reinterpret_cast<void*>(proxy);
         out.compound = compound;
         out.instanceIndex = hull->instanceIndex;
         out.pencil = const_cast<RE::hknpShape*>(hull->shape);
-        out.originX = player.positionX + hull->transform.translation.x;
-        out.originY = player.positionY + hull->transform.translation.y;
-        out.originZ = player.positionZ + hull->transform.translation.z;
-        out.bodyId = player.bodyId;
-        out.world = player.world;
+        out.originX = position[0] + hull->transform.translation.x;
+        out.originY = position[1] + hull->transform.translation.y;
+        out.originZ = position[2] + hull->transform.translation.z;
+        out.bodyId = bodyId;
+        out.world = reinterpret_cast<RE::hknpWorld*>(world);
         return true;
     }
 

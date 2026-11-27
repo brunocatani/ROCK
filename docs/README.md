@@ -29,7 +29,6 @@ ROCK gives you physical hands in Fallout 4 VR. They collide with the world, pick
 - **Bipod:** rest any part of your weapon on a surface and click the right stick to latch it there.
 - **Stash:** let go of a held item behind your shoulder to put it in your inventory.
 - **Duck:** crouch, kneel or lie down for real and your collision lowers with your head, so you fit under whatever you fit under. It rises again as you stand, as far as there is room above you.
-- **Walk and lean:** steps you take in your room move your body with you, and it stops at walls like it does with the thumbstick. Lean over a table or a railing freely; at a wall your view stops at the wall instead of snapping back. The game's `fVrHMDMovementThreshold` setting is no longer used.
 - **Settings:** open [Mods Config FO4 VR](#settings) (hold both thumbsticks pressed in) and pick **ROCK**. Its front page has the **Setup Wizard** button.
 
 ## Default Controls
