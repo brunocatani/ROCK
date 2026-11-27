@@ -27,6 +27,7 @@
 #include "physics-interaction/native/havok/HavokPhysicsTiming.h"
 #include "physics-interaction/native/havok/HavokRuntime.h"
 #include "physics-interaction/native/havok/HavokTimingFixPolicy.h"
+#include "physics-interaction/native/havok/PhysicsScale.h"
 #include "physics-interaction/native/player/CharacterControllerRuntime.h"
 #include "physics-interaction/native/player/NativeGrabHapticSuppressionPolicy.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
@@ -1722,6 +1723,64 @@ namespace rock
             playerWeaponSwingCallbackInstalled && vrMeleeImpactInstalled;
     }
 
+    /*
+     * Verbose trace of what the player's controller meets besides the world:
+     * the body, its layer and where the contact lies from that body and from
+     * the controller. A character's hull, its bumper and its limbs are told
+     * apart by layer and by that offset: a contact farther from a character
+     * controller body than its hull radius is on its bumper.
+     */
+    void traceControllerActorContacts(RE::hknpWorld* world, void* charProxy,
+        const held_grab_cc_policy::GeneratedContactBufferView& view)
+    {
+        constexpr int kMaxReported = 6;
+        constexpr std::ptrdiff_t kProxyPosition = 0x70;
+        static std::atomic<std::uint64_t> nextTraceMs{ 0 };
+        const auto now = GetTickCount64();
+        if (now < nextTraceMs.load(std::memory_order_relaxed)) {
+            return;
+        }
+
+        float proxyPosition[4]{};
+        std::memcpy(proxyPosition, static_cast<const char*>(charProxy) + kProxyPosition, sizeof(proxyPosition));
+        const float toGame = physics_scale::havokToGame();
+        int reported = 0;
+        for (int i = 0; i < view.pairCount && reported < kMaxReported; ++i) {
+            const char* entry = view.manifoldEntries + i * held_grab_cc_policy::kGeneratedContactStride;
+            float position[4]{}, normal[4]{};
+            std::uint32_t tail[6]{};
+            std::memcpy(position, entry, sizeof(position));
+            std::memcpy(normal, entry + 0x10, sizeof(normal));
+            std::memcpy(tail, entry + 0x20, sizeof(tail));
+            const std::uint32_t bodyId = tail[2];
+            std::uint32_t filterInfo = 0;
+            if (!body_collision::tryReadFilterInfo(world, RE::hknpBodyId{ bodyId }, filterInfo)) {
+                continue;
+            }
+            const std::uint32_t layer = filterInfo & collision_layer_policy::FO4_LAYER_FILTER_MASK;
+            const auto* body = havok_runtime::getBody(world, RE::hknpBodyId{ bodyId });
+            if (collision_layer_policy::isPlayerCharacterControllerSupportLayer(layer) || !body) {
+                continue;
+            }
+            float fraction = 0.0f;
+            std::memcpy(&fraction, tail, sizeof(fraction));
+            ++reported;
+            ROCK_LOG_DEBUG(CC,
+                "Controller contact {}/{}: body={} layer={} filter={:08X} fromTarget=({:.1f},{:.1f},{:.1f}) "
+                "fromController=({:.1f},{:.1f},{:.1f}) normal=({:.2f},{:.2f},{:.2f}) distance={:.2f} fraction={:.3f} "
+                "raw={:08X} {:08X} {:08X} {:08X}",
+                i, view.pairCount, bodyId, layer, filterInfo, (position[0] - body->translation[0]) * toGame,
+                (position[1] - body->translation[1]) * toGame, (position[2] - body->translation[2]) * toGame,
+                (position[0] - proxyPosition[0]) * toGame, (position[1] - proxyPosition[1]) * toGame,
+                (position[2] - proxyPosition[2]) * toGame, normal[0], normal[1], normal[2], normal[3] * toGame,
+                fraction, tail[1], tail[3], tail[4], tail[5]);
+        }
+        if (reported > 0) {
+            nextTraceMs.store(now + static_cast<std::uint64_t>(g_rockConfig.rockLogSampleMilliseconds),
+                std::memory_order_relaxed);
+        }
+    }
+
     using ProcessConstraints_t = void (*)(void*, void*, void*, void*);
     static ProcessConstraints_t g_originalProcessConstraints = nullptr;
 
@@ -1784,6 +1843,10 @@ namespace rock
                     g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
                 }
                 return;
+            }
+
+            if (diagnosticsEnabled && playerControllerFilterActive) {
+                traceControllerActorContacts(playerHknpWorld, charProxy, contactBuffers);
             }
 
             int removedHeldPairs = 0;
