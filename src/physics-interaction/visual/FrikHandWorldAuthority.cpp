@@ -89,9 +89,19 @@ namespace rock::frik_hand_world_authority
             std::uint64_t frameIndex = 0;
         };
 
+        // The grip pivot a filter history started with, to report once how far
+        // the measured pivot has moved since.
+        struct FilterPivotTrace
+        {
+            std::uint64_t startSequence = 0;
+            RE::NiPoint3 startPivot{};
+            bool reported = false;
+        };
+
         struct Service
         {
             std::array<weapon_input_filter::State, 2> weaponFilters{};
+            std::array<FilterPivotTrace, 2> weaponFilterPivots{};
             std::array<DriverSample, 2> weaponWands{};
             std::array<DriverSample, 2> weaponFilteredWands{};
             std::uint64_t weaponPreparedFrame = 0;
@@ -496,9 +506,30 @@ namespace rock::frik_hand_world_authority
         // only the wand, never an animated offset or an inverse native kick.
         const auto palmWorld = computeGrabPalmPointWorldFromHandBasis(hand, isLeft);
         const auto pivot = transform_math::worldPointToLocal(wand.world, palmWorld);
-        cached.valid =
-            weapon_input_filter::update(g_service.weaponFilters[index], wand.world, frame.playerSpace.world, pivot,
-                frame.frameIndex, frame.deltaSeconds, frame.timing.discontinuity, activeFilterTuning(), cached.world);
+        auto& filter = g_service.weaponFilters[index];
+        cached.valid = weapon_input_filter::update(filter, wand.world, frame.playerSpace.world, pivot,
+            frame.frameIndex, frame.deltaSeconds, frame.timing.discontinuity, activeFilterTuning(), cached.world);
+        /*
+         * The palm should hold one place in the controller frame. A pivot far
+         * from the one the history started with means one of the two frames had
+         * the hand away from its controller; the frame count tells which (the
+         * first frame after a load moves within a frame or two).
+         */
+        constexpr float kPivotTraceGameUnits = 5.0f;
+        auto& trace = g_service.weaponFilterPivots[index];
+        if (!filter.valid) {
+            trace = {};
+        } else if (trace.startSequence != filter.startSequence) {
+            trace = { filter.startSequence, pivot, false };
+        } else if (!trace.reported && vector_math::distance(pivot, trace.startPivot) > kPivotTraceGameUnits) {
+            trace.reported = true;
+            ROCK_LOG_INFO(Weapon,
+                "Weapon filtering grip pivot hand={} moved {:.2f}gu {} frames after the filter started: "
+                "start=({:.2f},{:.2f},{:.2f}) now=({:.2f},{:.2f},{:.2f})",
+                handName(isLeft), vector_math::distance(pivot, trace.startPivot),
+                frame.frameIndex - filter.startSequence, trace.startPivot.x, trace.startPivot.y, trace.startPivot.z,
+                pivot.x, pivot.y, pivot.z);
+        }
         outWorld = cached.world;
         return cached.valid;
     }

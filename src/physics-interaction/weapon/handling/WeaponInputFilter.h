@@ -43,11 +43,11 @@ namespace rock::weapon_input_filter
     struct State
     {
         RE::NiTransform filteredLocal{};
-        RE::NiPoint3 filteredPivotLocal{};
-        RE::NiPoint3 pivotInTarget{};
         RE::NiTransform output{};
         RE::NiTransform lastLocal{};
         std::uint64_t sequence = 0;
+        // The frame this history started on.
+        std::uint64_t startSequence = 0;
         bool valid = false;
     };
 
@@ -72,8 +72,21 @@ namespace rock::weapon_input_filter
         return proxy;
     }
 
-    // State is in room space: locomotion and artificial turning transport it
-    // without filtering. The caller resets on ownership/tracking discontinuity.
+    /*
+     * State is in room space: locomotion and artificial turning transport it
+     * without filtering. The caller resets on ownership/tracking discontinuity.
+     *
+     * Rotation lags more than translation, and the lag turns the output about
+     * pivotInTarget, the grip in the controller frame, so the grip stays in the
+     * hand while the weapon's angle catches up. The pivot is read every frame
+     * and never kept: the state is the filtered pose alone, and the pivot only
+     * names the point of it that follows the translation filter. A pivot kept
+     * from the first frame stays wrong until the next reset when that frame
+     * has the hand away from its controller, as the first frame after a load
+     * can, and every rotation then swings the weapon about that far point.
+     * Moving the pivot never steps the output, so recoil or animation in the
+     * measured grip cannot enter the tracking history through it.
+     */
     [[nodiscard]] inline bool update(State& state, const RE::NiTransform& target, const RE::NiTransform& room,
         const RE::NiPoint3& pivotInTarget, std::uint64_t sequence, float dt, bool discontinuity, Tuning config,
         RE::NiTransform& output)
@@ -95,14 +108,9 @@ namespace rock::weapon_input_filter
         }
         const auto local = transform_math::composeTransforms(transform_math::invertTransform(room), target);
         const bool seed = !state.valid || discontinuity || sequence != state.sequence + 1;
-        if (seed)
-            state.pivotInTarget = pivotInTarget;
-        // Keep the physical controller pivot fixed for this input session.
-        // Current animation/recoil offsets must not enter tracking history.
-        const auto pivot = transform_math::localPointToWorld(local, state.pivotInTarget);
         if (seed) {
             state.filteredLocal = local;
-            state.filteredPivotLocal = pivot;
+            state.startSequence = sequence;
         } else if (std::isfinite(dt) && dt > 0.0f) {
             float scale = 1.0f;
             if (config.releaseDegreesPerSecond > 0.0f) {
@@ -111,15 +119,17 @@ namespace rock::weapon_input_filter
                     scale = config.releaseDegreesPerSecond / (config.releaseDegreesPerSecond + speed);
             }
             const auto alpha = [dt, scale](float tau) { return tau > 0.0f ? -std::expm1(-dt / (tau * scale)) : 1.0f; };
-            state.filteredPivotLocal += (pivot - state.filteredPivotLocal) * alpha(config.translationSeconds);
+            auto filteredPivot = transform_math::localPointToWorld(state.filteredLocal, pivotInTarget);
+            filteredPivot += (transform_math::localPointToWorld(local, pivotInTarget) - filteredPivot) *
+                alpha(config.translationSeconds);
             state.filteredLocal.rotate = hand_visual_lerp_math::quaternionToMatrix<RE::NiMatrix3>(
                 hand_visual_lerp_math::slerp(hand_visual_lerp_math::matrixToQuaternion(state.filteredLocal.rotate),
                     hand_visual_lerp_math::matrixToQuaternion(local.rotate), alpha(config.rotationSeconds)));
             state.filteredLocal.scale = local.scale;
+            state.filteredLocal.translate = {};
+            state.filteredLocal.translate =
+                filteredPivot - transform_math::localPointToWorld(state.filteredLocal, pivotInTarget);
         }
-        state.filteredLocal.translate = {};
-        state.filteredLocal.translate =
-            state.filteredPivotLocal - transform_math::localPointToWorld(state.filteredLocal, state.pivotInTarget);
         state.output = transform_math::composeTransforms(room, state.filteredLocal);
         state.lastLocal = local;
         state.sequence = sequence;

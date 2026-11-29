@@ -84,6 +84,14 @@ int main()
     assert(filter::update(state, identity(), room, pivot, 2, 0.01f, false, config, output));
     assert((output.translate - once.translate).Length() < 0.00001f);
 
+    // The grip is the pivot measured this frame, never the one the history
+    // started with: the first frame after a load has the hand away from its
+    // controller, and that far point must not stay the centre of rotation.
+    filter::State moved{};
+    assert(filter::update(moved, identity(), room, { 49.0f, 5.0f, 0.0f }, 1, 0.01f, false, config, output));
+    assert(filter::update(moved, target, room, pivot, 2, 0.01f, false, config, output));
+    assert((transform_math::localPointToWorld(output, pivot) - pivot).Length() < 0.001f);
+
     // A room-space turn and translation transport the current output exactly,
     // even when no measurable controller timestep has elapsed.
     auto movedRoom = rotated(1.3f);
