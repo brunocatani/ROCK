@@ -15,6 +15,11 @@
 
 ### Fixed
 
+- **A weapon touching flesh thumps instead of clanking.** A held weapon laid or
+  swung against a body played the same metal impact as on a wall. It now plays
+  only the body's own soft thump; metal, wood, stone and armored targets sound
+  as before.
+
 - **An automatic second weapon stops its firing sound when you release the
   trigger.** A second weapon whose automatic fire uses a looping sound kept
   playing it after the burst, until the weapon was dropped.

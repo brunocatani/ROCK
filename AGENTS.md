@@ -142,7 +142,7 @@ Under `src/physics-interaction/` unless the path says otherwise.
 | Hand collision | `hand/DynamicHandCollision.cpp`, `hand/HandBoneColliderSet.cpp`, `core/interaction/HandCollisionSuppression.cpp` |
 | Body colliders | `body/BodyBoneColliderSet.cpp` |
 | Collision layers and filtering | `collision/CollisionLayerPolicy.h`, `collision/CollisionSuppressionRegistry.h`, `native/havok/HavokPairCollisionFilter.h` |
-| Contacts and impact sounds | `core/interaction/ContactEvents.cpp`, `native/havok/NativeImpactAudio.h` |
+| Contacts and impact sounds | `core/interaction/ContactEvents.cpp`, `native/havok/NativeImpactAudio.cpp` (the engine's collision sound events: muted pairs, a weapon on flesh), `collision/ImpactAudioPolicy.h` |
 | Equip, draw, holster, drop | `core/interaction/EquippedWeaponFrame.cpp`, `core/interaction/EquippedWeaponDrop.cpp`, `weapon/equip/EquippedWeaponTransitionCoordinator.cpp`, `weapon/native/NativeHandEquipment.cpp` |
 | Holding a gun: firing seat, support hand, aim | `weapon/grip/TwoHandedGripController.cpp`, `weapon/grip/WeaponGripSeat.cpp`, `weapon/handling/GunstockMode.h` |
 | Authored grips | `weapon/authored/`, `animation/AuthoredWeaponGripCapture.cpp` |

@@ -1299,6 +1299,8 @@ namespace
             s_messaging->RegisterListener(onExternalWeaponVisualChanged, "VRVanillaFixes");
             // Before FRIK's API, so health still answers when ROCK disables itself below.
             devbench::registerTool();
+            // The game's material forms exist from here on.
+            rock::native_impact_audio::resolveMaterials();
             logger::info("ROCK: GameLoaded -- initializing FRIKApi and loading config...");
             const auto providerGeneration = bumpGeneration(s_providerGeneration);
             if (s_physicsInteraction) {
