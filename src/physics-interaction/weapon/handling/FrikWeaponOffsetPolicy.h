@@ -25,6 +25,14 @@
  * The OffHand, Throwable and BackOfHandUI modes configure FRIK's own two-handed
  * grip and UI, which ROCK does not use.
  *
+ * ROCK aims a firearm by the controller and puts the seat's palm point on the
+ * tracked palm, so of a Weapon offset only its scale and the weapon point it
+ * puts in the palm move the weapon; its rotation turns the wrist on the weapon.
+ * An override that keeps ROCK's hand pose (WeaponHandling.FrikOffsetsRockHandPose)
+ * takes the first two and leaves the wrist rotation ROCK's: ROCK's seat is
+ * moved onto that palm point (anchoredAtPalm), and the PrimaryHand rotation,
+ * a hand pose, is not read.
+ *
  * Matrices are holding_grip_math::Pose (column-vector, r[row * 3 + column]),
  * holding_grip_math::fromNative of FRIK's NiTransform.
  */
@@ -139,13 +147,33 @@ namespace rock::frik_weapon_offset_policy
         Pose primaryHandRotation{};
         bool hasWeaponOffset{ false };
         bool hasPrimaryHandRotation{ false };
+        // The wrist rotation stays ROCK's; the offset gives the weapon's scale
+        // and the weapon point in the palm.
+        bool keepsHandPose{ false };
 
         // The Weapon node's scale relative to its hand.
         [[nodiscard]] float weaponScale() const noexcept { return hasWeaponOffset ? weaponInHand.s : 1.0f; }
 
-        // A seat needs the native one only to apply a lone hand rotation to.
-        [[nodiscard]] bool replacesSeat() const noexcept { return hasWeaponOffset; }
+        // The seat comes from the offset alone. Otherwise it needs ROCK's seat:
+        // to apply a lone hand rotation to, or to keep its wrist rotation.
+        [[nodiscard]] bool replacesSeat() const noexcept { return hasWeaponOffset && !keepsHandPose; }
     };
+
+    /*
+     * The override that keeps ROCK's hand pose: the Weapon offset alone, or
+     * none without one.
+     */
+    [[nodiscard]] inline std::optional<Override> resolveKeepingHandPose(const std::optional<Pose>& weaponInHand)
+    {
+        if (!weaponInHand) {
+            return std::nullopt;
+        }
+        Override result{};
+        result.weaponInHand = *weaponInHand;
+        result.hasWeaponOffset = true;
+        result.keepsHandPose = true;
+        return result;
+    }
 
     /*
      * The override of a weapon's two offsets, or none when it has neither.
@@ -168,12 +196,39 @@ namespace rock::frik_weapon_offset_policy
         return result;
     }
 
+    // The hand seat FRIK's Weapon offset defines: its inverse.
+    [[nodiscard]] inline Pose frikSeat(const Override& override)
+    {
+        return holding_grip_math::inverse(override.weaponInHand);
+    }
+
+    /*
+     * ROCK's seat for a hand moved onto another seat's hold: its own wrist
+     * rotation, the palm on the weapon point holdSeat puts there, and holdSeat's
+     * scale applied so the hand keeps its size on the scaled weapon. palmInHand
+     * is that hand's palm point in its own frame (palm_point::handLocal).
+     */
+    [[nodiscard]] inline Pose anchoredAtPalm(Pose rockSeat, const Pose& holdSeat, const holding_grip_math::V& palmInHand)
+    {
+        rockSeat.s *= holdSeat.s;
+        rockSeat.t = {};
+        rockSeat.t = holding_grip_math::sub(holding_grip_math::point(holdSeat, palmInHand),
+            holding_grip_math::point(rockSeat, palmInHand));
+        return rockSeat;
+    }
+
     /*
      * RArm_Hand in Weapon for this override. Without a Weapon offset FRIK keeps
-     * the animation's Weapon local, which is ROCK's native seat.
+     * the animation's Weapon local, which is ROCK's native seat. An override
+     * that keeps ROCK's hand pose moves that seat onto FRIK's hold;
+     * rightPalmInHand is read only then.
      */
-    [[nodiscard]] inline Pose seat(const Override& override, const Pose& nativeHandInWeapon)
+    [[nodiscard]] inline Pose seat(const Override& override, const Pose& nativeHandInWeapon,
+        const holding_grip_math::V& rightPalmInHand)
     {
+        if (override.keepsHandPose) {
+            return anchoredAtPalm(nativeHandInWeapon, frikSeat(override), rightPalmInHand);
+        }
         Pose result = override.hasWeaponOffset ? holding_grip_math::inverse(override.weaponInHand) : nativeHandInWeapon;
         if (override.hasPrimaryHandRotation) {
             Pose rotation{};

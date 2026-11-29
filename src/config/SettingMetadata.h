@@ -115,6 +115,11 @@ namespace rock::config
             "FRIK Built-in Offsets\nWith FRIK Weapon Offsets on, also use the weapon offsets FRIK ships with for "
             "weapons you have not adjusted.\nFalse: only the offsets you saved in FRIK.",
             Group::Player },
+        { "WeaponHandling", "FrikOffsetsRockHandPose", "05. Weapon Handling",
+            "ROCK Hand Pose With FRIK Offsets\nWith FRIK Weapon Offsets on, a FRIK offset sets only the weapon's "
+            "size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose.\n"
+            "FRIK's hand rotation offsets are not used.\nFalse: the FRIK offset also sets the wrist angle.",
+            Group::Player },
         { "WeaponHandling", "BipodMode", "05. Weapon Handling",
             "Bipod Mode\nClick the right stick to latch any equipped weapon part to the surface it touches.\nWhile "
             "latched, recoil is a fixed 10% whatever your hands or armor.\nFalse: the click is left to other mods.",

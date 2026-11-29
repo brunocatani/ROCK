@@ -104,12 +104,36 @@ namespace rock::weapon_grip_seat
         return true;
     }
 
+    bool customWrist(const NativeSeat& native, const holding_grips::Record& custom, const bool isLeft,
+        const holding_grip_math::MirrorPlane mirrorPlane, RE::NiTransform& outWrist)
+    {
+        outWrist = custom.wrist;
+        if (!native.userOffset || !native.userOffset->keepsHandPose) {
+            return true;
+        }
+        if (!isLeft) {
+            outWrist = frik_weapon_offsets::seat(*native.userOffset, custom.wrist);
+            return true;
+        }
+        RE::NiTransform frikLeft{};
+        if (!leftFiringSeat(frik_weapon_offsets::frikSeat(*native.userOffset), mirrorPlane, frikLeft)) {
+            return false;
+        }
+        outWrist = frik_weapon_offsets::anchoredAtPalm(custom.wrist, frikLeft, true);
+        return true;
+    }
+
     bool firingSeat(const NativeSeat& native, const holding_grips::Record* custom, const bool isLeft,
         const holding_grip_math::MirrorPlane mirrorPlane, FiringSeat& out)
     {
         out = {};
-        if (custom && !native.userSeat) {
-            out = { .handWeaponLocal = custom->wrist, .fingers = custom->fingers, .custom = true };
+        const bool keepsHandPose = native.userOffset && native.userOffset->keepsHandPose;
+        if (custom && (keepsHandPose || !native.userSeat)) {
+            RE::NiTransform wrist{};
+            if (!customWrist(native, *custom, isLeft, mirrorPlane, wrist)) {
+                return false;
+            }
+            out = { .handWeaponLocal = wrist, .fingers = custom->fingers, .custom = true };
             return true;
         }
         if (!native.modelRegistered || !native.harvested() || !native.lookup.rightFiringFingerPose.complete()) {

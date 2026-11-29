@@ -543,6 +543,15 @@
               "default": false,
               "enabledWhen": { "setting": "frikWeaponOffsets", "equals": true },
               "storage": { "path": ["WeaponHandling", "FrikBuiltInWeaponOffsets"] }
+            },
+            {
+              "type": "switcher",
+              "valueType": "bool",
+              "text": "ROCK Hand Pose With FRIK Offsets",
+              "help": "A FRIK offset sets only the weapon's size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose. FRIK's hand rotation offsets are not used. Off: the FRIK offset also sets the wrist angle.",
+              "default": false,
+              "enabledWhen": { "setting": "frikWeaponOffsets", "equals": true },
+              "storage": { "path": ["WeaponHandling", "FrikOffsetsRockHandPose"] }
             }
           ]
         },

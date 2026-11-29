@@ -23,6 +23,11 @@
  * A player's FRIK weapon offset file outranks all of these: it replaces the
  * native right seat (so the left hand mirrors it too) and ROCK's own holding
  * grips. The harvested finger pose stays, as it does for the minigun seat.
+ *
+ * A FRIK offset that keeps ROCK's hand pose (FrikWeaponOffsetPolicy.h) gives
+ * only the weapon's scale and the weapon point in the palm: the native seat
+ * and each holding grip keep their wrist rotation and fingers and are moved
+ * onto that point.
  */
 namespace rock::weapon_grip_seat
 {
@@ -48,7 +53,7 @@ namespace rock::weapon_grip_seat
         bool compiledMinigun{ false };
         // The player's FRIK weapon offset for this weapon, if any. userSeat:
         // rightHandWeaponLocal is the seat it defines (it needs the native
-        // seat when it only rotates the hand).
+        // seat when it only rotates the hand or keeps ROCK's hand pose).
         std::optional<frik_weapon_offsets::Override> userOffset{};
         bool userSeat{ false };
         // The model's registration frame was readable. Nothing may seat a
@@ -73,6 +78,12 @@ namespace rock::weapon_grip_seat
     [[nodiscard]] bool mirrorFingerPose(const authored_weapon_grip_library::FiringFingerPose& right,
         authored_weapon_grip_library::FiringFingerPose& outLeft);
 
+    // A holding grip's wrist as this weapon seats it: the record's own, or
+    // under a FRIK offset that keeps ROCK's hand pose, moved onto FRIK's hold
+    // for that hand (the left one is FRIK's right hold through leftFiringSeat).
+    [[nodiscard]] bool customWrist(const NativeSeat& native, const holding_grips::Record& custom, bool isLeft,
+        holding_grip_math::MirrorPlane mirrorPlane, RE::NiTransform& outWrist);
+
     struct FiringSeat
     {
         RE::NiTransform handWeaponLocal{};
@@ -80,8 +91,9 @@ namespace rock::weapon_grip_seat
         bool custom{ false };
     };
 
-    // The firing seat for a hand. The custom holding grip wins; otherwise
-    // the native seat requires the harvested finger pose.
+    // The firing seat for a hand. The custom holding grip wins, except under a
+    // FRIK offset that replaces the hand pose; otherwise the native seat
+    // requires the harvested finger pose.
     [[nodiscard]] bool firingSeat(const NativeSeat& native, const holding_grips::Record* custom, bool isLeft,
         holding_grip_math::MirrorPlane mirrorPlane, FiringSeat& out);
 }

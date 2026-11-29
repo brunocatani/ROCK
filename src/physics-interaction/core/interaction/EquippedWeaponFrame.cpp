@@ -2978,7 +2978,7 @@ namespace rock
                     (equippedWeapon && weaponClassification.formID == equippedWeapon->formID &&
                         weaponClassification.classificationResolved &&
                         weaponClassification.sizeClass == WeaponSizeClass::Melee),
-                .meleeFlatPlaneZ = _weaponCollision.holdingMirrorOffsets().z,
+                .holdingMirrorOffsets = _weaponCollision.holdingMirrorOffsets(),
                 .runtimeInitialized = _lifecycle.initialized.load(std::memory_order_acquire),
                 .visualAuthorityAvailable = runtime.visualAuthorityAvailable,
                 .localSkeletonReady = runtime.localSkeletonReady,

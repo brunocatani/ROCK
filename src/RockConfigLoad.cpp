@@ -511,6 +511,8 @@ namespace rock
             ini.boolean("WeaponHandling", "FrikUserWeaponOffsets", rockFrikUserWeaponOffsets);
         rockFrikBuiltInWeaponOffsets =
             ini.boolean("WeaponHandling", "FrikBuiltInWeaponOffsets", rockFrikBuiltInWeaponOffsets);
+        rockFrikOffsetsRockHandPose =
+            ini.boolean("WeaponHandling", "FrikOffsetsRockHandPose", rockFrikOffsetsRockHandPose);
         rockBipodHandsFreeRadiusMeters = static_cast<float>(ini.number("WeaponHandling", "BipodHandsFreeRadiusMeters", rockBipodHandsFreeRadiusMeters));
         if (!std::isfinite(rockBipodHandsFreeRadiusMeters) || rockBipodHandsFreeRadiusMeters <= 0.0f) {
             ROCK_LOG_WARN(Config, "Invalid WeaponHandling.BipodHandsFreeRadiusMeters={} -- using 2.0",

@@ -118,6 +118,9 @@ namespace rock
         bool rockFrikUserWeaponOffsets = false;
         // FRIK's built-in offsets count too, not only the player's saved ones (opt-in).
         bool rockFrikBuiltInWeaponOffsets = false;
+        // A FRIK offset gives only the weapon's scale and place in the palm;
+        // the firing hand keeps ROCK's wrist rotation and holding grips (opt-in).
+        bool rockFrikOffsetsRockHandPose = false;
         float rockBipodHandsFreeRadiusMeters = 2.0f;
         float rockLaserRecoilPercent = 100.0f;
         float rockPistolOneHandRecoilPercent = 300.0f;

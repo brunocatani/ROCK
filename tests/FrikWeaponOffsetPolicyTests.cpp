@@ -91,7 +91,8 @@ int main()
     const auto plain = policy::resolve(weaponPose, std::nullopt);
     assert(plain && plain->hasWeaponOffset && !plain->hasPrimaryHandRotation);
     assert(std::abs(plain->weaponScale() - 1.25f) < 1e-6f);
-    near(holding_grip_math::toNative(policy::seat(*plain, {})), transform_math::invertTransform(weaponInHand), 0.002f);
+    near(holding_grip_math::toNative(policy::seat(*plain, {}, {})), transform_math::invertTransform(weaponInHand),
+        0.002f);
 
     // Weapon offset and primary-hand rotation: replay FRIK's frame with real
     // engine math.
@@ -105,17 +106,40 @@ int main()
     const RE::NiTransform handWorld = transform_math::composeTransforms(forearm, handLocal);
     const RE::NiTransform frikHandInWeapon =
         transform_math::composeTransforms(transform_math::invertTransform(weaponWorld), handWorld);
-    near(holding_grip_math::toNative(policy::seat(*both, {})), frikHandInWeapon, 0.002f);
+    near(holding_grip_math::toNative(policy::seat(*both, {}, {})), frikHandInWeapon, 0.002f);
 
     // A lone hand rotation keeps the native seat's wrist position.
     const auto rotated = policy::resolve(std::nullopt, handPose);
     assert(rotated && !rotated->replacesSeat() && rotated->weaponScale() == 1.0f);
     const RE::NiTransform nativeSeat = rotationAbout(1.0f, 0.1f, -0.6f, 3.0f);
-    const auto seat = holding_grip_math::toNative(policy::seat(*rotated, holding_grip_math::fromNative(nativeSeat)));
+    const auto seat =
+        holding_grip_math::toNative(policy::seat(*rotated, holding_grip_math::fromNative(nativeSeat), {}));
     RE::NiTransform handRotation{};
     handRotation.rotate = primaryHand.rotate;
     near(seat, transform_math::composeTransforms(nativeSeat, handRotation), 0.001f);
     assert(!policy::resolve(std::nullopt, std::nullopt));
+
+    // Keeping ROCK's hand pose: ROCK's wrist rotation, the hand's own size on
+    // the scaled weapon, and the palm on the weapon point FRIK's seat puts
+    // there, so the weapon sits where the offset alone would put it. The palm
+    // point is the engine's (computeGrabPalmPointWorldFromHandBasis).
+    const auto kept = policy::resolveKeepingHandPose(weaponPose);
+    assert(kept && kept->keepsHandPose && !kept->replacesSeat() && std::abs(kept->weaponScale() - 1.25f) < 1e-6f);
+    assert(!policy::resolveKeepingHandPose(std::nullopt));
+    const RE::NiPoint3 palm{ 2.1f, -1.4f, 0.6f };
+    const auto palmPoint = [&](const RE::NiTransform& hand) {
+        return hand.translate + hand.rotate.Transpose() * (palm * hand.scale);
+    };
+    const RE::NiTransform keptSeat = holding_grip_math::toNative(
+        policy::seat(*kept, holding_grip_math::fromNative(nativeSeat), { palm.x, palm.y, palm.z }));
+    RE::NiTransform expectedKept = nativeSeat;
+    expectedKept.scale = nativeSeat.scale / 1.25f;
+    expectedKept.translate = keptSeat.translate;
+    near(keptSeat, expectedKept, 0.001f);
+    const RE::NiPoint3 keptPalm = palmPoint(keptSeat);
+    const RE::NiPoint3 frikPalm = palmPoint(transform_math::invertTransform(weaponInHand));
+    assert(std::abs(keptPalm.x - frikPalm.x) < 0.02f && std::abs(keptPalm.y - frikPalm.y) < 0.02f &&
+        std::abs(keptPalm.z - frikPalm.z) < 0.02f);
 
     // FRIK's pistol/rifle name variants; other weapons keep the display name.
     assert(policy::weaponKey("Pipe", "PipeStockFull") == "Pipe Rifle");

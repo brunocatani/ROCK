@@ -223,19 +223,31 @@ namespace rock
          * point on the weapon and so still fits; only the clip-sampled library
          * relation is offered, never a live or stable capture of the moved
          * hold. It never feeds the authored library, which stays the
-         * animation's relation.
+         * animation's relation. An offset that keeps ROCK's hand pose leaves
+         * the holding grips in use, each moved onto FRIK's hold for its hand.
          */
         const auto& userOffset = nativeSeat.userOffset;
         const bool userSeat = nativeSeat.userSeat;
         const bool fixedFiringSeat = nativeSeat.fixedSeat();
-        const auto* customRight = userOffset
-            ? nullptr
-            : holding_grips::find(input.weapon, input.weaponNode, false, input.weaponGenerationKey, input.inPowerArmor);
-        const auto* customLeft = userOffset
-            ? nullptr
-            : holding_grips::find(input.weapon, input.weaponNode, true, input.weaponGenerationKey, input.inPowerArmor);
+        const bool holdingGripsApply = !userOffset || userOffset->keepsHandPose;
+        const auto* customRight = holdingGripsApply
+            ? holding_grips::find(input.weapon, input.weaponNode, false, input.weaponGenerationKey, input.inPowerArmor)
+            : nullptr;
+        const auto* customLeft = holdingGripsApply
+            ? holding_grips::find(input.weapon, input.weaponNode, true, input.weaponGenerationKey, input.inPowerArmor)
+            : nullptr;
+        const auto mirrorPlane = input.holdingMirrorOffsets.plane(input.meleeWeapon);
+        RE::NiTransform customRightWrist{};
+        RE::NiTransform customLeftWrist{};
+        if (customRight &&
+            !weapon_grip_seat::customWrist(nativeSeat, *customRight, false, mirrorPlane, customRightWrist)) {
+            customRight = nullptr;
+        }
+        if (customLeft && !weapon_grip_seat::customWrist(nativeSeat, *customLeft, true, mirrorPlane, customLeftWrist)) {
+            customLeft = nullptr;
+        }
         const RE::NiTransform nativeRightHandInWeapon = nativeSeat.rightHandWeaponLocal;
-        const RE::NiTransform& selectedRightHandInWeapon = customRight ? customRight->wrist : nativeRightHandInWeapon;
+        const RE::NiTransform& selectedRightHandInWeapon = customRight ? customRightWrist : nativeRightHandInWeapon;
         const auto* rightFingerPose = harvestedRelationAvailable && authoredLookup.rightFiringFingerPose.complete()
             ? &authoredLookup.rightFiringFingerPose
             : nullptr;
@@ -252,12 +264,12 @@ namespace rock
             }
         }
         const auto* leftFingerPose = rightFingerPose && _mirroredFingerPoseValid ? &_mirroredLeftFingerPose : nullptr;
-        weaponAuthority.setHoldingGripInputs(nativeRightHandInWeapon, customLeft ? &customLeft->wrist : nullptr,
+        weaponAuthority.setHoldingGripInputs(nativeRightHandInWeapon, customLeft ? &customLeftWrist : nullptr,
             customRight != nullptr);
         if (customLeft)
             leftFingerPose = &customLeft->fingers;
         if (customRight) {
-            authoredLookup.rightHandWeaponLocal = customRight->wrist;
+            authoredLookup.rightHandWeaponLocal = customRightWrist;
             rightFingerPose = &customRight->fingers;
         }
 
@@ -760,7 +772,7 @@ namespace rock
             }
         }
         if (alignmentResolved && customRight) {
-            authoredPrimaryHandInWeapon = customRight->wrist;
+            authoredPrimaryHandInWeapon = customRightWrist;
             currentAuthoredHandWorld = transform_math::composeTransforms(liveWeaponWorld, authoredPrimaryHandInWeapon);
         } else if (alignmentResolved && fixedFiringSeat) {
             authoredPrimaryHandInWeapon = fixedFiringHandInWeapon;
@@ -771,8 +783,10 @@ namespace rock
             rawPrimaryHandInWeapon = authoredPrimaryHandInWeapon;
             authoredPrimaryHandInWeapon =
                 vanilla_weapon_grip_frame::translateGrip(authoredPrimaryHandInWeapon, modelDisplacement);
-            // A lone FRIK hand rotation on a live-captured seat.
-            if (userOffset) {
+            // A live-captured seat under a FRIK offset that needs ROCK's seat:
+            // a lone hand rotation, or an offset that keeps ROCK's hand pose.
+            // A holding grip already carries the offset (customWrist).
+            if (userOffset && !customRight) {
                 authoredPrimaryHandInWeapon = frik_weapon_offsets::seat(*userOffset, authoredPrimaryHandInWeapon);
             }
             currentAuthoredHandWorld = transform_math::composeTransforms(liveWeaponWorld, authoredPrimaryHandInWeapon);
@@ -790,7 +804,7 @@ namespace rock
         const bool reversedKnife =
             input.meleeWeapon && input.weapon && knife_reverse_grip::reversed(false, input.weapon->formID);
         const RE::NiTransform presentedPrimaryHandInWeapon = reversedKnife
-            ? knife_reverse_grip::reverseSeat(authoredPrimaryHandInWeapon, false, input.meleeFlatPlaneZ)
+            ? knife_reverse_grip::reverseSeat(authoredPrimaryHandInWeapon, false, input.holdingMirrorOffsets.z)
             : authoredPrimaryHandInWeapon;
         if (input.meleeWeapon) {
             if (!TwoHandedGrip::tryGetMeleeWeaponAimWorld(false, trackedHandWorld, presentedPrimaryHandInWeapon,
@@ -1002,7 +1016,8 @@ namespace rock
                 "alignedWeaponT=({:.3f},{:.3f},{:.3f}) alignedLocalT=({:.3f},{:.3f},{:.3f}) "
                 "mode={} primaryHand=weapon-relative-authored physicalLeftSource=authored-seat-plus-weapon-aim",
                 currentWeaponKey, input.weaponGenerationKey, resolvedCaptureSequence,
-                userSeat                         ? "frik-user-weapon-offset"
+                userSeat && userOffset->keepsHandPose ? "frik-weapon-offset-rock-hand-pose"
+                    : userSeat                   ? "frik-user-weapon-offset"
                     : compiledMinigunFiringSeat  ? "compiled-minigun-frik-seat"
                     : harvestedRelationAvailable ? "native-idle-preharvest"
                                                  : "live-equipped-fallback",

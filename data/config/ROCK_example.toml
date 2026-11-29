@@ -91,6 +91,12 @@ FrikUserWeaponOffsets = false
 ## False: only the offsets you saved in FRIK.
 FrikBuiltInWeaponOffsets = false
 
+## ROCK Hand Pose With FRIK Offsets
+## With FRIK Weapon Offsets on, a FRIK offset sets only the weapon's size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose.
+## FRIK's hand rotation offsets are not used.
+## False: the FRIK offset also sets the wrist angle.
+FrikOffsetsRockHandPose = false
+
 ## Bipod Mode
 ## Click the right stick to latch any equipped weapon part to the surface it touches.
 ## While latched, recoil is a fixed 10% whatever your hands or armor.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripLibrary.h"
+#include "physics-interaction/weapon/authored/HoldingGripMath.h"
 
 #include <array>
 #include <cstdint>
@@ -28,8 +29,9 @@ namespace rock
         std::uint64_t weaponKeywordFlags{ 0 };
         bool weaponInstanceContentKnown{ false };
         bool meleeWeapon{ false };
-        // The model's flat-side centre on weapon Z (WeaponCollision mirror offsets).
-        float meleeFlatPlaneZ{ 0.0f };
+        // The model's mirror planes (WeaponCollision mirror offsets): z is its
+        // flat-side centre, and plane(meleeWeapon) mirrors a seat to the left hand.
+        holding_grip_math::MirrorOffsets holdingMirrorOffsets{};
         bool runtimeInitialized{ false };
         bool visualAuthorityAvailable{ false };
         bool localSkeletonReady{ false };

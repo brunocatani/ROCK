@@ -8,6 +8,11 @@
   collision lowers with your head, so you fit under whatever you physically fit
   under. It rises again as you stand, as far as there is room above you.
 
+- **ROCK Hand Pose With FRIK Offsets.** With FRIK Weapon Offsets on, this new
+  setting takes only the weapon's size and where it sits in your hand from a
+  FRIK offset. Your firing hand keeps ROCK's wrist angle and finger pose. Off by
+  default.
+
 ### Fixed
 
 - **Detach Either Hand off keeps the weapon in your firing hand.** After a

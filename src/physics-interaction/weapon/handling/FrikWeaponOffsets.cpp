@@ -3,6 +3,7 @@
 
 #include "RockConfig.h"
 #include "physics-interaction/PhysicsLog.h"
+#include "physics-interaction/hand/HandFrame.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 #include "physics-interaction/weapon/authored/HoldingGripAdapter.h"
 #include "rock_support/Fo4VrRuntime.h"
@@ -29,6 +30,7 @@ namespace rock::frik_weapon_offsets
             WeaponOffsetSource primaryHand{ WeaponOffsetSource::None };
             bool powerArmor{ false };
             bool refused{ false };
+            bool rockHandPose{ false };
 
             bool operator==(const Logged&) const = default;
         };
@@ -108,6 +110,12 @@ namespace rock::frik_weapon_offsets
                 return "none";
             }
         }
+
+        [[nodiscard]] holding_grip_math::V palmInHand(const bool isLeft)
+        {
+            const RE::NiPoint3 palm = palm_point::handLocal(isLeft);
+            return { palm.x, palm.y, palm.z };
+        }
     }
 
     std::optional<Override> find(const RE::TESObjectWEAP* weapon, const RE::NiAVObject* weaponRoot,
@@ -117,11 +125,16 @@ namespace rock::frik_weapon_offsets
         if (!g_rockConfig.rockFrikUserWeaponOffsets || !weapon) {
             return std::nullopt;
         }
-        Logged now{ .key = weaponKey(weapon, weaponRoot), .powerArmor = inPowerArmor };
+        const bool rockHandPose = g_rockConfig.rockFrikOffsetsRockHandPose;
+        Logged now{ .key = weaponKey(weapon, weaponRoot), .powerArmor = inPowerArmor, .rockHandPose = rockHandPose };
         const auto weaponInHand = offset(now.key, WeaponOffsetMode::Weapon, inPowerArmor, now.weapon, now.refused);
-        const auto primaryHand =
-            offset(now.key, WeaponOffsetMode::PrimaryHand, inPowerArmor, now.primaryHand, now.refused);
-        auto result = policy::resolve(weaponInHand, primaryHand);
+        // FRIK's hand rotation is a hand pose; it is not read while ROCK keeps its own.
+        std::optional<policy::Pose> primaryHand;
+        if (!rockHandPose) {
+            primaryHand = offset(now.key, WeaponOffsetMode::PrimaryHand, inPowerArmor, now.primaryHand, now.refused);
+        }
+        auto result =
+            rockHandPose ? policy::resolveKeepingHandPose(weaponInHand) : policy::resolve(weaponInHand, primaryHand);
         if (auto& logged = logSlot(weapon); now != logged) {
             logged = now;
             if (now.refused) {
@@ -133,9 +146,9 @@ namespace rock::frik_weapon_offsets
             if (result) {
                 ROCK_LOG_INFO(Weapon,
                     "FRIK weapon offset applies to {:08X} key='{}' powerArmor={} weapon={} primaryHand={} "
-                    "scale={:.4f}",
+                    "scale={:.4f} handPose={}",
                     weapon->formID, now.key, inPowerArmor, sourceName(now.weapon), sourceName(now.primaryHand),
-                    result->weaponScale());
+                    result->weaponScale(), rockHandPose ? "rock" : "frik");
             }
         }
         return result;
@@ -143,6 +156,18 @@ namespace rock::frik_weapon_offsets
 
     RE::NiTransform seat(const Override& override, const RE::NiTransform& nativeHandInWeapon)
     {
-        return holding_grip_math::toNative(policy::seat(override, holding_grip_math::fromNative(nativeHandInWeapon)));
+        return holding_grip_math::toNative(
+            policy::seat(override, holding_grip_math::fromNative(nativeHandInWeapon), palmInHand(false)));
+    }
+
+    RE::NiTransform frikSeat(const Override& override)
+    {
+        return holding_grip_math::toNative(policy::frikSeat(override));
+    }
+
+    RE::NiTransform anchoredAtPalm(const RE::NiTransform& rockSeat, const RE::NiTransform& holdSeat, const bool isLeft)
+    {
+        return holding_grip_math::toNative(policy::anchoredAtPalm(holding_grip_math::fromNative(rockSeat),
+            holding_grip_math::fromNative(holdSeat), palmInHand(isLeft)));
     }
 }
