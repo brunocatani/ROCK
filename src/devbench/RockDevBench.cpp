@@ -466,6 +466,17 @@ namespace rock::devbench
             return interaction->describeWeaponsForDevBench();
         }
 
+        /**
+         * FrameEnd action: the first weapon's model as drawn, or null while no PhysicsInteraction exists.
+         */
+        json describeWeaponModel(const json&)
+        {
+            auto* interaction = s_frameEndInteraction;
+            if (!interaction)
+                return { { "interaction", nullptr }, { "note", "FRIK's skeleton is not ready, so ROCK has no hands" } };
+            return interaction->describeWeaponModelForDevBench();
+        }
+
         std::span<const Action> actions();
 
         json health(const json&)
@@ -716,6 +727,15 @@ namespace rock::devbench
                         "aim, per-hand part grips); and the equip transition (held transfer phase, hand-pose handoff, "
                         "bridge model)",
                         json::object(), &describeWeapons, RunOn::FrameEnd },
+                    { "weaponModel",
+                        "the first weapon's model as this frame leaves it: every node and mesh under the first-person "
+                        "Weapon bone in tree order, each with its parent's index, local and world transform, hidden "
+                        "flag and worldError (distance between its world position and its parent's world composed "
+                        "with its local). A node named like a first-person skeleton bone also carries that bone's "
+                        "flattened-tree entry: parent bone, local, world, whether the tree drives this node, and "
+                        "localError (distance between the bone's local position and the node's). Positions are in "
+                        "game units; rotations are matrices by rows",
+                        json::object(), &describeWeaponModel, RunOn::FrameEnd },
                     { "input",
                         "what ROCK does to the controller input now, per physical hand: physical buttons and pending "
                         "edges; the function each logical button (trigger, grab, lowerFace, upperFace, stickClick) "

@@ -26,6 +26,7 @@ They follow F4VR-CommonFramework's generic actions (FRIK's and Mods Config's too
 | `state` | | listener | The latest frame's state; see [State](#state) |
 | `hand` | `hand`: `left`, `right` or `both` (default) | frame end | One hand in detail; see [Hand](#hand) |
 | `weapon` | | frame end | The equipped weapons in detail; see [Weapon](#weapon) |
+| `weaponModel` | | frame end | The first weapon's model as drawn; see [Weapon model](#weapon-model) |
 | `input` | | game | What ROCK does to the controller input; see [Input](#input) |
 | `config` | `section`, `key` | game | The option as ROCK reads it from this frame (`value`), its `file` and `fileValue`, and `overriddenBy` (`devbench`, `modsconfig` or null) |
 | `set` | `section`, `key`, `value` | game | Overrides the option for the session, applied from this frame; the file is unchanged. A value its type cannot hold sets nothing |
@@ -76,6 +77,16 @@ The dump is `PhysicsInteraction::describeHandForDevBench` (`core/interaction/Dev
 - `transition`: `heldTransferPhase` (a held weapon being equipped into the hand), `handPoseHandoff` and its hand, `pairedHandoff`, the bridge model's weapon and whether it is shown.
 
 The dump is `PhysicsInteraction::describeWeaponsForDevBench`, beside the hand's.
+
+## Weapon model
+
+`weaponModel` reads everything under the first-person `Weapon` bone at FrameEnd, after the frame's weapon placement: the scene the frame draws. Use it when a weapon's parts are misplaced, doubled or missing.
+
+- `formId`, `name`, `weaponDrawn`, `boneTree` (the first-person bone tree's bone count, or null), `truncated` (the 4096-object or 64-level bound was hit).
+- `objects`, in tree order: `index`, `parent` (index, -1 for the `Weapon` bone), `depth`, `name`, `kind` (`node`, `shape`, `other`), `hidden`, `local`, `world`, and `worldError`: the distance between the object's world position and its parent's world composed with its local. Zero means the object sits where its parent and local put it; anything else is the gap left by a world written from elsewhere.
+- A node named like a first-person skeleton bone also has `bone`: the bone's `index` and `parent` bone, its flattened-tree `local` and `world`, `drivesThisNode` (the tree's node for that bone is this one) and `localError` (distance between the bone's local position and the node's). A model can repeat a bone name; the game animates only the first one it finds.
+
+The dump is `PhysicsInteraction::describeWeaponModelForDevBench`, beside the weapon's.
 
 ## Input
 

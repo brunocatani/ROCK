@@ -433,6 +433,9 @@ namespace rock
         nlohmann::json describeHandForDevBench(bool isLeft);
         // The devbench tool's weapon action: the equipped weapons, their grips and transitions, from FRIK's FrameEnd.
         nlohmann::json describeWeaponsForDevBench() const;
+        // The devbench tool's weaponModel action: every node and mesh under the first-person Weapon bone, with the
+        // skeleton bone each bone-named node answers to, from FRIK's FrameEnd.
+        nlohmann::json describeWeaponModelForDevBench() const;
         void publishDebugRenderFrame();
 
     private:

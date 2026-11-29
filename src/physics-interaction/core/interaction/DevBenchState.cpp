@@ -416,4 +416,100 @@ namespace rock
                 } },
         };
     }
+
+    /**
+     * The devbench tool's weaponModel action: everything under the first-person Weapon bone as the frame leaves it,
+     * in tree order. Each object carries its parent's index, its local and world transforms, whether it is hidden,
+     * and worldError, the distance between its world position and its parent's world composed with its local: zero
+     * for an object placed through its parent, the size of the gap for one whose world was written from elsewhere.
+     * A node named like a first-person skeleton bone also carries that bone's flattened-tree entry (local, world,
+     * parent bone, and whether the tree drives this very node), so a part posed from the wrong data shows as a
+     * local that differs from its bone's. Bounded by object count and depth; "truncated" says a bound was hit.
+     */
+    json PhysicsInteraction::describeWeaponModelForDevBench() const
+    {
+        constexpr std::size_t kMaxObjects = 4096;
+        constexpr std::uint32_t kMaxDepth = 64;
+
+        devbench::WeaponState weapon;
+        captureWeapon(0, weapon);
+        auto* root = f4vr::getWeaponNode();
+        if (!root)
+            return { { "weaponNode", nullptr }, { "formId", std::format("{:08X}", weapon.formId) } };
+
+        const auto* tree = f4vr::getFirstPersonBoneTree();
+        const auto boneOf = [tree](const RE::BSFixedString& name) -> int {
+            if (!tree || !tree->transforms || tree->numTransforms <= 0 || tree->numTransforms > 768)
+                return -1;
+            for (int i = 0; i < tree->numTransforms; ++i)
+                if (tree->transforms[i].name == name)
+                    return i;
+            return -1;
+        };
+
+        struct Pending
+        {
+            RE::NiAVObject* object;
+            int parent;
+            std::uint32_t depth;
+        };
+        std::vector<Pending> stack{ { root, -1, 0 } };
+        json objects = json::array();
+        bool truncated = false;
+        while (!stack.empty()) {
+            const Pending current = stack.back();
+            stack.pop_back();
+            if (objects.size() >= kMaxObjects || current.depth > kMaxDepth) {
+                truncated = true;
+                continue;
+            }
+            auto* object = current.object;
+            auto* node = object->IsNode();
+            const int index = static_cast<int>(objects.size());
+            json entry{
+                { "index", index },
+                { "parent", current.parent },
+                { "depth", current.depth },
+                { "name", object->name.c_str() ? object->name.c_str() : "" },
+                { "kind", node ? "node" : (object->IsTriShape() ? "shape" : "other") },
+                { "hidden", object->GetAppCulled() },
+                { "local", transformJson(object->local) },
+                { "world", transformJson(object->world) },
+            };
+            if (object->parent)
+                entry["worldError"] = vector_math::distance(object->world.translate,
+                    transform_math::composeTransforms(object->parent->world, object->local).translate);
+            if (const int bone = node ? boneOf(object->name) : -1; bone >= 0) {
+                const auto& flat = tree->transforms[bone];
+                entry["bone"] = {
+                    { "index", bone },
+                    { "parent",
+                        flat.parPos >= 0 && flat.parPos < tree->numTransforms && tree->transforms[flat.parPos].name.c_str()
+                            ? json(tree->transforms[flat.parPos].name.c_str())
+                            : json(nullptr) },
+                    { "drivesThisNode", flat.refNode == node },
+                    { "local", transformJson(flat.local) },
+                    { "world", transformJson(flat.world) },
+                    { "localError", vector_math::distance(flat.local.translate, object->local.translate) },
+                };
+            }
+            objects.push_back(std::move(entry));
+            if (node) {
+                const auto& children = node->GetRuntimeData().children;
+                // Reverse push, so children leave the stack in their own order.
+                for (auto i = children.size(); i > 0; --i)
+                    if (children[i - 1])
+                        stack.push_back({ children[i - 1].get(), index, current.depth + 1 });
+            }
+        }
+
+        return {
+            { "formId", std::format("{:08X}", weapon.formId) },
+            { "name", weapon.name },
+            { "weaponDrawn", runtime_state::currentFrame().weaponDrawn },
+            { "boneTree", tree ? json(tree->numTransforms) : json(nullptr) },
+            { "truncated", truncated },
+            { "objects", std::move(objects) },
+        };
+    }
 }
