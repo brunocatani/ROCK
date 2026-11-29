@@ -724,10 +724,10 @@ DebugDrawAuthoredGripActivationZones = false
 ## Draws two-handed weapon/hand/FRIK authority frames and mismatch evidence.
 DebugDrawWeaponAuthority = false
 
-## Compare both tracked wand frames, reference aim (cyan), configured aim (gold), damped aim (purple) and final barrel (green). The reference basis is a model, not physical ground truth. Does not change aiming.
+## Compare both tracked wand frames, reference aim (cyan), configured aim (gold), damped aim (purple) and final barrel (green), with each controller's SteamVR model drawn where it is tracked. The reference basis is a model, not physical ground truth. Does not change aiming.
 DebugDrawControllerAim = false
 
-## Gunstock measurements: exact tracked controller origins/axes, controller baseline, weapon forward and authored hand seats. Each support grab marks a sample. Does not change aiming.
+## Gunstock measurements: each controller's SteamVR model drawn where it is tracked, exact tracked controller origins/axes, controller baseline, palms, the hand point, weapon centerline and forward, and authored hand seats. Each support grab marks a sample. Does not change aiming.
 DebugDrawGunstock = false
 
 ## Draws the loose-weapon projected grip point, palm relation, and equip radius state.

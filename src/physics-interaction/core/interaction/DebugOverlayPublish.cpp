@@ -2,6 +2,7 @@
 // skeleton bones selected by the debug settings and publishes one overlay frame
 // for drawing. Diagnostic only; nothing here changes interaction state.
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/debug/ControllerModelOverlay.h"
 
 namespace rock
 {
@@ -149,6 +150,8 @@ namespace rock
         const bool drawAuthoredSupportGripDebug = drawAuthoredGripActivationZones;
         const bool drawNativeScopeActivation = visualization.nativeScopeActivation;
         const bool drawGrabFingerProbes = g_rockConfig.rockDebugDrawGrabFingerProbes;
+        // Both views measure against the tracked controllers: draw them.
+        debug::controller_model::update(drawGunstock || drawControllerAim);
         // The grab's probe check uses the selected object's mesh copy with the
         // view off too, so the copy is freed by use, never by this setting.
         _rightHand.trimGrabFingerProbePreview(context.deltaSeconds);

@@ -734,6 +734,11 @@ if(BUILD_ROCK_TESTS)
   target_include_directories(ROCKGunstockModeTests PRIVATE ${SOURCE_DIR})
   add_rock_test(ROCKGunstockModeTests)
 
+  add_executable(ROCKControllerModelPlacementTests "${ROOT_DIR}/tests/ControllerModelPlacementTests.cpp")
+  target_compile_features(ROCKControllerModelPlacementTests PRIVATE cxx_std_23)
+  target_include_directories(ROCKControllerModelPlacementTests PRIVATE ${SOURCE_DIR})
+  add_rock_test(ROCKControllerModelPlacementTests)
+
   add_executable(ROCKFrikPresentedHandTests "${ROOT_DIR}/tests/FrikPresentedHandTests.cpp")
   target_compile_features(ROCKFrikPresentedHandTests PRIVATE cxx_std_23)
   target_include_directories(ROCKFrikPresentedHandTests PRIVATE ${SOURCE_DIR})
@@ -776,6 +781,7 @@ if(BUILD_ROCK_TESTS)
     ROCKRenderedBoneTransportPolicyTests
     ROCKWeaponAimBasisTests
     ROCKGunstockModeTests
+    ROCKControllerModelPlacementTests
     ROCKFrikPresentedHandTests
   )
   # Every policy executable uses the same CommonLib-heavy precompiled header and

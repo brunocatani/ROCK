@@ -20,6 +20,7 @@
 #include "RockConfig.h"
 #include "physics-interaction/PhysicsBodyFrame.h"
 #include "physics-interaction/PhysicsLog.h"
+#include "physics-interaction/debug/ControllerModelOverlay.h"
 #include "physics-interaction/debug/DebugOverlayFrameAdmission.h"
 #include "physics-interaction/debug/DebugOverlayLineBatch.h"
 #include "physics-interaction/debug/DebugOverlayPolicy.h"
@@ -2681,6 +2682,7 @@ namespace rock::debug
             if (hasGripZoneIndicatorsToDraw) {
                 appendGripZoneIndicators(*gripZoneIndicatorFrame, scratch);
             }
+            controller_model::appendInstances(scratch.instances);
             if (hasProbesToDraw) {
                 appendProbeSpheres(*frame, scratch);
             }

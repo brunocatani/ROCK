@@ -1047,10 +1047,12 @@ namespace rock::config
             Group::Developer },
         { "DebugOverlay", "DebugDrawControllerAim", "15. Debug Overlay",
             "Compare both tracked wand frames, reference aim (cyan), configured aim (gold), damped aim (purple) and "
-            "final barrel (green). The reference basis is a model, not physical ground truth. Does not change aiming.",
+            "final barrel (green), with each controller's SteamVR model drawn where it is tracked. The reference basis "
+            "is a model, not physical ground truth. Does not change aiming.",
             Group::Developer },
         { "DebugOverlay", "DebugDrawGunstock", "15. Debug Overlay",
-            "Gunstock measurements: exact tracked controller origins/axes, controller baseline, weapon forward and "
+            "Gunstock measurements: each controller's SteamVR model drawn where it is tracked, exact tracked "
+            "controller origins/axes, controller baseline, palms, the hand point, weapon centerline and forward, and "
             "authored hand seats. Each support grab marks a sample. Does not change aiming.",
             Group::Developer },
         { "DebugOverlay", "DebugDrawLooseWeaponGripZones", "15. Debug Overlay",

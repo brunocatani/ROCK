@@ -3281,7 +3281,7 @@
               "type": "switcher",
               "valueType": "bool",
               "text": "Debug Draw Controller Aim",
-              "help": "Compare both tracked wand frames, reference aim (cyan), configured aim (gold), damped aim (purple) and final barrel (green). The reference basis is a model, not physical ground truth. Does not change aiming.",
+              "help": "Compare both tracked wand frames, reference aim (cyan), configured aim (gold), damped aim (purple) and final barrel (green), with each controller's SteamVR model drawn where it is tracked. The reference basis is a model, not physical ground truth. Does not change aiming.",
               "default": false,
               "storage": { "path": ["DebugOverlay", "DebugDrawControllerAim"] }
             },
@@ -3289,7 +3289,7 @@
               "type": "switcher",
               "valueType": "bool",
               "text": "Debug Draw Gunstock",
-              "help": "Gunstock measurements: exact tracked controller origins/axes, controller baseline, weapon forward and authored hand seats. Each support grab marks a sample. Does not change aiming.",
+              "help": "Gunstock measurements: each controller's SteamVR model drawn where it is tracked, exact tracked controller origins/axes, controller baseline, palms, the hand point, weapon centerline and forward, and authored hand seats. Each support grab marks a sample. Does not change aiming.",
               "default": false,
               "storage": { "path": ["DebugOverlay", "DebugDrawGunstock"] }
             },
