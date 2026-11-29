@@ -310,13 +310,26 @@ namespace rock::equipped_weapon_manual_ownership_policy
         return holdingLooseWeapon && (gripZoneEquipEnabled || equipOwnershipEligible);
     }
 
-    [[nodiscard]] inline constexpr bool shouldRetainPrimaryOnlyOwnership(bool primaryDetachEnabled,
-        bool primaryGripHeld, bool lastGripReleaseDropEnabled) noexcept
+    /*
+     * Whether the firing hand, as the weapon's last carrier, may let go of it.
+     * That takes both the firing-grip detach (Detach Either Hand, or a handling
+     * owner's) and the last-grip drop: without the detach the firing hand never
+     * leaves the weapon, and its grip changes hands only through the handoff.
+     * A latched surface takes the weapon whatever they say; nothing drops.
+     */
+    [[nodiscard]] inline constexpr bool firingHandMayReleaseLastGrip(bool primaryDetachEnabled,
+        bool lastGripReleaseDropEnabled, bool surfaceRetentionAvailable) noexcept
+    {
+        return surfaceRetentionAvailable || (primaryDetachEnabled && lastGripReleaseDropEnabled);
+    }
+
+    [[nodiscard]] inline constexpr bool shouldRetainPrimaryOnlyOwnership(bool lastGripReleaseAllowed,
+        bool primaryGripHeld) noexcept
     {
         // In PrimaryOnly the firing grip is the weapon's only carrier, so a
-        // detach release here can only drop the weapon. With the last-grip
-        // drop disabled that release is refused under either input mode.
-        if (primaryDetachEnabled && !lastGripReleaseDropEnabled) {
+        // release here can only drop the weapon. Where that is not allowed
+        // the release is refused under either input mode.
+        if (!lastGripReleaseAllowed) {
             return true;
         }
 

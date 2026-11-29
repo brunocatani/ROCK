@@ -106,6 +106,7 @@ BipodHandsFreeRadiusMeters = 2.0
 ## Either hand may let go of the weapon, including the hand on the firing grip; the other hand keeps holding it.
 ## Grips release as Weapon Grab Mode sets. Parts you only attach to release when you let go of the button.
 ## What happens when the last hand lets go is set by Weapon Release Mode.
+## False: the hand on the firing grip never lets go or drops the weapon; it can still pass the firing grip to your other hand.
 DetachEitherHand = true
 
 ## Auto Equip

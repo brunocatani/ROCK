@@ -462,7 +462,10 @@ namespace rock
     {
         using equipped_weapon_drop_policy::Mode;
         const auto mode = equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockAutoEquip, g_rockConfig.rockWeaponReleaseMode);
-        if (!frame.worldReady || !frame.hknpWorld || frame.menuBlocked || mode == Mode::Off)
+        // The second weapon's hand is its firing hand: without the firing-grip
+        // detach it never lets go, as the first weapon's does not.
+        if (!frame.worldReady || !frame.hknpWorld || frame.menuBlocked || mode == Mode::Off ||
+            !resolveEquippedWeaponDetachDecision(_equipped.handlingSettings).primaryDetachEnabled)
             return false;
         native_secondary_presentation::DropPose drop{};
         if (const char* refused = native_secondary_presentation::tryGetDropPose(drop)) {

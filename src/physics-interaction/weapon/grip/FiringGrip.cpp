@@ -342,19 +342,19 @@ namespace rock
             .active = true,
             .ownershipKey = _session.equippedWeaponOwnershipKey,
         };
+        const bool lastGripReleaseAllowed = equipped_weapon_manual_ownership_policy::firingHandMayReleaseLastGrip(
+            primaryDetachEnabled, _handlingSettings.lastGripReleaseDropEnabled, canRetainOnSurface());
         const auto manualDecision = equipped_weapon_manual_ownership_policy::update(manualState,
             equipped_weapon_manual_ownership_policy::Input{
                 .weaponEquipped = weaponNode != nullptr,
                 .ownershipKey = currentEquippedWeaponOwnershipKey,
                 .startRequested = false,
-                .primaryGripRetained =
-                    equipped_weapon_manual_ownership_policy::shouldRetainPrimaryOnlyOwnership(primaryDetachEnabled,
-                        primaryGripInput.held, _handlingSettings.lastGripReleaseDropEnabled || canRetainOnSurface()),
+                .primaryGripRetained = equipped_weapon_manual_ownership_policy::shouldRetainPrimaryOnlyOwnership(
+                    lastGripReleaseAllowed, primaryGripInput.held),
                 .supportGripRetained = false,
             });
 
-        if (manualDecision.active && primaryDetachEnabled && !_handlingSettings.lastGripReleaseDropEnabled &&
-            !primaryGripInput.held) {
+        if (manualDecision.active && !lastGripReleaseAllowed && !primaryGripInput.held) {
             // The only carrier's open hand was refused a drop; the carry
             // continues unchanged below.
             recordGripReleaseRetained(isFiringHandLeft(), "primary-only");

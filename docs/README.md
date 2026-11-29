@@ -92,7 +92,7 @@ The loot buttons stay on the right controller in every mode.
 - A far grab takes a loose weapon by its firing grip; a near grab by its nearest grip.
 - **Weapon Release Mode** sets what happens when the last hand lets go: the weapon **drops** with your hand's motion (default), **stays equipped and held** (the game's way), or **stays loose in your hand**. With Auto Equip on it always drops.
 - **Weapon Grab Mode** sets whether a grip is a toggle (press to take, press to let go) or held with grab: toggle both grips (default), toggle the firing grip only, or hold both.
-- **Detach Either Hand** (default on): either hand can let go, including the firing hand, and the other keeps the weapon.
+- **Detach Either Hand** (default on): either hand can let go, including the firing hand, and the other keeps the weapon. Off: the firing hand never lets go or drops the weapon; it can still pass the firing grip to your other hand.
 - **Shoulder stash:** with the firing hand, grab behind your shoulder (tap, or hold and release) to put the weapon back in your inventory.
 
 ### The support hand

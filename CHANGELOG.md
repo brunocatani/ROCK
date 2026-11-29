@@ -10,6 +10,12 @@
 
 ### Fixed
 
+- **Detach Either Hand off keeps the weapon in your firing hand.** After a
+  two-handed hold, the firing hand's next grab press dropped the weapon, and so
+  did opening both hands at once. The firing hand now never lets go or drops; it
+  can still pass the firing grip to your other hand. A second weapon follows the
+  same rule.
+
 - **Shake Filtering holds the weapon right after a load.** Loading a save with a
   weapon in hand left the weapon swinging and sliding in the hand as you turned
   it, until a menu was opened.

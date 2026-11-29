@@ -477,8 +477,17 @@ namespace rock
             isFiringHandLeft() && !isFiringGripDetached() ? !releaseIntent.retained : !stableFrameInput.leftGripHeld;
         const bool rightRelease =
             !isFiringHandLeft() && !isFiringGripDetached() ? !releaseIntent.retained : !stableFrameInput.rightGripHeld;
+        // Both carriers opening at once drop the weapon. While one of them is
+        // the firing hand, that hand must be free to let go; otherwise only
+        // the support hand releases, through its own branch below.
+        const bool surfaceRetentionAvailable = canRetainOnSurface();
+        const bool simultaneousReleaseEnabled = isFiringGripOccupied()
+            ? equipped_weapon_manual_ownership_policy::firingHandMayReleaseLastGrip(
+                  handlingSettings.primaryDetachEnabled, _handlingSettings.lastGripReleaseDropEnabled,
+                  surfaceRetentionAvailable)
+            : _handlingSettings.lastGripReleaseDropEnabled || surfaceRetentionAvailable;
         const auto simultaneousSource = equipped_weapon_drop_policy::simultaneousReleaseSource(
-            _handlingSettings.lastGripReleaseDropEnabled || canRetainOnSurface(), releaseOccupancy.left.carriesWeapon(),
+            simultaneousReleaseEnabled, releaseOccupancy.left.carriesWeapon(),
             releaseOccupancy.right.carriesWeapon(), leftRelease, rightRelease, isFiringGripOccupied(),
             isFiringHandLeft(), _partCarry.pivotIsLeft);
         if (simultaneousSource != equipped_weapon_drop_policy::SourceHand::None) {

@@ -127,7 +127,9 @@ namespace rock::config
         { "WeaponHandling", "DetachEitherHand", "05. Weapon Handling",
             "Detach Either Hand\nEither hand may let go of the weapon, including the hand on the firing grip; the "
             "other hand keeps holding it.\nGrips release as Weapon Grab Mode sets. Parts you only attach to release "
-            "when you let go of the button.\nWhat happens when the last hand lets go is set by Weapon Release Mode.",
+            "when you let go of the button.\nWhat happens when the last hand lets go is set by Weapon Release Mode."
+            "\nFalse: the hand on the firing grip never lets go or drops the weapon; it can still pass the firing "
+            "grip to your other hand.",
             Group::Player },
         { "WeaponHandling", "AutoEquip", "05. Weapon Handling",
             "Auto Equip\nHow a loose weapon you hold gets equipped.\nTrue: once your palm settles on its firing grip "
