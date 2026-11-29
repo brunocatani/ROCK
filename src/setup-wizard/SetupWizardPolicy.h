@@ -46,15 +46,6 @@ namespace rock::setup_wizard_policy
 
     inline constexpr std::size_t kMaxChoices = 5;
 
-    // While another option (`key`) is at `value`, this option has only `fixed`, for `reason`.
-    struct FixedWhen
-    {
-        std::string_view key;
-        std::string_view value;
-        std::string_view fixed;
-        std::string_view reason;
-    };
-
     // The option shows only while another option (`key`) is at `value`.
     struct ShownWhen
     {
@@ -69,7 +60,6 @@ namespace rock::setup_wizard_policy
         std::string_view key;
         std::string_view title;
         std::array<Choice, kMaxChoices> choices;
-        FixedWhen fixedWhen{};
         ShownWhen shownWhen{};
 
         [[nodiscard]] constexpr std::size_t choiceCount() const noexcept
@@ -117,7 +107,7 @@ namespace rock::setup_wizard_policy
                 { "orange", "Orange", "An orange outline." },
                 { "white", "White", "A white outline." },
             } },
-            {}, { "HighlightEnabled", "true" } },
+            { "HighlightEnabled", "true" } },
 
         // ---- Holding weapons ----
         Option{ 1, "FiringHand", "DefaultHand", "Your shooting hand",
@@ -147,7 +137,8 @@ namespace rock::setup_wizard_policy
             { {
                 { "true", "Either hand", "Either hand can let go of the weapon; the other hand keeps holding it." },
                 { "false", "Only the support hand",
-                    "Only your support hand lets go; your shooting hand stays on the weapon." },
+                    "Only your support hand lets go; your shooting hand stays on the weapon and never drops it or "
+                    "leaves it on a bipod." },
             } } },
         Option{ 1, "WeaponHandling", "WeaponReleaseMode", "When you let go",
             { {
@@ -155,10 +146,7 @@ namespace rock::setup_wizard_policy
                 { "2", "It stays loose in your hand",
                     "Press grab again to drop or stash it, or pull the trigger to equip it again." },
                 { "3", "It drops", "The weapon drops where it is, leaving with your hand's motion." },
-            } },
-            { "AutoEquip", "true", "3",
-                "Equipping when your hand takes the grip always drops: a weapon kept in your hand would equip again "
-                "at once." } },
+            } } },
 
         // ---- Aiming and shooting ----
         Option{ 2, "WeaponHandling", "WeaponFilteringPreset", "Steadying your aim",

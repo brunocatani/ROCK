@@ -90,9 +90,9 @@ The loot buttons stay on the right controller in every mode.
 
 - **Auto Equip** (default): a loose weapon equips once your palm stays on its firing grip for 0.15 seconds (**Auto Equip Settle Time**). Off: pull the trigger while holding it.
 - A far grab takes a loose weapon by its firing grip; a near grab by its nearest grip.
-- **Weapon Release Mode** sets what happens when the last hand lets go: the weapon **drops** with your hand's motion (default), **stays equipped and held** (the game's way), or **stays loose in your hand**. With Auto Equip on it always drops.
+- **Weapon Release Mode** sets what happens when the last hand lets go: the weapon **drops** with your hand's motion (default), **stays equipped and held** (the game's way), or **stays loose in your hand**. It applies whether Auto Equip is on or off; a weapon left loose equips again when Auto Equip is on and your palm settles on its firing grip.
 - **Weapon Grab Mode** sets whether a grip is a toggle (press to take, press to let go) or held with grab: toggle both grips (default), toggle the firing grip only, or hold both.
-- **Detach Either Hand** (default on): either hand can let go, including the firing hand, and the other keeps the weapon. Off: the firing hand never lets go or drops the weapon; it can still pass the firing grip to your other hand.
+- **Detach Either Hand** (default on): either hand can let go, including the firing hand, and the other keeps the weapon. Off: the firing hand never lets go of the weapon: it does not drop it or leave it on a bipod. It can still pass the firing grip to your other hand.
 - **Shoulder stash:** with the firing hand, grab behind your shoulder (tap, or hold and release) to put the weapon back in your inventory.
 
 ### The support hand
@@ -151,7 +151,7 @@ Laser weapons use **Laser Recoil** in any hold instead: 100 (the default) is 10%
 
 ### Bipod
 
-With **Bipod Mode** on (default), click the right stick while any part of your weapon touches a surface to latch it there. A latched weapon stays equipped with no hand on it while you stay within **Bipod Hands-Free Distance** (2 metres); farther away it is left in place.
+With **Bipod Mode** on (default), click the right stick while any part of your weapon touches a surface to latch it there. A latched weapon stays equipped with no hand on it while you stay within **Bipod Hands-Free Distance** (2 metres); farther away it is left in place. Letting go of it needs **Detach Either Hand** on.
 
 ## Grenades, Aid Items and Food
 

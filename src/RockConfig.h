@@ -137,8 +137,8 @@ namespace rock
         bool rockDetachEitherHand = true;
         // True: a loose weapon equips when the palm settles at its firing grip; false: trigger equip.
         bool rockAutoEquip = true;
-        // The last release: 1 keep, 2 Toggle Drop, 3 Auto Drop. Auto Equip always drops;
-        // read it through equipped_weapon_drop_policy::releaseMode.
+        // The last release: 1 keep, 2 Toggle Drop, 3 Auto Drop; read it through
+        // equipped_weapon_drop_policy::releaseMode.
         int rockWeaponReleaseMode = 3;
         // 1: toggle both grips; 2: toggle firing only; 3: hold both grips.
         int rockWeaponGrabMode = 1;

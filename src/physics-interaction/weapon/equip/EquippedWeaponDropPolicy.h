@@ -1,5 +1,5 @@
-// How a loose weapon equips (WeaponHandling.AutoEquip) and what the last grip release does
-// (WeaponHandling.WeaponReleaseMode), plus the drop and shoulder-stash decisions they imply.
+// What the last grip release does (WeaponHandling.WeaponReleaseMode), plus the drop and
+// shoulder-stash decisions it implies.
 #pragma once
 
 #include <cstdint>
@@ -18,14 +18,10 @@ namespace rock::equipped_weapon_drop_policy
     inline constexpr int kFirstReleaseMode = 1;
     inline constexpr int kLastReleaseMode = 3;
 
-    /*
-     * What the last release does. Auto Equip re-equips any weapon held at its firing grip:
-     * a Toggle Drop would undo itself and a kept grip could never be released, so with Auto
-     * Equip on the release always drops, whatever WeaponReleaseMode says.
-     */
-    [[nodiscard]] inline constexpr Mode releaseMode(bool autoEquip, int release) noexcept
+    // What the last release does. How the weapon was equipped (Auto Equip or the trigger)
+    // has no say in it.
+    [[nodiscard]] inline constexpr Mode releaseMode(int release) noexcept
     {
-        if (autoEquip) return Mode::AutoDrop;
         switch (release) {
         case 2:
             return Mode::ToggleDrop;

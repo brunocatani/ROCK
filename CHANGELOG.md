@@ -12,9 +12,14 @@
 
 - **Detach Either Hand off keeps the weapon in your firing hand.** After a
   two-handed hold, the firing hand's next grab press dropped the weapon, and so
-  did opening both hands at once. The firing hand now never lets go or drops; it
-  can still pass the firing grip to your other hand. A second weapon follows the
-  same rule.
+  did opening both hands at once. The firing hand now never lets go: it does not
+  drop the weapon or leave it on a bipod. It can still pass the firing grip to
+  your other hand. A second weapon follows the same rule.
+
+- **Weapon Release Mode applies with Auto Equip on.** Auto Equip forced every
+  last release to drop the weapon, whatever the mode said. The two settings no
+  longer touch each other: Auto Equip only equips, and Weapon Release Mode alone
+  says what letting go does.
 
 - **Shake Filtering holds the weapon right after a load.** Loading a save with a
   weapon in hand left the weapon swinging and sliding in the hand as you turned

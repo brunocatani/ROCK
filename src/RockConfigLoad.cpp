@@ -549,10 +549,6 @@ namespace rock
             ROCK_LOG_WARN(Config, "Invalid WeaponHandling.WeaponReleaseMode={} -- using 3", rockWeaponReleaseMode);
             rockWeaponReleaseMode = 3;
         }
-        if (rockAutoEquip && rockWeaponReleaseMode != equipped_weapon_drop_policy::kLastReleaseMode)
-            ROCK_LOG_DEBUG(Config, "WeaponHandling.WeaponReleaseMode={} applies only with AutoEquip off; Auto Equip "
-                                  "always drops on the last release",
-                rockWeaponReleaseMode);
         rockWeaponGrabMode =
             static_cast<int>(ini.integer("WeaponHandling", "WeaponGrabMode", rockWeaponGrabMode));
         if (rockWeaponGrabMode < 1 || rockWeaponGrabMode > 3) {

@@ -317,7 +317,7 @@
               "valueType": "bool",
               "id": "autoEquip",
               "text": "Auto Equip",
-              "help": "Equips a loose weapon once your palm settles on its firing grip, with no trigger. Off: pull the trigger while holding it. With Auto Equip, letting go always drops the weapon.",
+              "help": "Equips a loose weapon once your palm settles on its firing grip, with no trigger. Off: pull the trigger while holding it. What happens when you let go is set by Weapon Release Mode alone.",
               "default": true,
               "storage": { "path": ["WeaponHandling", "AutoEquip"] }
             },
@@ -340,7 +340,7 @@
               "type": "switcher",
               "valueType": "bool",
               "text": "Detach Either Hand",
-              "help": "Either hand may let go of the weapon, including the hand on the firing grip; the other hand keeps holding it.",
+              "help": "Either hand may let go of the weapon, including the hand on the firing grip; the other hand keeps holding it. Off: the hand on the firing grip never lets go of the weapon: it does not drop it or leave it on a bipod. It can still pass the firing grip to your other hand.",
               "default": true,
               "storage": { "path": ["WeaponHandling", "DetachEitherHand"] }
             },
@@ -348,7 +348,7 @@
               "type": "dropdown",
               "valueType": "int",
               "text": "Weapon Release Mode",
-              "help": "What happens when the last hand lets go of an equipped weapon. Only with Auto Equip off.",
+              "help": "What happens when the last hand lets go of an equipped weapon. The hand on the firing grip lets go only with Detach Either Hand on.",
               "default": 3,
               "valueOptions": {
                 "options": [
@@ -356,12 +356,11 @@
                   {
                     "value": 2,
                     "text": "Stays loose in hand",
-                    "help": "Press grab again and release to drop or stash it, or pull the trigger to equip it again."
+                    "help": "Press grab again and release to drop or stash it, or pull the trigger to equip it again. With Auto Equip on it equips again once your palm settles on its firing grip."
                   },
                   { "value": 3, "text": "Drops", "help": "It drops where it is, leaving with your hand's motion." }
                 ]
               },
-              "enabledWhen": { "setting": "autoEquip", "equals": false },
               "storage": { "path": ["WeaponHandling", "WeaponReleaseMode"] }
             },
             {

@@ -3060,7 +3060,7 @@ namespace rock
             .equippedWeaponShoulderStashEnabled =
                 g_rockConfig.rockEquippedWeaponShoulderStashEnabled,
             .lastGripReleaseDropEnabled =
-                equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockAutoEquip, g_rockConfig.rockWeaponReleaseMode) != equipped_weapon_drop_policy::Mode::Off,
+                equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockWeaponReleaseMode) != equipped_weapon_drop_policy::Mode::Off,
             .autoEquipEnabled = g_rockConfig.rockAutoEquip,
             .autoEquipSettleSeconds = g_rockConfig.rockAutoEquipSettleSeconds,
             .immersiveWeapon = {

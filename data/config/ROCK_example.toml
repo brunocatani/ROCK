@@ -100,13 +100,14 @@ BipodMode = true
 ## Bipod Hands-Free Distance
 ## A latched weapon stays equipped with no hand on it while your headset is within this distance of the latch point, in metres.
 ## Farther away it is left in place as a world object (it does not fall). Must be above 0.
+## Letting go of a latched weapon needs Detach Either Hand on.
 BipodHandsFreeRadiusMeters = 2.0
 
 ## Detach Either Hand
 ## Either hand may let go of the weapon, including the hand on the firing grip; the other hand keeps holding it.
 ## Grips release as Weapon Grab Mode sets. Parts you only attach to release when you let go of the button.
 ## What happens when the last hand lets go is set by Weapon Release Mode.
-## False: the hand on the firing grip never lets go or drops the weapon; it can still pass the firing grip to your other hand.
+## False: the hand on the firing grip never lets go of the weapon: it does not drop it or leave it on a bipod. It can still pass the firing grip to your other hand.
 DetachEitherHand = true
 
 ## Auto Equip
@@ -115,16 +116,16 @@ DetachEitherHand = true
 ## False: pull the trigger while holding it to equip it in that hand.
 ## Far grabs seat a loose weapon at its firing grip and close grabs at its nearest grip; touch grabs equip only inside a grip zone.
 ## With a weapon already in the other hand, the new one becomes the second weapon.
-## With Auto Equip on, letting go always drops the weapon: kept in your hand, it would equip again at once.
+## What happens when you let go is set by Weapon Release Mode alone.
 AutoEquip = true
 
 ## Weapon Release Mode
 ## What happens when the last hand lets go of an equipped weapon.
 ## 1 = Stays equipped. 2 = Stays loose in hand. 3 = Drops.
 ## Stays equipped: it stays equipped and held, as in the game.
-## Stays loose in hand: press grab again and release to drop or stash it, or pull the trigger to equip it again.
+## Stays loose in hand: press grab again and release to drop or stash it, or pull the trigger to equip it again; with Auto Equip on it equips again once your palm settles on its firing grip.
 ## Drops: it drops where it is, leaving with your hand's motion (default).
-## Applies only with Auto Equip off; Auto Equip always drops.
+## The hand on the firing grip lets go only with Detach Either Hand on.
 ## Applies per weapon. Weapon Grab Mode sets the release gesture.
 WeaponReleaseMode = 3
 

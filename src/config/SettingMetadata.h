@@ -122,30 +122,29 @@ namespace rock::config
         { "WeaponHandling", "BipodHandsFreeRadiusMeters", "05. Weapon Handling",
             "Bipod Hands-Free Distance\nA latched weapon stays equipped with no hand on it while your headset is "
             "within this distance of the latch point, in metres.\nFarther away it is left in place as a world object "
-            "(it does not fall). Must be above 0.",
+            "(it does not fall). Must be above 0.\nLetting go of a latched weapon needs Detach Either Hand on.",
             Group::Player },
         { "WeaponHandling", "DetachEitherHand", "05. Weapon Handling",
             "Detach Either Hand\nEither hand may let go of the weapon, including the hand on the firing grip; the "
             "other hand keeps holding it.\nGrips release as Weapon Grab Mode sets. Parts you only attach to release "
             "when you let go of the button.\nWhat happens when the last hand lets go is set by Weapon Release Mode."
-            "\nFalse: the hand on the firing grip never lets go or drops the weapon; it can still pass the firing "
-            "grip to your other hand.",
+            "\nFalse: the hand on the firing grip never lets go of the weapon: it does not drop it or leave it on a "
+            "bipod. It can still pass the firing grip to your other hand.",
             Group::Player },
         { "WeaponHandling", "AutoEquip", "05. Weapon Handling",
             "Auto Equip\nHow a loose weapon you hold gets equipped.\nTrue: once your palm settles on its firing grip "
             "(see Auto Equip Settle Time), no trigger needed (default).\nFalse: pull the trigger while holding it to "
             "equip it in that hand.\nFar grabs seat a loose weapon at its firing grip and close grabs at its nearest "
             "grip; touch grabs equip only inside a grip zone.\nWith a weapon already in the other hand, the new one "
-            "becomes the second weapon.\nWith Auto Equip on, letting go always drops the weapon: kept in your hand, "
-            "it would equip again at once.",
+            "becomes the second weapon.\nWhat happens when you let go is set by Weapon Release Mode alone.",
             Group::Player },
         { "WeaponHandling", "WeaponReleaseMode", "05. Weapon Handling",
             "Weapon Release Mode\nWhat happens when the last hand lets go of an equipped weapon.\n1 = Stays "
             "equipped. 2 = Stays loose in hand. 3 = Drops.\nStays equipped: it stays equipped and held, as in the "
             "game.\nStays loose in hand: press grab again and release to drop or stash it, or pull the trigger to "
-            "equip it again.\nDrops: it drops where it is, leaving with your hand's motion (default).\nApplies only "
-            "with Auto Equip off; Auto Equip always drops.\nApplies per weapon. Weapon Grab Mode sets the release "
-            "gesture.",
+            "equip it again; with Auto Equip on it equips again once your palm settles on its firing grip.\nDrops: "
+            "it drops where it is, leaving with your hand's motion (default).\nThe hand on the firing grip lets go "
+            "only with Detach Either Hand on.\nApplies per weapon. Weapon Grab Mode sets the release gesture.",
             Group::Player },
         { "WeaponHandling", "WeaponGrabMode", "05. Weapon Handling",
             "Weapon Grab Mode\n1 = Toggle both grips. 2 = Toggle firing grip only. 3 = Hold both grips.\nToggle: "

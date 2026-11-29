@@ -461,7 +461,7 @@ namespace rock
     bool PhysicsInteraction::dropSecondaryWeaponToWorld(const PhysicsFrameContext& frame)
     {
         using equipped_weapon_drop_policy::Mode;
-        const auto mode = equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockAutoEquip, g_rockConfig.rockWeaponReleaseMode);
+        const auto mode = equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockWeaponReleaseMode);
         // The second weapon's hand is its firing hand: without the firing-grip
         // detach it never lets go, as the first weapon's does not.
         if (!frame.worldReady || !frame.hknpWorld || frame.menuBlocked || mode == Mode::Off ||

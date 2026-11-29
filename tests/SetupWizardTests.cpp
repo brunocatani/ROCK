@@ -64,21 +64,6 @@ namespace
                     at != wizard::kOptions.end() && &*at < &option && at->page == option.page);
                 expect("the showing value is a choice", at != wizard::kOptions.end() && at->find(when.value) != nullptr);
             }
-
-            // A fixing option comes earlier on the same page (the page applies the rule while
-            // drawing), both values are choices, and the defaults already obey the rule.
-            const auto& fixed = option.fixedWhen;
-            if (fixed.key.empty()) continue;
-            const auto fixingAt = std::ranges::find_if(wizard::kOptions, [&](const auto& o) { return o.key == fixed.key; });
-            expect("the fixing option is in the wizard", fixingAt != wizard::kOptions.end());
-            if (fixingAt == wizard::kOptions.end()) continue;
-            const auto* fixing = &*fixingAt;
-            expect("the fixing option comes first on the same page", fixing < &option && fixing->page == option.page);
-            expect("the fixing value is a choice", fixing->find(fixed.value) != nullptr);
-            expect("the fixed value is a choice", option.find(fixed.fixed) != nullptr);
-            const auto fixingDefault = defaults.find(std::string(fixing->section) + "." + std::string(fixing->key));
-            expect("the defaults obey the rule", fixingDefault != defaults.end() &&
-                (fixingDefault->second != fixed.value || (shipped != defaults.end() && shipped->second == fixed.fixed)));
         }
         for (std::size_t page = 0; page < wizard::kPages.size(); ++page) {
             bool used = false;
