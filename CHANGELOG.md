@@ -15,6 +15,10 @@
 
 ### Fixed
 
+- **An automatic second weapon stops its firing sound when you release the
+  trigger.** A second weapon whose automatic fire uses a looping sound kept
+  playing it after the burst, until the weapon was dropped.
+
 - **Detach Either Hand off keeps the weapon in your firing hand.** After a
   two-handed hold, the firing hand's next grab press dropped the weapon, and so
   did opening both hands at once. The firing hand now never lets go: it does not

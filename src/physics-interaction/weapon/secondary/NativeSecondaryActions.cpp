@@ -1054,9 +1054,10 @@ namespace rock::native_secondary_actions
         {
             // An automatic shot leaves index 1 firing (0x10) with its attack
             // loop playing; E51910 stops that loop only on the way out of 0x10.
-            // The graph's attackStop normally does this, so a teardown between
-            // trigger release and attackStop (drop, promotion, menu) has to end
-            // the native attack itself, or the loop outlives its weapon.
+            // The graph's attackState Exit or attackStop normally does this, so
+            // a teardown between trigger release and that event (drop,
+            // promotion, menu) has to end the native attack itself, or the
+            // loop outlives its weapon.
             const auto view = native_hand_equipment::equippedViews()[1];
             std::uint32_t value{};
             if (!same(s, view) || !view.data ||
@@ -1150,6 +1151,19 @@ namespace rock::native_secondary_actions
                 }
                 if (event.tag == RE::BSFixedString("attackStop")) {
                     attackState(s, 0);
+                    continue;
+                }
+                // Native AttackStateChangeHandler (FF2D70): payload Enter sets
+                // the indexed attack state to 15, Exit to 0. Automatic fire
+                // ends with Exit alone and never sends attackStop, so without
+                // this index 1 stays firing (0x10) and its attack loop plays
+                // until the weapon is dropped. The handler's gun-state write
+                // is actor-wide and belongs to the primary.
+                if (event.tag == RE::BSFixedString("attackState")) {
+                    if (event.payload == RE::BSFixedString("Enter"))
+                        attackState(s, 15);
+                    else if (event.payload == RE::BSFixedString("Exit"))
+                        attackState(s, 0);
                     continue;
                 }
                 if (event.tag == RE::BSFixedString("weaponDraw") && s.drawing) {
