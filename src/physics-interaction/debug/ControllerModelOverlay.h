@@ -2,11 +2,15 @@
 // its wand node, for the gunstock and controller-aim debug views: the player
 // sees exactly where the tracked controller is against the hands and weapon.
 //
-// Threads: update() runs on the frame thread and owns loading (OpenVR's
-// non-blocking render model load, polled once per frame) and placement. It
-// publishes an immutable snapshot; appendInstances() runs on RPS UI's frame
-// callback, registers each loaded mesh once and draws the snapshot. Nothing
-// is shipped: the model is the one SteamVR has for the connected controller.
+// The model is the file SteamVR loads for the connected controller's render
+// model name, read from the registered OpenVR runtime folders. Nothing is
+// shipped. The runtime's own render model is not used: OpenComposite answers
+// with a hand.
+//
+// Threads: update() runs on the frame thread and owns placement and loading
+// (a std::async read of the file, polled once per frame). It publishes an
+// immutable snapshot; appendInstances() runs on RPS UI's frame callback,
+// registers each loaded mesh once and draws the snapshot.
 #pragma once
 
 #include <vector>
