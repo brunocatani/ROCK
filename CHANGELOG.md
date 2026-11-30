@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.4
 
 ### Added
 
@@ -71,6 +71,11 @@
 - **Shake Filtering holds the weapon right after a load.** Loading a save with a
   weapon in hand left the weapon swinging and sliding in the hand as you turned
   it, until a menu was opened.
+
+- **A save keeps which hand holds each weapon when your load order changes.** The
+  saved hands named weapons by their load-order position, so adding, removing or
+  reordering plugins, or a weapon from a light plugin, lost them on the next load.
+  They are now saved by plugin name.
 
 - **The player's character bumper stays off.** The game can switch on an invisible
   rod a short way ahead of the player that shoves NPCs from a distance. ROCK keeps
