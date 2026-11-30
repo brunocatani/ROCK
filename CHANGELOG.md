@@ -63,6 +63,9 @@
   shows the cartridge's short designation, as ammo boxes print it: "9x19mm
   Parabellum Round" shows "9x19", ".22 Winchester Magnum Rimfire" ".22 WMR",
   ".40 Smith & Wesson" ".40 S&W", ".357 Magnum" ".357 Mag".
+- **FRIK's weapon adjustment shows the weapon at once.** For a weapon with no
+  saved FRIK offset the adjustment opened with the weapon out of view until you
+  pressed Reset. It now opens with the weapon in your hand.
 
 ### Changed
 

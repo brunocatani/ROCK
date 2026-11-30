@@ -437,6 +437,44 @@ namespace rock
             request.form, refused ? refused : applied);
     }
 
+    /*
+     * FRIK loads a weapon's offset only when it sees that weapon drawn, and for
+     * a weapon without a saved offset it takes the Weapon node's own transform
+     * of that frame. ROCK owns the node from the frame a weapon is drawn, so
+     * FRIK's copy is of whatever the node last held while FRIK owned it:
+     * another weapon, another moment. Handed the node for its weapon
+     * adjustment, FRIK placed the weapon there, out of view, until Reset
+     * (observed at runtime: 10mm, no saved offset).
+     *
+     * So on the frame the adjustment opens, after ROCK's claims are off the
+     * node, the weapon is hidden for FRIK's weapon pass only. FRIK records the
+     * hand as empty, and on the next frame sees the weapon drawn on a node it
+     * owns: it takes that frame's transform and loads the offset from it. The
+     * node is shown again before anything is rendered.
+     */
+    void PhysicsInteraction::beginFrikWeaponAdjustmentHandoff()
+    {
+        const bool open = runtime_state::currentFrame().frikWeaponAdjustmentOpen;
+        const bool opened = open && !_equipped.frikAdjustmentWasOpen;
+        _equipped.frikAdjustmentWasOpen = open;
+        auto* node = opened ? resolveEquippedWeaponInteractionNodeDirect() : nullptr;
+        // A weapon not drawn needs nothing: FRIK owns the node when it is.
+        if (!node || !equipped_weapon_visual_state::isLocallyVisible(node))
+            return;
+        equipped_weapon_visual_state::setLocallyVisible(node, false);
+        _equipped.frikAdjustmentHidden.reset(node);
+        ROCK_LOG_INFO(Weapon,
+            "FRIK weapon adjustment opened: weapon hidden for FRIK's weapon pass, so FRIK loads its offset again");
+    }
+
+    void PhysicsInteraction::endFrikWeaponAdjustmentHandoff()
+    {
+        if (!_equipped.frikAdjustmentHidden)
+            return;
+        equipped_weapon_visual_state::setLocallyVisible(_equipped.frikAdjustmentHidden.get(), true);
+        _equipped.frikAdjustmentHidden.reset();
+    }
+
     void PhysicsInteraction::holdEquippedWeaponInMenu()
     {
         constexpr const char* kTag = "ROCK.MenuWeaponHold";

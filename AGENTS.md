@@ -147,7 +147,7 @@ Under `src/physics-interaction/` unless the path says otherwise.
 | Holding a gun: firing seat, support hand, aim | `weapon/grip/TwoHandedGripController.cpp`, `weapon/grip/WeaponGripSeat.cpp`, `weapon/handling/GunstockMode.h` |
 | Authored grips | `weapon/authored/`, `animation/AuthoredWeaponGripCapture.cpp` |
 | FRIK weapon offsets (built-in and saved, read through FRIK's API) | `weapon/handling/FrikWeaponOffsets.cpp`, `weapon/handling/FrikWeaponOffsetPolicy.h` |
-| FRIK's weapon adjustment (ROCK yields the weapon while it is open) | `RuntimeFrameSnapshot::frikWeaponAdjustmentOpen` in `core/RockRuntimeState.h`, `holdEquippedWeaponInMenu` in `core/interaction/EquippedWeaponFrame.cpp` |
+| FRIK's weapon adjustment (ROCK yields the weapon while it is open) | `RuntimeFrameSnapshot::frikWeaponAdjustmentOpen` in `core/RockRuntimeState.h`, `holdEquippedWeaponInMenu` and `beginFrikWeaponAdjustmentHandoff` (FRIK loads the weapon's offset again as it takes the node) in `core/interaction/EquippedWeaponFrame.cpp` |
 | Weapon collision | `weapon/collision/WeaponCollision.h`, `weapon/collision/DynamicWeaponCollision.cpp` |
 | The second weapon | `weapon/secondary/NativeSecondaryPresentation.cpp`, `weapon/equip/EquippedWeaponRoster.h` |
 | Scopes | `weapon/scope/NativeScopeData.cpp`, `input/ManualScopeInputPolicy.h` |

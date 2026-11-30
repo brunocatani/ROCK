@@ -1014,8 +1014,11 @@ namespace
     void onFrikFrameEnd()
     {
         native_secondary_presentation::endFrame(s_skeletonTickedThisFrame);
-        if (s_physicsInteraction)
+        if (s_physicsInteraction) {
+            // The weapon is never left hidden, whatever cut FRIK's frame short.
+            s_physicsInteraction->endFrikWeaponAdjustmentHandoff();
             s_physicsInteraction->discardUnfinishedFramePose();
+        }
         if (!s_providerTickedThisFrame) {
             runFrameTick(false);
         }
@@ -1057,6 +1060,9 @@ namespace
         }
         preludeTimer.stop();
         runFrameTick(true);
+        // Last, so nothing of ROCK's frame reads the weapon hidden.
+        if (s_pluginLoaded && s_frikAvailable && s_physicsInteraction)
+            s_physicsInteraction->beginFrikWeaponAdjustmentHandoff();
     }
 
     /*
@@ -1070,6 +1076,8 @@ namespace
     void onFrikAfterWeaponPosition()
     {
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::WeaponPresentation);
+        if (s_physicsInteraction)
+            s_physicsInteraction->endFrikWeaponAdjustmentHandoff();
         if (s_skeletonTickedThisFrame && s_pluginLoaded && s_frikAvailable && s_physicsInteraction) {
             s_physicsInteraction->syncFrikOffHandGripReport();
             s_physicsInteraction->normalizeWeaponPresentationScaleAfterFrikWeaponPass();

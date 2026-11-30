@@ -234,6 +234,12 @@ namespace rock
         // grip on the rendered hand with that grip's fingers; outside menus
         // this releases the finger pose.
         void holdEquippedWeaponInMenu();
+        // The frame FRIK's weapon adjustment opens: the first weapon is hidden
+        // from FRIK's weapon pass (begin: end of AfterArmSolve; end:
+        // AfterWeaponPosition and FrameEnd), so FRIK sees it drawn afresh on a
+        // node it owns and loads the weapon's offset again.
+        void beginFrikWeaponAdjustmentHandoff();
+        void endFrikWeaponAdjustmentHandoff();
         // Called before a final hand release, while the exact world reference
         // and native body set still exist. A failed restore retains the grab.
         bool prepareLooseWeaponRelease(RE::TESObjectREFR* reference, RE::hknpWorld* world, bool physicalDrop);
@@ -1042,6 +1048,11 @@ namespace rock
             bool menuHolding{ false };
             std::uint64_t menuHoldDecidedFrame{ 0 };
             float menuHoldHandoffSeconds{ 0.0f };
+
+            // FRIK's weapon adjustment handoff: last frame's open state, and
+            // the weapon node hidden for this frame's FRIK weapon pass.
+            bool frikAdjustmentWasOpen{ false };
+            RE::NiPointer<RE::NiAVObject> frikAdjustmentHidden{};
 
             // The first weapon's part bones as last shown in the menu, restored
             // during the exit draw. Strong references, cleared with the hold.
