@@ -573,7 +573,7 @@
               "valueType": "int",
               "text": "Gunstock Centering",
               "help": "With Gunstock Mode on, where the weapon's centerline sits sideways. Grip height stays as authored.",
-              "default": 2,
+              "default": 3,
               "valueOptions": {
                 "options": [
                   { "value": 1, "text": "Off", "help": "The weapon keeps the side offset of its firing grip pose." },

@@ -12,7 +12,7 @@ namespace rock::gunstock_mode
         Controllers = 3,
     };
 
-    inline constexpr Centering kDefaultCentering = Centering::Hand;
+    inline constexpr Centering kDefaultCentering = Centering::Controllers;
 
     [[nodiscard]] constexpr int sanitizeCentering(const int value) noexcept
     {

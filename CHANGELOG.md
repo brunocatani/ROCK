@@ -74,10 +74,10 @@
 - **The setup wizard opens as far away and as curved as Mods Config FO4 VR's menu**, with
   its text the same size, so going between them no longer jumps. It stays upright, just
   under eye level. It needs RPS UI Framework with Framework 2.1.
-- **Gunstock Centering has three choices.** Hand, the default, runs the weapon's
-  centerline through the same point of your firing hand on every weapon, and it no
-  longer slides in your hand as you move your hands. Controllers keeps the line through
-  both controllers' tracking points, and Off each weapon's own grip offset.
+- **Gunstock Centering has three choices.** Controllers, the default, keeps the
+  weapon's centerline on the line through both controllers' tracking points. Hand runs
+  it through the same point of your firing hand on every weapon, so it never slides in
+  your hand as you move your hands, and Off keeps each weapon's own grip offset.
 
 ### Removed
 
