@@ -19,6 +19,7 @@ To change ROCK: read [Architecture](#architecture), find the task in [Where to s
 | `include/ROCK/` | Public provider API headers, the only copy |
 | `docs/README.md`, `docs/images/` | The player guide (controls, features, settings pages), linked from the README and ROCK's Mods Config page, and its images |
 | `docs/api/` | One page per interface, and `Migration.md` for mods built for ROCK 0.92 |
+| `docs/dev/` | Developer pages: how ROCK behaves at runtime (`behavior.md`) and the devbench tool (`devbench.md`) |
 | `skills/rock-1.0-migration/` | Agent skill for updating a mod built for ROCK 0.92 |
 | `tests/` | Tests |
 | `preview/` | The setup wizard preview (`ROCKSetupWizardPreview.exe`): the wizard on the desktop, without the game |
@@ -195,31 +196,24 @@ Tests link CommonLib's real `NiPoint.cpp` and `NiMatrix3.cpp` for engine math. `
 
 - `Data/F4SE/Plugins/ROCK.dll`; log `Documents/My Games/Fallout4VR/F4SE/ROCK.log`.
 - `Documents/My Games/Fallout4VR/Mods_Config/ROCK/`: `ROCK.toml`, the optional `ROCK_Developer.toml`, `SavedGrabOffsets/`, `AuthoredWeaponGripCache/` and `SteamVR/`. Runtime code resolves the Documents known folder.
-- SteamVR: when the setup wizard finishes (for the controllers the player chose there, otherwise the detected ones while `OfferSteamVRBinding` is on), ROCK sets Fallout 4 VR's binding for Index or Vive controllers through `IVRSettings`, only over SteamVR's default binding and never under OpenComposite. It never replaces a binding the player chose or edits SteamVR's files.
-- Co-save `ROCK`, record `HNDS` version 2 (`weapon/equip/WeaponHandSave.cpp`): each equipped weapon's hand and each hand's melee reverse grip, its weapons saved by plugin and local ID (RPS Framework's `RPS/Runtime/SavedForm.h`) so light plugins and load-order changes survive a load; version 1 (raw form IDs) is still read. A layout change needs a new record version.
+- Co-save `ROCK`, record `HNDS` (`weapon/equip/WeaponHandSave.cpp`). A layout change needs a new record version, and older versions stay readable.
 
 ## What ROCK does not own
 
 - **NPC interactions**: SCISSORS, through the NativeInteraction interface, owns its NPC bodies, constraints, blade and limb policy. ROCK keeps the shared mechanisms (native allocation, callback lifetime, hand and weapon authority, grab execution, native safety) and has no NPC settings.
 - **World drawing**: RPS UI Framework. ROCK draws through it (`visual/WorldDrawClient.cpp`, `visual/AmmoCounters.cpp`) and has no renderer.
 - **Reload and manual-cycle animation**: PAPER.
-- **Settings screens**: Mods Config FO4 VR, from ROCK's `spec.json`. It writes `ROCK.toml` in place on Save and ROCK's file watcher reloads it. Before the Save, each change of a `live` setting reaches ROCK's client as a preview value in `RockConfig`, laid over the files' values at the next `FrameBegin` and ended by its Discard, the Save or the menu closing. A setting that cannot change mid-use (a held button, a one-way hook) gets `applies: save` in `spec.json`, as the Controls page, Immersive Scopes and Immersive Grenades have. ROCK owns only the setup wizard, which Mods Config opens through ROCK's client (`src/mods-config/`). Refresh `ModsConfigFO4Api.h` from Mods Config's `src/api/` and never edit it; copying it is how Mods Config's API is used, unlike ROCK's own headers. Its Developer page, always under ROCK's page, holds the log level and edits `ROCK_Developer.toml`; it is generated from the catalog. Nothing else writes ROCK's settings files.
+- **Settings screens**: Mods Config FO4 VR, from ROCK's `spec.json`. ROCK owns only the setup wizard, which Mods Config opens through ROCK's client (`src/mods-config/`). A setting that cannot change mid-use (a held button, a one-way hook) gets `applies: save` in `spec.json`. Refresh `ModsConfigFO4Api.h` from Mods Config's `src/api/` and never edit it; copying it is how Mods Config's API is used, unlike ROCK's own headers. The Developer page is generated from the catalog. Nothing else writes ROCK's settings files.
 
 ## Invariants
 
 ### Interaction
 
-- A pull or forced arrival of a loose object seats from, per hand: the player's saved offset, a provider default pose, ROCK's built-in pose, the library pose, then the dynamic seat. Fixed poses (immersive aids, grenades) seat every grab and replace the pinch, except a second hand joining a held grenade.
-- A pulled object flies to the live hand, leading its measured motion, until it arrives or stops closing in (`grab/PullFlightPolicy.h`); letting go of grab never ends a flight. Grab held at arrival, or held within the catch window while the pulled point is in reach, catches it as a pull catch, which seats.
+- How grabbing, pulling, seating and holding behave is described in `docs/dev/behavior.md`. A change keeps those behaviours unless it is asked to change one, and then updates that page.
 - `BuiltInGrabOffsetData.cpp` and `GrabPoseLibraryData.cpp` are generated from the grab-offset authoring data; regenerate them, never edit them.
-- A saved offset of an object whose bodies move against each other (ragdolls, tongs) is relative to the grabbed body and applies only to that body.
-- A close grab holds the object where the hand found it only when a finger probe touches the visual mesh or the mesh crosses the thumb-index line; otherwise the object comes to the hand like a pull. A body (limb, corpse) never comes to the hand; the hold closes the gap, and the drawn hand glides onto the held point over `GrabHandLerpTimeMin` to `GrabHandLerpTimeMax`, however short the way (`bodyGlideConfig`).
-- Once that contact exists a grab always places the object, ending in the palm, or for a pinch where thumb and finger found it. Fix a poor pose by improving the seat and fingers, never by rejecting the grab.
-- The held point is always a mesh point or an authored weapon seat, never native collision's centre of mass.
-- Two hands on one loose object aim it along the line between their grips, except under 6 game units apart on a non-weapon, where tremor exceeds the distance.
-- A live NPC's limb keeps its own body: the hold is a reduced-force point and the limb may lag the hand.
+- Fix a poor grab pose by improving the seat and fingers, never by rejecting the grab.
 - Per-frame limits scale with frame length, never with 90 Hz frame counts.
-- Every controller-state read passes through the `[Controls]` button layout before ROCK sees it, so everything reads one logical button set; features never keep their own physical button tables. `[Bindings]` then presents a moved function as a tagged press of its home button. A hold time lives only on its binding: the A, B and left Y splits time with the Scope, Grenade and Pause durations, bound or not.
+- Every controller-state read passes through the `[Controls]` button layout before ROCK sees it; features never keep their own physical button tables. A hold time lives only on its binding.
 
 ### Provider API
 
@@ -232,5 +226,4 @@ Tests link CommonLib's real `NiPoint.cpp` and `NiMatrix3.cpp` for engine math. `
 - `src/config/SettingMetadata.h` is the single source of every option (table, key, owning file, category, help, the clamp its `readClamped*` read applies and its Developer page slider range); `RockConfigLoad.cpp` gives its type and default, and any other limit. Each option belongs to exactly one of `ROCK.toml` (players) and `ROCK_Developer.toml` (developer overrides only). Startup fails when catalog and loader disagree.
 - After any catalog change, regenerate `data/config/*_example.toml` with `ROCKConfigurationStoreTests --write-examples data/config`; the test fails when they differ. ROCK never reads the examples.
 - RPS Framework's settings store reads, organizes and writes the files (`src/config/RockSettings.cpp`). A file that does not parse is never rewritten, keeps its last values and refuses writes until fixed. Both files reload while the game runs.
-- Old `ROCK.ini` files migrate once, only when `ROCK.toml` is missing, through the frozen table `src/config/LegacyIniMigrationTable.inl` (never regenerated), and are deleted only after the TOML files read back.
-- A renamed TOML key gets a row in the frozen `kRenamedKeys` (`src/config/RockSettings.cpp`), which carries its value to the new key at startup, and the INI rows that targeted it follow the new name. A value whose form changed gets a frozen conversion (`kConversions`, there): it turns old `[Bindings]` strings and the retired hold times into binding tables.
+- `src/config/LegacyIniMigrationTable.inl`, `kRenamedKeys` and `kConversions` (`src/config/RockSettings.cpp`) are frozen: never regenerate or rewrite them. A renamed TOML key adds a row to `kRenamedKeys` and the INI rows that targeted it follow the new name; a value whose form changed adds a conversion to `kConversions`.
