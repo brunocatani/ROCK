@@ -14,6 +14,38 @@
   PAPER's reload and cycle animations play on those weapons again. Off by
   default.
 
+- **The ammo counter names your weapon's ammunition.** Immersive and Vanilla show
+  the caliber beside the reserve rounds, with the chamber cartridge above it;
+  Minimal shows it after the reserve rounds. It is drawn in the counter's own
+  face, color and fade, taken from the ammo the weapon fires (".38", "10mm",
+  "Fusion Cell"), and follows mods that change a weapon's caliber. A long name
+  shows the cartridge's short designation, as ammo boxes print it: "9x19mm
+  Parabellum Round" shows "9x19", ".22 Winchester Magnum Rimfire" ".22 WMR",
+  ".40 Smith & Wesson" ".40 S&W", ".357 Magnum" ".357 Mag". It needs RPS UI
+  Framework 2.0.2; with an older RPS UI the counters show no caliber.
+- **Pull the trigger to play a holotape you hold.** The tape goes into your
+  inventory and starts playing at once; game and terminal holotapes open in the
+  Pip-Boy. Stashing a holotape at your shoulder still only stashes it.
+- **For mod authors: Weapon 2.1.** `setCounterPresentation` lets a mod that owns
+  a weapon's ammunition take that weapon's ammo counter: its loaded and reserve
+  numbers, label, chamber cartridge and colour, or hide it. It wins over chamber
+  markers from other mods. Mods built for 2.0 keep working.
+- **For mod authors: WeaponParts 2.1.** `setLooseItemModels` makes every loose
+  reference of a misc item show an object mod's model instead of its own (a loose
+  mod shows the suppressor or scope it came from, not a mod crate), and ROCK gives
+  it collision built from that model, in the hand and at rest. Mods built for 2.0
+  keep working.
+- **For mod authors: Grab 2.2.** `requestHeldInventoryStash` puts the loose item a
+  hand holds into the player's inventory the way the shoulder stash does, stash
+  converters and item scripts included. `getHeldBodyTouch` reports which parts of
+  your body a held object touches, with the immersive aid's mesh test.
+  `requestInventoryGrab` refuses a grenade or mine with the new `FeatureDisabled`
+  status while Immersive Grenades is off, so a menu mod equips it instead of
+  reading ROCK's settings. Mods built for 2.0 and 2.1 keep working.
+- **For mod authors: NativeInteraction 2.1.** `setWeaponContactExclusionLayers`
+  lets a weapon that holds a contact exclusion also pass every body on chosen
+  actor layers, so a blade inside one limb is not stopped by the limbs around it.
+
 ### Fixed
 
 - **A weapon touching flesh thumps instead of clanking.** A held weapon laid or
@@ -56,83 +88,9 @@
 - **For mod authors: Touch 2.0 reports the real coordinate, contact point and
   contact normal** of a body that has turned or is off its centre of mass. No
   record or table change.
-- **For mod authors: NativeInteraction 2.1.** `setWeaponContactExclusionLayers`
-  lets a weapon that holds a contact exclusion also pass every body on chosen
-  actor layers, so a blade inside one limb is not stopped by the limbs around it.
-- **Long ammunition names no longer stretch the ammo counter.** The counter
-  shows the cartridge's short designation, as ammo boxes print it: "9x19mm
-  Parabellum Round" shows "9x19", ".22 Winchester Magnum Rimfire" ".22 WMR",
-  ".40 Smith & Wesson" ".40 S&W", ".357 Magnum" ".357 Mag".
 - **FRIK's weapon adjustment shows the weapon at once.** For a weapon with no
   saved FRIK offset the adjustment opened with the weapon out of view until you
   pressed Reset. It now opens with the weapon in your hand.
-
-### Changed
-
-- **The Developer page is always under ROCK's page in Mods Config FO4 VR**, with the log level.
-  Show Developer Pages is gone.
-- **The setup wizard opens as far away and as curved as Mods Config FO4 VR's menu**, with
-  its text the same size, so going between them no longer jumps. It stays upright, just
-  under eye level. It needs RPS UI Framework with Framework 2.1.
-- **Gunstock Centering has three choices.** Controllers, the default, keeps the
-  weapon's centerline on the line through both controllers' tracking points. Hand runs
-  it through the same point of your firing hand on every weapon, so it never slides in
-  your hand as you move your hands, and Off keeps each weapon's own grip offset.
-
-### Removed
-
-- **The ROCK tab of RobCo PALM's Config**, with the menu it was in. The setup wizard
-  opens from ROCK's page in Mods Config FO4 VR.
-
-## v1.0.4
-
-### Added
-
-- **For mod authors: Weapon 2.1.** `setCounterPresentation` lets a mod that owns
-  a weapon's ammunition take that weapon's ammo counter: its loaded and reserve
-  numbers, label, chamber cartridge and colour, or hide it. It wins over chamber
-  markers from other mods. Mods built for 2.0 keep working.
-- **For mod authors: WeaponParts 2.1.** `setLooseItemModels` makes every loose
-  reference of a misc item show an object mod's model instead of its own (a loose
-  mod shows the suppressor or scope it came from, not a mod crate), and ROCK gives
-  it collision built from that model, in the hand and at rest. Mods built for 2.0
-  keep working.
-- **For mod authors: Grab 2.2.** `requestHeldInventoryStash` puts the loose item a
-  hand holds into the player's inventory the way the shoulder stash does, stash
-  converters and item scripts included. `getHeldBodyTouch` reports which parts of
-  your body a held object touches, with the immersive aid's mesh test.
-  `requestInventoryGrab` refuses a grenade or mine with the new `FeatureDisabled`
-  status while Immersive Grenades is off, so a menu mod equips it instead of
-  reading ROCK's settings. Mods built for 2.0 and 2.1 keep working.
-- **The ammo counter names your weapon's ammunition.** Immersive and Vanilla show
-  the caliber beside the reserve rounds, with the chamber cartridge above it;
-  Minimal shows it after the reserve rounds. It is drawn in the counter's own
-  face, color and fade, taken from the ammo the weapon fires (".38", "10mm",
-  "Fusion Cell"), and follows mods that change a weapon's caliber. It needs RPS
-  UI Framework 2.0.2; with an older RPS UI the counters show no caliber.
-- **Pull the trigger to play a holotape you hold.** The tape goes into your
-  inventory and starts playing at once; game and terminal holotapes open in the
-  Pip-Boy. Stashing a holotape at your shoulder still only stashes it.
-
-### Changed
-
-- **Update RobCo PALM and RPS UI Framework together with this ROCK.** RobCo PALM
-  2.0.1 and older do not work with it: choosing a grenade on the wheel does
-  nothing. RPS UI Framework 2.0.1 and older still list ROCK's settings pages, which
-  no longer work.
-- **ROCK's settings move to Mods Config FO4 VR.** ROCK's page there edits `ROCK.toml`;
-  RPS UI Framework's settings menu (RobCo PALM's Config) no longer has ROCK pages.
-  Its Developer page, shown with Show Developer Pages, edits `ROCK_Developer.toml`;
-  `[Developer] EnableDeveloperSettings` is gone. The developer offsets are now
-  `{ pos = [...] }` tables without their unit suffix, and old values carry over; the two
-  scope rotations are `{ rot = [pitch, roll, yaw] }` and start again at zero.
-- **The setup wizard opens from ROCK's page in Mods Config**, with its Setup Wizard button, and
-  from the ROCK tab of RobCo PALM's Config.
-- **For mod authors: the Configuration interface (13) is retired.** ROCK refuses it and
-  logs the mod that asks; there is no replacement call.
-
-### Fixed
-
 - **Saved loose weapon states apply when a weapon loads with its cell.** A loose
   weapon or item whose model the game builds as the cell loads, or as it drops
   from the inventory, kept its plain look: ROCK applied saved states only to
@@ -156,6 +114,30 @@
   let you walk straight through them. Anything that cannot move now blocks you,
   whatever game or mod it comes from. You still pass loose objects instead of
   shoving them.
+
+### Changed
+
+- **Update RobCo PALM and RPS UI Framework together with this ROCK.** RobCo PALM
+  2.0.1 and older do not work with it: choosing a grenade on the wheel does
+  nothing. RPS UI Framework 2.0.1 and older still list ROCK's settings pages, which
+  no longer work.
+- **ROCK's settings move to Mods Config FO4 VR.** ROCK's page there edits `ROCK.toml`;
+  RPS UI Framework's settings menu (RobCo PALM's Config) no longer has ROCK pages.
+  Its Developer page, always under ROCK's page, holds the log level and edits
+  `ROCK_Developer.toml`; `[Developer] EnableDeveloperSettings` is gone. The developer
+  offsets are now `{ pos = [...] }` tables without their unit suffix, and old values
+  carry over; the two scope rotations are `{ rot = [pitch, roll, yaw] }` and start
+  again at zero.
+- **The setup wizard opens from ROCK's page in Mods Config FO4 VR**, with its Setup
+  Wizard button. It opens as far away and as curved as Mods Config's menu, with its
+  text the same size, so going between them does not jump, and stays upright, just
+  under eye level. It needs RPS UI Framework 2.0.2.
+- **Gunstock Centering has three choices.** Controllers, the default, keeps the
+  weapon's centerline on the line through both controllers' tracking points. Hand runs
+  it through the same point of your firing hand on every weapon, so it never slides in
+  your hand as you move your hands, and Off keeps each weapon's own grip offset.
+- **For mod authors: the Configuration interface (13) is retired.** ROCK refuses it and
+  logs the mod that asks; there is no replacement call.
 
 ## v1.0.3
 
