@@ -102,6 +102,26 @@ namespace rock::hand_grab_internal
         };
     }
 
+    /*
+     * The drawn hand's glide onto a held body (Hand::updateHeldVisualPresentation).
+     * The grab's own distance floor (GrabHandLerpMinDistance) is for objects
+     * that come to the hand: under it they need no glide. A body stays where
+     * it is and the hand goes to it, a few units at most, which that floor
+     * turned into a jump; here the glide starts at a quarter unit, or at the
+     * turn a visual return starts at.
+     */
+    inline hand_visual_lerp_math::VisualReturnConfig bodyGlideConfig()
+    {
+        return {
+            .minSeconds = g_rockConfig.rockGrabHandLerpTimeMin,
+            .maxSeconds = g_rockConfig.rockGrabHandLerpTimeMax,
+            .minDistanceGameUnits = 0.25f,
+            .maxDistanceGameUnits = g_rockConfig.rockGrabHandLerpMaxDistance,
+            .minAngleDegrees = hand_visual_lerp_math::kEquippedWeaponReturnConfig.minAngleDegrees,
+            .maxAngleDegrees = hand_visual_lerp_math::kEquippedWeaponReturnConfig.maxAngleDegrees,
+        };
+    }
+
     struct GrabRollbackAction
     {
         void* context = nullptr;

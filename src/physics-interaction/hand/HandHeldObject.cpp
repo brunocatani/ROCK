@@ -1140,15 +1140,19 @@ namespace rock
                 targetVisualHandWorld.scale = handWorldTransform.scale;
 
                 RE::NiTransform nextVisualHandWorld = targetVisualHandWorld;
-                // A hand reach starts away from the mesh point it holds: the
-                // drawn hand glides there in every phase instead of jumping.
+                // A body (an actor's limb, a corpse, a severed part) never comes
+                // to the hand, so the drawn hand goes to it: it glides onto the
+                // held point in every phase instead of jumping, however short
+                // the way.
+                const bool bodyGlide = (_grabFrame.handReach || _savedObjectState.actorBodies) &&
+                    g_rockConfig.rockGrabHandLerpEnabled;
                 const bool smoothVisualHand = !preserveTransferredHand &&
                     (hand_visual_lerp_math::shouldSmoothHeldObjectRelativeHand(isHoldingLooseWeapon()
                              ? g_rockConfig.rockWeaponSupportGripHandLerpEnabled
                              : g_rockConfig.rockGrabHandLerpEnabled,
                          _grabAcquisitionPhase == grab_three_phase::AcquisitionPhase::TouchHeld,
                          visualPublishDecision.acquisition, weaponVisual) ||
-                        (_grabFrame.handReach && g_rockConfig.rockGrabHandLerpEnabled));
+                        bodyGlide);
                 if (!_hasGrabVisualHandTransform) {
                     RE::NiTransform acquisitionStart =
                         _grabVisualReturn.active && isUsableGrabVisualTransform(_grabVisualReturn.lastApplied)
@@ -1167,6 +1171,9 @@ namespace rock
                         ? (isHoldingLooseWeapon()
                                   ? hand_visual_lerp_math::computeVisualReturnDuration(acquisitionStart,
                                         targetVisualHandWorld, looseWeaponAcquireConfig())
+                                  : bodyGlide
+                                  ? hand_visual_lerp_math::computeVisualReturnDuration(acquisitionStart,
+                                        targetVisualHandWorld, bodyGlideConfig())
                                   : hand_visual_lerp_math::computeDistanceMappedDurationGameUnits(
                                         hand_visual_lerp_math::distanceGameUnits(acquisitionStart.translate,
                                             targetVisualHandWorld.translate),
