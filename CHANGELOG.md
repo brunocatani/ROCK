@@ -10,7 +10,8 @@
 
 - **ROCK Hand Pose With FRIK Offsets.** With FRIK Weapon Offsets on, this new
   setting takes only the weapon's size and where it sits in your hand from a
-  FRIK offset. Your firing hand keeps ROCK's wrist angle and finger pose. Off by
+  FRIK offset. Your firing hand keeps ROCK's wrist angle and finger pose, and
+  PAPER's reload and cycle animations play on those weapons again. Off by
   default.
 
 ### Fixed

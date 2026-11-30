@@ -27,7 +27,9 @@ namespace RE
  * While WeaponHandling.FrikOffsetsRockHandPose is on too, the offset gives
  * only the weapon's scale and the weapon point in the palm: the firing hand
  * keeps ROCK's wrist rotation, and ROCK's holding grips apply again, moved
- * onto that point (weapon_grip_seat::customWrist).
+ * onto that point (weapon_grip_seat::customWrist). The hands then sit as ROCK
+ * seats them, so UserWeaponOffset is not published and PAPER animates the
+ * weapon again (Override::replacesHandPose).
  *
  * FRIK is asked on every call, so an offset saved in FRIK's weapon adjustment
  * applies on the next frame. Needs FRIK API v2.5; with an older FRIK no

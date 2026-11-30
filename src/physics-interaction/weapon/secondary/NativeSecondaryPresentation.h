@@ -82,8 +82,9 @@ namespace rock::native_secondary_presentation
     // owner only.
     [[nodiscard]] bool isPlaced() noexcept;
 
-    // The placed weapon is seated and scaled by a player FRIK weapon offset.
-    // Read together with isPlaced. Frame owner only.
+    // A FRIK weapon offset sets the placed weapon's hand pose
+    // (WeaponStateFlag::UserWeaponOffset). Read together with isPlaced. Frame
+    // owner only.
     [[nodiscard]] bool usesUserWeaponOffset() noexcept;
 
     // This frame's firing seat of the second weapon in its attachment's

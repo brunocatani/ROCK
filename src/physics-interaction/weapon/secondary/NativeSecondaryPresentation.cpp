@@ -720,7 +720,7 @@ namespace rock::native_secondary_presentation
                 .keywordFlags = weapon_instance_classification::computeWeaponKeywordFlags(view.weapon, view.instance),
                 .inPowerArmor = powerArmor,
             });
-            s_state.userWeaponOffset = nativeSeat.userOffset.has_value();
+            s_state.userWeaponOffset = nativeSeat.userOffset && nativeSeat.userOffset->replacesHandPose();
             // FRIK's offset scale resizes the model as it does the first weapon.
             const float presentedScale =
                 s_state.modelScale * (nativeSeat.userOffset ? nativeSeat.userOffset->weaponScale() : 1.0f);

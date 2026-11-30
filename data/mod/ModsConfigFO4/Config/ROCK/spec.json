@@ -531,7 +531,7 @@
               "valueType": "bool",
               "id": "frikWeaponOffsets",
               "text": "FRIK Weapon Offsets",
-              "help": "Uses FRIK's weapon offsets, with their weapon scale, instead of ROCK's grip: the ones you saved in FRIK's weapon adjustment, and FRIK's built-in ones while FRIK Built-in Offsets is on. Weapons with an offset skip PAPER's reload animations. Needs FRIK 0.80.2 or newer.",
+              "help": "Uses FRIK's weapon offsets, with their weapon scale, instead of ROCK's grip: the ones you saved in FRIK's weapon adjustment, and FRIK's built-in ones while FRIK Built-in Offsets is on. Weapons with an offset skip PAPER's reload animations, unless ROCK Hand Pose With FRIK Offsets is on. Needs FRIK 0.80.2 or newer.",
               "default": false,
               "storage": { "path": ["WeaponHandling", "FrikUserWeaponOffsets"] }
             },
@@ -548,7 +548,7 @@
               "type": "switcher",
               "valueType": "bool",
               "text": "ROCK Hand Pose With FRIK Offsets",
-              "help": "A FRIK offset sets only the weapon's size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose. FRIK's hand rotation offsets are not used. Off: the FRIK offset also sets the wrist angle.",
+              "help": "A FRIK offset sets only the weapon's size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose. FRIK's hand rotation offsets are not used, and PAPER's reload animations play on these weapons. Off: the FRIK offset also sets the wrist angle.",
               "default": false,
               "enabledWhen": { "setting": "frikWeaponOffsets", "equals": true },
               "storage": { "path": ["WeaponHandling", "FrikOffsetsRockHandPose"] }

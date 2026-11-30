@@ -157,6 +157,12 @@ namespace rock::frik_weapon_offset_policy
         // The seat comes from the offset alone. Otherwise it needs ROCK's seat:
         // to apply a lone hand rotation to, or to keep its wrist rotation.
         [[nodiscard]] bool replacesSeat() const noexcept { return hasWeaponOffset && !keepsHandPose; }
+
+        // The firing hand's wrist rotation comes from the offset, so animation
+        // authored for ROCK's grip does not fit the hands. An override that
+        // keeps ROCK's hand pose leaves it fitting: the hands sit as ROCK seats
+        // them, on a weapon the offset only scales and moves in the palm.
+        [[nodiscard]] bool replacesHandPose() const noexcept { return !keepsHandPose; }
     };
 
     /*

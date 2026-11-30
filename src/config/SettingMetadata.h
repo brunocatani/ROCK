@@ -109,7 +109,8 @@ namespace rock::config
         { "WeaponHandling", "FrikUserWeaponOffsets", "05. Weapon Handling",
             "FRIK Weapon Offsets\nUse FRIK's weapon offsets, including their weapon scale, instead of ROCK's grip: "
             "the ones you saved in FRIK's weapon adjustment, and FRIK's built-in ones while FRIK Built-in Offsets "
-            "is on.\nWeapons with an offset skip PAPER's reload and cycle animations.\nNeeds FRIK 0.80.2 or newer.",
+            "is on.\nWeapons with an offset skip PAPER's reload and cycle animations, unless ROCK Hand Pose With "
+            "FRIK Offsets is on.\nNeeds FRIK 0.80.2 or newer.",
             Group::Player },
         { "WeaponHandling", "FrikBuiltInWeaponOffsets", "05. Weapon Handling",
             "FRIK Built-in Offsets\nWith FRIK Weapon Offsets on, also use the weapon offsets FRIK ships with for "
@@ -118,7 +119,8 @@ namespace rock::config
         { "WeaponHandling", "FrikOffsetsRockHandPose", "05. Weapon Handling",
             "ROCK Hand Pose With FRIK Offsets\nWith FRIK Weapon Offsets on, a FRIK offset sets only the weapon's "
             "size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose.\n"
-            "FRIK's hand rotation offsets are not used.\nFalse: the FRIK offset also sets the wrist angle.",
+            "FRIK's hand rotation offsets are not used, and PAPER's reload and cycle animations play on these "
+            "weapons.\nFalse: the FRIK offset also sets the wrist angle.",
             Group::Player },
         { "WeaponHandling", "BipodMode", "05. Weapon Handling",
             "Bipod Mode\nClick the right stick to latch any equipped weapon part to the surface it touches.\nWhile "

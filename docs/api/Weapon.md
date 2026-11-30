@@ -34,7 +34,9 @@ slots publish `getWeaponState`, `getGrip`, `getClassification` and
   weapon ROCK seats and scales from a FRIK weapon offset, one the player saved
   in FRIK or, while the player allows it, one FRIK ships with. The firing hand
   sits where the offset puts it, so animation authored for ROCK's grip of the
-  weapon does not fit its hands.
+  weapon does not fit its hands. It is not set while the player has **ROCK Hand
+  Pose With FRIK Offsets** on: the offset then only scales the weapon and moves
+  it in the palm, the hands keep ROCK's pose, and such animation fits.
   `BipodRightInputReserved` and `BipodLeftInputReserved` (slot 0) say the bipod
   takes that hand's stick click: the weapon touches a fixed surface or rests
   latched on one. Its hand is the firing hand while both hands hold the weapon,

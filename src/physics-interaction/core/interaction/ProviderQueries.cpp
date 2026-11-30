@@ -1096,11 +1096,13 @@ namespace rock
         setFlag(Flag::WeaponPresent, outState.weaponFormId != 0 && resolveEquippedWeaponInteractionNode());
         setFlag(Flag::WeaponDrawn, outState.weaponFormId != 0 && runtime_state::currentFrame().weaponDrawn);
         setFlag(Flag::PresentationKnown, presentationKnown);
-        setFlag(Flag::UserWeaponOffset,
-            outState.weaponFormId != 0 &&
-                frik_weapon_offsets::find(currentEquippedWeaponForm(), resolveEquippedWeaponInteractionNode(),
-                    f4vr::isInPowerArmor())
-                    .has_value());
+        bool offsetReplacesHandPose = false;
+        if (outState.weaponFormId != 0) {
+            const auto userOffset = frik_weapon_offsets::find(currentEquippedWeaponForm(),
+                resolveEquippedWeaponInteractionNode(), f4vr::isInPowerArmor());
+            offsetReplacesHandPose = userOffset && userOffset->replacesHandPose();
+        }
+        setFlag(Flag::UserWeaponOffset, offsetReplacesHandPose);
         const bool bipodReserved = g_rockConfig.rockBipodMode &&
             (outState.flags & static_cast<std::uint32_t>(Flag::Valid)) &&
             _dynamicWeaponCollision.surfaceSupportReservesInput(

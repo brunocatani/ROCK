@@ -38,9 +38,12 @@ namespace rock::api::weapon {
         // 12 retired (one bipod reservation without its hand); never reuse.
         // loadedRounds and reserveRounds hold the weapon's ammo counter.
         AmmoKnown = 1u << 13,
-        // The weapon is seated and scaled from a FRIK weapon offset (saved by
-        // the player or shipped with FRIK). Animation authored for ROCK's
-        // grip of this weapon does not fit its hands.
+        // A FRIK weapon offset (saved by the player or shipped with FRIK) seats
+        // and scales the weapon and sets the firing hand's wrist rotation.
+        // Animation authored for ROCK's grip of this weapon does not fit its
+        // hands. Not set while the player keeps ROCK's hand pose with FRIK
+        // offsets: the offset then only scales the weapon and moves it in the
+        // palm, and such animation fits.
         UserWeaponOffset = 1u << 14,
         // Slot 1 only: ROCK's private graph of this weapon is in its reload.
         // Slot 0's reload is the player's own graph.

@@ -82,7 +82,7 @@ GunstockCenteringMode = 2
 
 ## FRIK Weapon Offsets
 ## Use FRIK's weapon offsets, including their weapon scale, instead of ROCK's grip: the ones you saved in FRIK's weapon adjustment, and FRIK's built-in ones while FRIK Built-in Offsets is on.
-## Weapons with an offset skip PAPER's reload and cycle animations.
+## Weapons with an offset skip PAPER's reload and cycle animations, unless ROCK Hand Pose With FRIK Offsets is on.
 ## Needs FRIK 0.80.2 or newer.
 FrikUserWeaponOffsets = false
 
@@ -93,7 +93,7 @@ FrikBuiltInWeaponOffsets = false
 
 ## ROCK Hand Pose With FRIK Offsets
 ## With FRIK Weapon Offsets on, a FRIK offset sets only the weapon's size and where it sits in your hand; your firing hand keeps ROCK's wrist angle and finger pose.
-## FRIK's hand rotation offsets are not used.
+## FRIK's hand rotation offsets are not used, and PAPER's reload and cycle animations play on these weapons.
 ## False: the FRIK offset also sets the wrist angle.
 FrikOffsetsRockHandPose = false
 
