@@ -201,6 +201,10 @@ namespace rock::native_player_collision
         BodyIdentity weapon{};
         BodyIdentity target{};
         std::uint32_t targetLayer{ 0xFFFF'FFFFu };
+        // While the pair above stands, the weapon also passes every body on
+        // these layers (a bit per layer): a blade inside the target is not
+        // stopped by the bodies around it.
+        std::uint64_t layers{ 0 };
 
         bool valid() const
         {
@@ -224,6 +228,25 @@ namespace rock::native_player_collision
             return matchesLiveBody(weapon, weaponIsA ? bodyA : bodyB) &&
                 matchesLiveBody(target, weaponIsA ? bodyB : bodyA) &&
                 isDynamicWeaponProxyLayer(weaponIsA ? layerA : layerB) && (weaponIsA ? layerB : layerA) == targetLayer;
+        }
+
+        bool containsWeapon(const BodyPair& pair) const
+        {
+            return pair.bodyA == weapon.bodyId || pair.bodyB == weapon.bodyId;
+        }
+
+        // The weapon against any body on one of `layers`.
+        bool suppressesLayer(std::uintptr_t liveWorld, const BodyIdentity& bodyA, const BodyIdentity& bodyB,
+            std::uint32_t layerA, std::uint32_t layerB) const
+        {
+            using namespace collision_layer_policy;
+            if (layers == 0 || !valid() || liveWorld != world || !containsWeapon({ bodyA.bodyId, bodyB.bodyId }))
+                return false;
+            const bool weaponIsA = bodyA.bodyId == weapon.bodyId;
+            const std::uint32_t other = weaponIsA ? layerB : layerA;
+            return matchesLiveBody(weapon, weaponIsA ? bodyA : bodyB) &&
+                isDynamicWeaponProxyLayer(weaponIsA ? layerA : layerB) && other < 64 &&
+                (layers & (std::uint64_t{ 1 } << other)) != 0;
         }
     };
 

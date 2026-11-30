@@ -871,7 +871,7 @@ namespace rock::native_interaction_service
     {
         static const ni::Api api{ &registerExtension, &unregisterExtension, &setDynamicObstacleLayers, &activateWeapon,
             &setWeaponContactExclusion, &clearWeaponContactExclusion, &hasWeaponContactExclusion, &copyWeaponSources,
-            &getSourceGeometry, &setStaticContactPass };
+            &getSourceGeometry, &setStaticContactPass, &setWeaponContactExclusionLayers };
         return api;
     }
 }

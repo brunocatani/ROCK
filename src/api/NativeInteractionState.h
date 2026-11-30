@@ -104,6 +104,7 @@ namespace rock::native_interaction_service::detail
     api::Status setWeaponContactExclusion(Owner, std::uint32_t, const ni::BodyIdentity*) noexcept;
     api::Status clearWeaponContactExclusion(Owner, std::uint32_t) noexcept;
     api::Status hasWeaponContactExclusion(Owner, std::uint32_t, const ni::BodyIdentity*, std::uint32_t*) noexcept;
+    api::Status setWeaponContactExclusionLayers(Owner, std::uint32_t, std::uint64_t) noexcept;
     void releaseWeaponResources(Owner, std::uint32_t slot, RE::hknpWorld*);
     void releaseWeaponResources(Owner, RE::hknpWorld*); // every slot
     RE::NiTransform fromApi(const api::Transform&);

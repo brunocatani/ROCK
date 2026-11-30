@@ -13,7 +13,7 @@ static_assert(alignof(CallerPacking) == 1);
 
 namespace ni = rock::api::native_interaction;
 static_assert(static_cast<unsigned>(ni::kInterfaceId) == 14);
-static_assert(ni::Api::majorVersion == 2 && ni::Api::minorVersion == 0);
+static_assert(ni::Api::majorVersion == 2 && ni::Api::minorVersion == 1);
 static_assert(static_cast<unsigned>(ni::Phase::Retire) == 4 && static_cast<unsigned>(ni::Phase::Gameplay) == 10);
 static_assert(sizeof(ni::Frame) == 112 && alignof(ni::Frame) == 8);
 static_assert(offsetof(ni::Frame, size) == 0);
@@ -171,7 +171,7 @@ static_assert(offsetof(ni::Callbacks, validateSelection) == 88);
 static_assert(offsetof(ni::Callbacks, proximityTarget) == 96);
 static_assert(offsetof(ni::Callbacks, impactEffect) == 104);
 static_assert(offsetof(ni::Callbacks, handContact) == 112);
-static_assert(sizeof(ni::Api) == 80 && alignof(ni::Api) == 8);
+static_assert(sizeof(ni::Api) == 88 && alignof(ni::Api) == 8);
 static_assert(offsetof(ni::Api, registerExtension) == 0);
 static_assert(offsetof(ni::Api, unregisterExtension) == 8);
 static_assert(offsetof(ni::Api, setDynamicObstacleLayers) == 16);
@@ -182,6 +182,7 @@ static_assert(offsetof(ni::Api, hasWeaponContactExclusion) == 48);
 static_assert(offsetof(ni::Api, copyWeaponSources) == 56);
 static_assert(offsetof(ni::Api, getSourceGeometry) == 64);
 static_assert(offsetof(ni::Api, setStaticContactPass) == 72);
+static_assert(offsetof(ni::Api, setWeaponContactExclusionLayers) == 80);
 static_assert(std::is_standard_layout_v<ni::Callbacks> && std::is_trivially_copyable_v<ni::SelectionReply>);
 
 int main() {}

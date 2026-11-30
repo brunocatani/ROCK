@@ -380,14 +380,19 @@ namespace rock::native_player_collision
 
         bool suppressToolContactPair(RE::hknpWorld* world, const BodyPair& pair, PairReads& reads) noexcept
         {
+            const auto worldAddress = reinterpret_cast<std::uintptr_t>(world);
             for (const auto& exclusion : s_toolContactPairs) {
-                if (!exclusion.matchesIds(pair))
+                const bool target = exclusion.matchesIds(pair);
+                const bool layers = exclusion.layers != 0 && exclusion.containsWeapon(pair);
+                if (!target && !layers)
                     continue;
                 const auto& a = reads.a();
                 const auto& b = reads.b();
-                if (a.valid && b.valid &&
-                    exclusion.suppresses(reinterpret_cast<std::uintptr_t>(world), identity(a), identity(b),
-                        reads.layerA(), reads.layerB()))
+                if (!a.valid || !b.valid)
+                    continue;
+                if ((target && exclusion.suppresses(worldAddress, identity(a), identity(b), reads.layerA(), reads.layerB())) ||
+                    (layers &&
+                        exclusion.suppressesLayer(worldAddress, identity(a), identity(b), reads.layerA(), reads.layerB())))
                     return true;
             }
             return false;
@@ -1137,6 +1142,27 @@ namespace rock::native_player_collision
         invalidateBodyIfCurrent(world, next.target);
         ROCK_LOG_INFO(Weapon, "Tool contact exclusion published: slot={} weapon={} target={} world=0x{:X}", slot,
             weaponBody, targetBody, next.world);
+        return true;
+    }
+
+    bool setToolContactExclusionLayers(std::uint32_t slot, RE::hknpWorld* world, std::uint64_t layers)
+    {
+        if (slot >= kToolContactSlots)
+            return false;
+        auto& owned = s_toolContactPairs[slot];
+        if (!s_installed || !world || !owned.valid() || owned.world != reinterpret_cast<std::uintptr_t>(world))
+            return false;
+        if (owned.layers == layers)
+            return true;
+        {
+            auto mutation = s_toolContactGate.pauseForMutation();
+            owned.layers = layers;
+        }
+        s_toolContactGate.resumeCallbacks();
+        // The weapon's pairs are filtered again: contacts it already has with those layers end.
+        invalidateBodyIfCurrent(world, owned.weapon);
+        ROCK_LOG_INFO(Weapon, "Tool contact exclusion layers: slot={} weapon={} layers=0x{:X}", slot, owned.weapon.bodyId,
+            layers);
         return true;
     }
 

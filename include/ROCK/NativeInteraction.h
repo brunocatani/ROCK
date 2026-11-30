@@ -11,7 +11,7 @@
 namespace rock::api::native_interaction {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::NativeInteraction;
     inline constexpr std::uint32_t kMajor = 2;
-    inline constexpr std::uint32_t kMinor = 0;
+    inline constexpr std::uint32_t kMinor = 1;
     inline constexpr std::uint32_t kSupportedPermissions = 3;
     inline constexpr std::uint32_t kInvalidBody = 0x7FFF'FFFF;
     inline constexpr std::uint32_t kMaxExtensions = 8;
@@ -402,8 +402,16 @@ namespace rock::api::native_interaction {
         // list; zero bodies clears it, as does Retire. A list that would take the
         // extensions past kMaxStaticContactPassBodies returns CapacityFull.
         Status(ROCK_CALL* setStaticContactPass)(OwnerToken owner, const std::uint32_t* bodies, std::uint32_t count) noexcept;
+        // 2.1. While the slot holds a contact exclusion, its weapon body also
+        // stops colliding with every body on these layers (bits of 8, 32, 33
+        // and kPassiveObstacleLayer; any other bit returns InvalidArgument),
+        // so a blade inside one limb is not stopped by the bodies around it.
+        // 0 restores them. It ends with the exclusion: a later
+        // setWeaponContactExclusion starts without it. Without an exclusion
+        // it returns TargetUnavailable.
+        Status(ROCK_CALL* setWeaponContactExclusionLayers)(OwnerToken owner, std::uint32_t weaponSlot, std::uint64_t layerMask) noexcept;
     };
-    static_assert(std::is_standard_layout_v<Api> && sizeof(Api) == 10 * sizeof(void*));
+    static_assert(std::is_standard_layout_v<Api> && sizeof(Api) == 11 * sizeof(void*));
     static_assert(std::is_trivially_copyable_v<Callbacks> && std::is_trivially_copyable_v<BodyIdentity>);
 }
 #pragma pack(pop)

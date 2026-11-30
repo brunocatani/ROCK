@@ -131,6 +131,22 @@ namespace rock::native_interaction_service::detail
         });
     }
 
+    Status setWeaponContactExclusionLayers(Owner owner, std::uint32_t slot, std::uint64_t layerMask) noexcept
+    {
+        return guarded(owner, [&] {
+            if (auto s = access(owner, true, true); s != Status::Ok)
+                return s;
+            if (auto s = weaponSlot(owner, slot); s != Status::Ok)
+                return s;
+            if (layerMask & ~collision_layer_policy::kOptionalObstacleLayers)
+                return Status::InvalidArgument;
+            if (weaponBody(slot) == ni::kInvalidBody || state().weapons[slot].excludedTarget == ni::kInvalidBody ||
+                !native_player_collision::setToolContactExclusionLayers(slot, world(), layerMask))
+                return Status::TargetUnavailable;
+            return Status::Ok;
+        });
+    }
+
     Status hasWeaponContactExclusion(Owner owner, std::uint32_t slot, const ni::BodyIdentity* target,
         std::uint32_t* result) noexcept
     {

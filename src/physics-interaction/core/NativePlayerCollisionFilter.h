@@ -46,6 +46,9 @@ namespace rock::native_player_collision
         std::uint32_t targetBody);
     bool hasToolContactExclusion(std::uint32_t slot, RE::hknpWorld* world, std::uint32_t weaponBody,
         std::uint32_t targetBody) noexcept;
+    // While the slot's pair stands, its weapon also passes every body on these
+    // layers (a bit per layer); 0 restores them. False without a pair.
+    bool setToolContactExclusionLayers(std::uint32_t slot, RE::hknpWorld* world, std::uint64_t layers);
     std::uint64_t toolContactRejectedCount() noexcept;
     // A null liveWorld clears ownership after world loss without native calls.
     void clearToolContactExclusion(std::uint32_t slot, RE::hknpWorld* liveWorld);

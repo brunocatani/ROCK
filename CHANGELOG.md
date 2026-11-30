@@ -55,6 +55,9 @@
 - **For mod authors: Touch 2.0 reports the real coordinate, contact point and
   contact normal** of a body that has turned or is off its centre of mass. No
   record or table change.
+- **For mod authors: NativeInteraction 2.1.** `setWeaponContactExclusionLayers`
+  lets a weapon that holds a contact exclusion also pass every body on chosen
+  actor layers, so a blade inside one limb is not stopped by the limbs around it.
 - **Long ammunition names no longer stretch the ammo counter.** The counter
   shows the cartridge's short designation, as ammo boxes print it: "9x19mm
   Parabellum Round" shows "9x19", ".22 Winchester Magnum Rimfire" ".22 WMR",

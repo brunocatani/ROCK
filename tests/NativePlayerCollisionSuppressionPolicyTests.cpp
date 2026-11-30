@@ -310,6 +310,19 @@ int main()
             !bladePair.suppresses(bladeWorld, blade, torso, ROCK_LAYER_HAND, npcLayer));
     ok &= expect("clearing the published blade pair restores collision",
         !ToolContactExclusion{}.suppresses(bladeWorld, blade, torso, bladeLayer, npcLayer));
+    auto bladeLayers = bladePair;
+    bladeLayers.layers = (std::uint64_t{ 1 } << FO4_LAYER_BIPED_NO_CC) | (std::uint64_t{ 1 } << FO4_LAYER_BIPED);
+    otherBody = torso;
+    otherBody.bodyId += 1;
+    ok &= expect("an embedded blade with layers passes the limbs around its target, in either pair order",
+        bladeLayers.suppressesLayer(bladeWorld, blade, otherBody, bladeLayer, npcLayer) &&
+            bladeLayers.suppressesLayer(bladeWorld, otherBody, blade, FO4_LAYER_BIPED, bladeLayer));
+    ok &= expect("blade layers leave scenery, other worlds, other weapons and a pair without layers alone",
+        !bladeLayers.suppressesLayer(bladeWorld, blade, otherBody, bladeLayer, FO4_LAYER_STATIC) &&
+            !bladeLayers.suppressesLayer(bladeWorld + 1, blade, otherBody, bladeLayer, npcLayer) &&
+            !bladeLayers.suppressesLayer(bladeWorld, otherWeapon, otherBody, bladeLayer, npcLayer) &&
+            !bladeLayers.suppressesLayer(bladeWorld, blade, otherBody, ROCK_LAYER_HAND, npcLayer) &&
+            !bladePair.suppressesLayer(bladeWorld, blade, otherBody, bladeLayer, npcLayer));
     auto unknownPair = bladePair;
     unknownPair.target.ownerNode = 0;
     ok &= expect("unverified body ownership cannot suppress collision",

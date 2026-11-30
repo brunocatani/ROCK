@@ -5,7 +5,8 @@ physics step: callbacks in ROCK's physics frame, Havok substep and world
 retirement; driving ROCK's weapon bodies by weapon slot; and extension
 handling of grab selection, extraction, grenade proximity and impact.
 
-Interface `NativeInteraction`, major 2, minor 0; major 1 and 1.1 are refused.
+Interface `NativeInteraction`, major 2, minor 1; major 1 and 1.1 are refused.
+Minor 1 adds `setWeaponContactExclusionLayers`.
 Permissions: `Read` (1), `Write` (2); registration needs both.
 
 Extensions create, read and retire their own bodies and constraints and read
@@ -75,6 +76,14 @@ holding hand on that weapon. A slot without a weapon body returns
   `clearWeaponContactExclusion` / `hasWeaponContactExclusion`: one target body
   the weapon body stops colliding with (Update or WeaponUpdate). The
   `BodyIdentity` must match the live body field for field.
+- `setWeaponContactExclusionLayers(owner, slot, layerMask)` (2.1; Update or
+  WeaponUpdate): while the slot holds a contact exclusion, its weapon body also
+  stops colliding with every body on these layers, a bit per layer, from the
+  layers `setDynamicObstacleLayers` takes (any other bit is `InvalidArgument`).
+  A blade inside one limb is then not stopped by the bodies around it. `0`
+  restores them. It ends with the exclusion, so set it again after each
+  `setWeaponContactExclusion`; without an exclusion it returns
+  `TargetUnavailable`. The weapon still collides with everything else.
 - `copyWeaponSources(owner, slot, sources, capacity, count)`: the generated
   weapon bodies and their source names; `count` is the total and
   `min(capacity, count)` are copied (WeaponUpdate).
