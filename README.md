@@ -52,7 +52,7 @@ ROCK is the base of the RPS suite: [SCISSORS](https://github.com/brunocatani/SCI
 
 - Fallout 4 VR `1.2.72.0` and [F4SEVR](https://f4se.silverlock.org/).
 - [VR Address Library for F4SEVR](https://www.nexusmods.com/fallout4/mods/64879).
-- [FRIK](https://www.nexusmods.com/fallout4/mods/53464) 0.79.1 or newer, with FRIK API 2.3. ROCK runs inside FRIK's frame phases and refuses an older FRIK API.
+- [FRIK](https://www.nexusmods.com/fallout4/mods/53464) 0.80.2 or newer, with FRIK API 2.5. ROCK runs inside FRIK's frame phases. With an older FRIK, ROCK Hand Pose With FRIK Offsets and FRIK's weapon adjustment do not work, and ROCK refuses a FRIK older than 0.79.1.
 - [RPS UI Framework](https://www.nexusmods.com/fallout4/mods/108951). ROCK's setup wizard, grab indicators and ammo counters draw through it; without it they are not shown.
 - Recommended: [Mods Config FO4 VR](https://www.nexusmods.com/games/fallout4/mods/110945), the in-game menu with ROCK's settings page; without it, edit `ROCK.toml` by hand.
 - Recommended: [RobCo PALM](https://www.nexusmods.com/fallout4/mods/108954), the wheel menu.

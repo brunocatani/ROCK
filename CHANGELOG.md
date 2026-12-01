@@ -2,6 +2,8 @@
 
 ## v1.0.4
 
+Requires FRIK 0.80.2 or newer.
+
 ### Added
 
 - **Your collision follows your height.** Crouch, kneel or lie down and the player's
