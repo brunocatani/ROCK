@@ -286,7 +286,7 @@ replaces the provider API.
   the setup wizard, grab indicators and ammo counters. ROCK, RPS UI Framework, RobCo PALM, PAPER
   and the ROCK add-ons are released together; install them together.
 - **NPC interactions moved to SCISSORS** (NPC collision, blade penetration, NPC pushing,
-  corpses). Rocky mode is removed. The original SCISSORS mod does not work with ROCK 1.0.
+  corpses). Rocky mode is removed.
 - **Mods built for ROCK 0.92 or earlier** use provider API 1, which ROCK 1.0 does not
   serve: an error box at the main menu names each one and the game closes. Update or
   remove them. The RPS SDK is no longer used.
