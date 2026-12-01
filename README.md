@@ -274,7 +274,7 @@ This writes a release's two files to `build-release/package`: a `.zip` that inst
 ## Acknowledgements
 
 - **[RollingRock](https://www.patreon.com/rollingrock)** - For creating FRIK, implementing ROCK's migration to FRIK API 2.3, and contributing code, debugging, in-game testing, and continued support to improve frame timing, weapon handling, and scope compatibility.
-- **[L.H. Adonis](https://www.patreon.com/theartofdev)** - For CommonLibF4VR, F4VR-CommonFramework, and supporting the FRIK changes needed by ROCK.
+- **[L.H. Adonis](https://www.patreon.com/theartofdev)** - For CommonLibF4VR, F4VR-CommonFramework and [Mods Config FO4 VR](https://www.nexusmods.com/fallout4/mods/110945), for his pull requests to ROCK (its Mods Config page, FRIK weapon offsets and fixes), for supporting the FRIK changes ROCK needs, and for his continued help.
 - **[Cylon Surfer](https://www.patreon.com/CylonSurferMods)** - For support, advice, testing, and compatibility checks.
 - **[Asciimov](https://www.patreon.com/cw/Asciimov)** - For extensive testing, Heisenberg integration work, and serving as the main tester.
 - **[FlyingParticle (Atom)](https://www.patreon.com/flyingparticle)** - For creating [HIGGS](https://www.nexusmods.com/skyrimspecialedition/mods/43930), the original inspiration for ROCK.
