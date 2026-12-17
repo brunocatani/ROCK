@@ -155,7 +155,7 @@ Under `src/physics-interaction/` unless the path says otherwise.
 | Eating, drinking, stimpaks | `consume/MouthConsumeDetector.cpp`, `consume/ImmersiveAid.cpp` |
 | Grenades | `grenade/LooseGrenadeRuntime.cpp`, `core/interaction/ForceGrabAndGrenades.cpp` |
 | Loose objects and ammo | `object/ObjectDetection.cpp`, `object/CountBasedAmmo.cpp` |
-| Buttons and bindings | `input/ButtonLayoutPolicy.h`, `input/FunctionBindingPolicy.h`, `input/FunctionBindingText.h` (the `[Bindings]` tables), `input/InputRemapRuntime.cpp` |
+| Buttons and bindings | `input/ButtonLayoutPolicy.h`, `input/FunctionBindingPolicy.h`, `input/FunctionBindingText.h` (the `[Bindings]` tables), `input/InputRemapRuntime.cpp` (with `InputRemapOpenVrHooks.cpp` and `InputRemapNativeHooks.cpp`) |
 | Ammo counters | `visual/AmmoCounters.cpp`, `core/interaction/AmmoCounterFrame.cpp` |
 | Indicators and debug drawing | `visual/WorldDrawClient.cpp`, `debug/`, `core/interaction/DebugOverlayPublish.cpp` |
 | Native HUD placement | `native/player/` |
