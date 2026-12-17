@@ -231,7 +231,7 @@ namespace
         PhysicsInteraction::s_hooksEnabled.store(false, std::memory_order_release);
         setProcessConstraintsPhysicsInteraction(nullptr);
         s_physicsInteraction->noteProviderLifecycle(s_providerGeneration.load(std::memory_order_acquire), reason);
-        s_physicsInteraction->shutdown(reason);
+        s_physicsInteraction->shutdown(reason, false);
         rock::provider::dispatchFrameCallbacks(*s_physicsInteraction);
 
         rock::provider::setPhysicsInteractionInstance(nullptr);

@@ -521,7 +521,7 @@ namespace rock
             _leftHand.getCollisionBodyId().value);
     }
 
-    void PhysicsInteraction::shutdown(api::core::LifecycleReason reason)
+    void PhysicsInteraction::shutdown(api::core::LifecycleReason reason, bool clearProviderLoss)
     {
         resetHeldPlacement();
         if (reason == api::core::LifecycleReason::GameLoaded || reason == api::core::LifecycleReason::WorldChanged ||
@@ -626,13 +626,7 @@ namespace rock
             _secondaryDynamicWeaponCollision.abandonHavokStateAfterWorldLoss();
             _weaponCollision.abandonHavokStateAfterWorldLoss();
             _secondaryWeaponCollision.abandonHavokStateAfterWorldLoss();
-            native_idle_grip_preharvest::clearHeldWarmups();
             _equipped.transition.abandonSceneGraph();
-            _bodyBoneColliders.reset();
-            abandonWeaponHandSuppression();
-            _suppression.nativePlayerRefreshSeconds = 0.0f;
-            _suppression.nativePlayerOverflowLogged = false;
-            collision_suppression_registry::globalCollisionSuppressionRegistry().clear();
         }
 
         _suppression.nativeGrenadeLeases.clearTracking();
@@ -642,22 +636,20 @@ namespace rock
         clearPendingForceGrabCommits();
         clearLooseGrenadeRuntimeState();
         clearEquippedWeaponFiringGripInputState();
-        _contacts.bodyRuntime.reset();
         _grabInput.shoulderStashStates = {};
-        _grabInput.mouthConsumeStates = {};
-        _feedbackHaptics.reset();
         native_idle_grip_preharvest::clearHeldWarmups();
         _equipped.transition.shutdown();
         _weaponCollision.shutdown();
         _secondaryWeaponCollision.shutdown();
         _providerSources.clear();
         _bodyBoneColliders.reset();
-        _generatedBodyStepDrive.reset();
         _frame.completedPhysicsSolveSequence.store(0, std::memory_order_release);
         _drop.nativeHandoffs = {};
         markGeneratedBodiesInvalidated();
         collision_suppression_registry::globalCollisionSuppressionRegistry().clear();
-        ::rock::provider::clearProviderStateForProviderLoss();
+        if (clearProviderLoss) {
+            ::rock::provider::clearProviderStateForProviderLoss();
+        }
         clearLeftWeaponContact();
         clearRightWeaponContact();
         releaseAllObjects();

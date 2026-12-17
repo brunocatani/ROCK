@@ -271,7 +271,8 @@ namespace rock
         // failures clear the tagged hand authority deterministically.
         void updateAuthoredPrimaryFiringGrip();
 
-        void shutdown(api::core::LifecycleReason reason = api::core::LifecycleReason::Shutdown);
+        void shutdown(api::core::LifecycleReason reason = api::core::LifecycleReason::Shutdown,
+            bool clearProviderLoss = true);
 
         bool isInitialized() const { return _lifecycle.initialized; }
 

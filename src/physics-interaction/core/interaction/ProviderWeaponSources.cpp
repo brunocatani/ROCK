@@ -29,6 +29,10 @@ namespace rock
 
     void PhysicsInteraction::refreshProviderWeaponSources()
     {
+        if (!_lifecycle.initialized) {
+            _providerSources.clear();
+            return;
+        }
         auto* root = resolveEquippedWeaponInteractionNode();
         const auto generation = _weaponCollision.getCurrentWeaponInteractionKey();
         auto& catalog = _providerSources;
