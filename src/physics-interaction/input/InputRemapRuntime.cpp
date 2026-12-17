@@ -719,26 +719,21 @@ namespace rock::input_remap_runtime
                     ::rock::api::input::HandInputSuppressionFlag::SuppressOpenVrGameInput);
         }
 
-        [[nodiscard]] bool isAnyProviderOpenVrGameInputSuppressed()
-        {
-            return input_remap_policy::providerSuppressionApplies(isInputBlockingMenuActive(),
-                s_providerOpenVrGameInputSuppressed[0].load(std::memory_order_acquire) ||
-                    s_providerOpenVrGameInputSuppressed[1].load(std::memory_order_acquire));
-        }
-
         [[nodiscard]] std::uint32_t currentProviderHandInputSuppressionFlagsAtDispatch()
         {
             return provider::currentHandInputSuppressionFlags(api::Hand::Right) |
                 provider::currentHandInputSuppressionFlags(api::Hand::Left);
         }
 
-        [[nodiscard]] bool isAnyProviderOpenVrGameInputSuppressedAtDispatch()
+        [[nodiscard]] bool isAnyProviderOpenVrGameInputSuppressed()
         {
             // Native menus own input immediately, including before the next
             // provider frame has revoked UI consumers' outstanding leases.
-            if (isInputBlockingMenuActive())
+            if (!input_remap_policy::providerSuppressionApplies(isInputBlockingMenuActive(), true)) {
                 return false;
-            if (isAnyProviderOpenVrGameInputSuppressed()) {
+            }
+            if (s_providerOpenVrGameInputSuppressed[0].load(std::memory_order_acquire) ||
+                s_providerOpenVrGameInputSuppressed[1].load(std::memory_order_acquire)) {
                 return true;
             }
 
@@ -845,6 +840,7 @@ namespace rock::input_remap_runtime
                 // A UI-owned physical trigger must not reappear on the other
                 // wand through ROCK's left-hand firing remap.
                 const bool leftValid = leftTracker.valid.load(std::memory_order_acquire) &&
+                    !isProviderOpenVrGameInputSuppressed(input_remap_policy::Hand::Left) &&
                     (uiCapturedButtons(true) & triggerButtonMask) == 0 && !physical_reload_input::fireBlocked(true) &&
                     !support_trigger_input::blocked(true);
                 const std::uint64_t leftPressed =
@@ -1762,7 +1758,7 @@ namespace rock::input_remap_runtime
             // The cached snapshot is refreshed later in PhysicsInteraction's
             // hand pass. Query the provider lease here as well so a UI lease
             // acquired during this frame closes the reload path immediately.
-            const bool providerSuppressed = isAnyProviderOpenVrGameInputSuppressedAtDispatch();
+            const bool providerSuppressed = isAnyProviderOpenVrGameInputSuppressed();
             const bool weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire);
             if (!gameplayAllowed || menuActive || providerSuppressed || !weaponDrawn) {
                 ROCK_LOG_SAMPLE_DEBUG(Input, g_rockConfig.rockLogSampleMilliseconds,
@@ -2627,7 +2623,7 @@ namespace rock::input_remap_runtime
             return s_gameplayInputAllowed.load(std::memory_order_acquire) && !isInputBlockingMenuActive() &&
                 !provider::hasHandInputSuppressionFlag(flags,
                     ::rock::api::input::HandInputSuppressionFlag::SuppressGrenadeQuickDraw) &&
-                !isAnyProviderOpenVrGameInputSuppressedAtDispatch();
+                !isAnyProviderOpenVrGameInputSuppressed();
         }
 
         // After the grenade gesture has seen this B event: the Workshop hold.
@@ -2642,7 +2638,7 @@ namespace rock::input_remap_runtime
             }
             s_workshopHoldDecided = true;
             if (!s_gameplayInputAllowed.load(std::memory_order_acquire) || isInputBlockingMenuActive() ||
-                isAnyProviderOpenVrGameInputSuppressedAtDispatch()) {
+                isAnyProviderOpenVrGameInputSuppressed()) {
                 return;
             }
             const auto status = native_workshop::query();
@@ -2737,7 +2733,7 @@ namespace rock::input_remap_runtime
 
             const bool gameplayInputAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire);
             const bool menuInputActive = isInputBlockingMenuActive();
-            const bool providerSuppressed = isAnyProviderOpenVrGameInputSuppressedAtDispatch();
+            const bool providerSuppressed = isAnyProviderOpenVrGameInputSuppressed();
             const auto route = currentPipboyRoute();
             if (button->QJustPressed()) {
                 s_pipboyGestureRoute = route;
