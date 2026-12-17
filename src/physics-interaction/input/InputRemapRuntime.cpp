@@ -348,7 +348,7 @@ namespace rock::input_remap_runtime
         std::array<std::atomic<std::uint32_t>, 2> s_heldObjectFormId{};
         std::array<std::atomic<std::uint32_t>, 2> s_heldLooseWeaponFormId{};
         using WandPickUpdate = void (*)(void*, const void*, const void*);
-        std::array<WandPickUpdate, 2> s_originalWandPickUpdate{};
+        std::array<std::atomic<WandPickUpdate>, 2> s_originalWandPickUpdate{};
         std::array<std::atomic<bool>, 2> s_wandPickHookInstalled{};
         std::array<std::atomic<bool>, 2> s_pendingSavedGrabOffsetRequest{};
         std::atomic<bool> s_equippedWeaponFiringGripInputActive{ false };
@@ -431,21 +431,23 @@ namespace rock::input_remap_runtime
         // lives for the process. Polling threads read only this atomic pointer.
         std::atomic<const rpsui::api::input::Api*> s_uiInputApi{ nullptr };
 
-        GetControllerState_t s_originalGetControllerState = nullptr;
-        GetControllerStateWithPose_t s_originalGetControllerStateWithPose = nullptr;
-        TriggerHapticPulse_t s_originalTriggerHapticPulse = nullptr;
-        NativeInputEventHandler_t s_originalReadyWeaponEventHandler = nullptr;
-        NativeInputEventHandler_t s_originalActivateEventHandler = nullptr;
-        QuickContainerInputEventHandler_t s_originalQuickContainerEventHandler = nullptr;
-        NativeInputEventHandler_t s_originalMeleeThrowEventHandler = nullptr;
-        FavoritesInputEventHandler_t s_originalFavoritesEventHandler = nullptr;
-        FavoritesInputEventHandler_t s_originalFavoritesWandPadHandler = nullptr;
-        PipboyInputEventHandler_t s_originalPipboyEventHandler = nullptr;
-        PipboyLightHoldQuery_t s_originalPipboyLightHoldQuery = nullptr;
-        NativeInputEventHandler_t s_originalPipboyLightEventHandler = nullptr;
-        MenuOpenInputEventHandler_t s_originalMenuOpenEventHandler = nullptr;
-        NativeVatsVansDecision_t s_originalNativeVatsVansDecision = nullptr;
-        NativeJumpShouldHandleEvent_t s_originalJumpShouldHandleEvent = nullptr;
+        // Hook originals are published with release semantics before the live
+        // vtable slot is exchanged so concurrent OpenVR/input threads never see nullptr.
+        std::atomic<GetControllerState_t> s_originalGetControllerState{ nullptr };
+        std::atomic<GetControllerStateWithPose_t> s_originalGetControllerStateWithPose{ nullptr };
+        std::atomic<TriggerHapticPulse_t> s_originalTriggerHapticPulse{ nullptr };
+        std::atomic<NativeInputEventHandler_t> s_originalReadyWeaponEventHandler{ nullptr };
+        std::atomic<NativeInputEventHandler_t> s_originalActivateEventHandler{ nullptr };
+        std::atomic<QuickContainerInputEventHandler_t> s_originalQuickContainerEventHandler{ nullptr };
+        std::atomic<NativeInputEventHandler_t> s_originalMeleeThrowEventHandler{ nullptr };
+        std::atomic<FavoritesInputEventHandler_t> s_originalFavoritesEventHandler{ nullptr };
+        std::atomic<FavoritesInputEventHandler_t> s_originalFavoritesWandPadHandler{ nullptr };
+        std::atomic<PipboyInputEventHandler_t> s_originalPipboyEventHandler{ nullptr };
+        std::atomic<PipboyLightHoldQuery_t> s_originalPipboyLightHoldQuery{ nullptr };
+        std::atomic<NativeInputEventHandler_t> s_originalPipboyLightEventHandler{ nullptr };
+        std::atomic<MenuOpenInputEventHandler_t> s_originalMenuOpenEventHandler{ nullptr };
+        std::atomic<NativeVatsVansDecision_t> s_originalNativeVatsVansDecision{ nullptr };
+        std::atomic<NativeJumpShouldHandleEvent_t> s_originalJumpShouldHandleEvent{ nullptr };
 
         void blockManualScopeInputUntilRelease()
         {
@@ -1255,9 +1257,9 @@ namespace rock::input_remap_runtime
         bool hookedGetControllerState(vr::IVRSystem* system, vr::TrackedDeviceIndex_t controllerDeviceIndex,
             vr::VRControllerState_t* controllerState, std::uint32_t controllerStateSize)
         {
-            const bool result = s_originalGetControllerState
-                ? s_originalGetControllerState(system, controllerDeviceIndex, controllerState, controllerStateSize)
-                : false;
+            const auto original = s_originalGetControllerState.load(std::memory_order_acquire);
+            const bool result =
+                original ? original(system, controllerDeviceIndex, controllerState, controllerStateSize) : false;
             if (!result) {
                 testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::Failed);
             }
@@ -1279,10 +1281,10 @@ namespace rock::input_remap_runtime
             vr::TrackedDeviceIndex_t controllerDeviceIndex, vr::VRControllerState_t* controllerState,
             std::uint32_t controllerStateSize, vr::TrackedDevicePose_t* trackedDevicePose)
         {
-            const bool result = s_originalGetControllerStateWithPose
-                ? s_originalGetControllerStateWithPose(system, origin, controllerDeviceIndex, controllerState,
-                      controllerStateSize, trackedDevicePose)
-                : false;
+            const auto original = s_originalGetControllerStateWithPose.load(std::memory_order_acquire);
+            const bool result = original ? original(system, origin, controllerDeviceIndex, controllerState,
+                                               controllerStateSize, trackedDevicePose)
+                                         : false;
             if (!result) {
                 testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::Failed);
             }
@@ -1340,8 +1342,8 @@ namespace rock::input_remap_runtime
                         caller, targetDeviceIndex != controllerDeviceIndex);
                 }
             }
-            if (s_originalTriggerHapticPulse) {
-                s_originalTriggerHapticPulse(system, targetDeviceIndex, axisId, durationMicroSec);
+            if (const auto original = s_originalTriggerHapticPulse.load(std::memory_order_acquire)) {
+                original(system, targetDeviceIndex, axisId, durationMicroSec);
             }
         }
 
@@ -1363,15 +1365,17 @@ namespace rock::input_remap_runtime
          * that changed underneath it. A failed install returns false instead of
          * crashing, because installInputRemapHooks is called again every frame.
          */
-        bool patchPointerSlot(void** slot, void* hook, void*& original, const char* label)
+        template <typename Fn>
+        bool patchPointerSlot(void** slot, Fn hook, std::atomic<Fn>& original, const char* label)
         {
             if (!slot) {
                 ROCK_LOG_ERROR(Input, "{} hook install failed: slot is null", label);
                 return false;
             }
 
-            if (*slot == hook) {
-                return original != nullptr;
+            auto* const hookPtr = reinterpret_cast<void*>(hook);
+            if (*slot == hookPtr) {
+                return original.load(std::memory_order_acquire) != nullptr;
             }
 
             constexpr int kAttempts = 8;
@@ -1383,20 +1387,25 @@ namespace rock::input_remap_runtime
                 }
 
                 void* const current = *slot;
-                const bool written = tryExchangeSlot(slot, current, hook);
+                if (current == hookPtr) {
+                    VirtualProtect(slot, sizeof(void*), oldProtect, &oldProtect);
+                    return original.load(std::memory_order_acquire) != nullptr;
+                }
+                original.store(reinterpret_cast<Fn>(current), std::memory_order_release);
+                const bool written = tryExchangeSlot(slot, current, hookPtr);
                 FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
                 VirtualProtect(slot, sizeof(void*), oldProtect, &oldProtect);
 
                 if (written) {
-                    original = current;
                     if (attempt > 1) {
                         ROCK_LOG_WARN(Input, "{} hook needed {} attempts: another thread was patching the same page", label, attempt);
                     }
                     ROCK_LOG_INFO(Input, "Installed {} hook at slot=0x{:X}, original=0x{:X}, hook=0x{:X}", label,
-                        reinterpret_cast<std::uintptr_t>(slot), reinterpret_cast<std::uintptr_t>(original),
-                        reinterpret_cast<std::uintptr_t>(hook));
-                    return original != nullptr;
+                        reinterpret_cast<std::uintptr_t>(slot), reinterpret_cast<std::uintptr_t>(current),
+                        reinterpret_cast<std::uintptr_t>(hookPtr));
+                    return current != nullptr;
                 }
+                original.store(nullptr, std::memory_order_release);
                 SwitchToThread();
             }
 
@@ -1409,7 +1418,8 @@ namespace rock::input_remap_runtime
             return false;
         }
 
-        bool patchVTableSlot(void** vtable, std::size_t index, void* hook, void*& original, const char* label)
+        template <typename Fn>
+        bool patchVTableSlot(void** vtable, std::size_t index, Fn hook, std::atomic<Fn>& original, const char* label)
         {
             if (!vtable) {
                 ROCK_LOG_ERROR(Input, "{} hook install failed: vtable is null", label);
@@ -1472,7 +1482,8 @@ namespace rock::input_remap_runtime
         bool hookedJumpShouldHandleEvent(void* handler, const RE::InputEvent* event)
         {
             observeLogicalJumpEvent(event);
-            return s_originalJumpShouldHandleEvent ? s_originalJumpShouldHandleEvent(handler, event) : false;
+            const auto original = s_originalJumpShouldHandleEvent.load(std::memory_order_acquire);
+            return original ? original(handler, event) : false;
         }
 
         enum class NativeWandIdentity : std::uint8_t
@@ -1843,7 +1854,7 @@ namespace rock::input_remap_runtime
         template <std::size_t HandIndex>
         void hookedWandPickUpdate(void* caster, const void* pick, const void* point)
         {
-            const auto original = s_originalWandPickUpdate[HandIndex];
+            const auto original = s_originalWandPickUpdate[HandIndex].load(std::memory_order_acquire);
             if (!original)
                 return;
             std::uint32_t handleValue{};
@@ -2062,8 +2073,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalReadyWeaponEventHandler) {
-                s_originalReadyWeaponEventHandler(handler, inputEvent, cursor, unk);
+            if (const auto original = s_originalReadyWeaponEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent, cursor, unk);
             }
         }
 
@@ -2158,8 +2169,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalActivateEventHandler) {
-                s_originalActivateEventHandler(handler, inputEvent, cursor, unk);
+            if (const auto original = s_originalActivateEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent, cursor, unk);
                 traceAcceptEvent("activate handler out", inputEvent);
             }
         }
@@ -2295,12 +2306,13 @@ namespace rock::input_remap_runtime
 
         void hookedQuickContainerEventHandler(void* handler, RE::InputEvent* inputEvent)
         {
-            if (!s_originalQuickContainerEventHandler) {
+            const auto original = s_originalQuickContainerEventHandler.load(std::memory_order_acquire);
+            if (!original) {
                 return;
             }
             traceAcceptEvent("quick container in", inputEvent);
             if (!isSecondaryWandAcceptPress(inputEvent)) {
-                s_originalQuickContainerEventHandler(handler, inputEvent);
+                original(handler, inputEvent);
                 traceAcceptEvent("quick container out", inputEvent);
                 return;
             }
@@ -2308,13 +2320,13 @@ namespace rock::input_remap_runtime
                 decideLeftTake();
             }
             if (!s_leftTakeDevice) {
-                s_originalQuickContainerEventHandler(handler, inputEvent);
+                original(handler, inputEvent);
                 traceAcceptEvent("quick container out", inputEvent);
                 return;
             }
             const auto device = inputEvent->deviceID;
             inputEvent->deviceID = *s_leftTakeDevice;
-            s_originalQuickContainerEventHandler(handler, inputEvent);
+            original(handler, inputEvent);
             inputEvent->deviceID = device;
             traceAcceptEvent("quick container out (as primary)", inputEvent);
         }
@@ -2336,8 +2348,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalFavoritesEventHandler) {
-                s_originalFavoritesEventHandler(handler, inputEvent);
+            if (const auto original = s_originalFavoritesEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent);
             }
         }
 
@@ -2349,8 +2361,8 @@ namespace rock::input_remap_runtime
             // (movement, menus) still receive it either way.
             if (vanillaFavoritesMenuAllowed() && !isAnyProviderOpenVrGameInputSuppressed() &&
                 functionTag(false, button_layout_policy::Slot::StickClick) != function_binding_policy::Function::Palm) {
-                if (s_originalFavoritesWandPadHandler) {
-                    s_originalFavoritesWandPadHandler(handler, inputEvent);
+                if (const auto original = s_originalFavoritesWandPadHandler.load(std::memory_order_acquire)) {
+                    original(handler, inputEvent);
                 }
                 return;
             }
@@ -2374,8 +2386,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalMeleeThrowEventHandler) {
-                s_originalMeleeThrowEventHandler(handler, inputEvent, cursor, unk);
+            if (const auto original = s_originalMeleeThrowEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent, cursor, unk);
             }
         }
 
@@ -2478,7 +2490,8 @@ namespace rock::input_remap_runtime
         [[nodiscard]] bool dispatchNativePipboyTap(RE::ButtonEvent& event)
         {
             auto* pipboyHandler = resolvePipboyHandlerFromMenuControls();
-            if (!pipboyHandler || !s_originalPipboyEventHandler || !s_originalPipboyLightHoldQuery) {
+            const auto originalPipboy = s_originalPipboyEventHandler.load(std::memory_order_acquire);
+            if (!pipboyHandler || !originalPipboy || !s_originalPipboyLightHoldQuery.load(std::memory_order_acquire)) {
                 ROCK_LOG_SAMPLE_WARN(Input, g_rockConfig.rockLogSampleMilliseconds,
                     "Cannot route Pause tap to Pip-Boy: native handler or flashlight-veto hook unavailable");
                 return false;
@@ -2497,7 +2510,7 @@ namespace rock::input_remap_runtime
             event.value = 1.0f;
             event.heldDownSecs = 0.0f;
             event.handled = RE::InputEvent::HANDLED_RESULT::kUnhandled;
-            s_originalPipboyEventHandler(pipboyHandler, &event);
+            originalPipboy(pipboyHandler, &event);
 
             event.value = 0.0f;
             event.heldDownSecs = (std::max)(originalHeldDownSecs, 0.001f);
@@ -2507,7 +2520,7 @@ namespace rock::input_remap_runtime
                 const auto restoreExplicitTap =
                     F4SE::stl::scope_exit([previousExplicitTap] { t_explicitNativePipboyTap = previousExplicitTap; });
                 const ScopedPipboyControllerKindOverride controllerKindOverride;
-                s_originalPipboyEventHandler(pipboyHandler, &event);
+                originalPipboy(pipboyHandler, &event);
             }
 
             event.strUserEvent = originalUserEvent;
@@ -2519,7 +2532,8 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool dispatchNativePauseHold(void* handler, RE::ButtonEvent& event)
         {
-            if (!handler || !s_originalMenuOpenEventHandler) {
+            const auto originalMenuOpen = s_originalMenuOpenEventHandler.load(std::memory_order_acquire);
+            if (!handler || !originalMenuOpen) {
                 ROCK_LOG_SAMPLE_WARN(Input, g_rockConfig.rockLogSampleMilliseconds,
                     "Cannot route held Pause button: native MenuOpenHandler unavailable");
                 return false;
@@ -2537,7 +2551,7 @@ namespace rock::input_remap_runtime
             event.heldDownSecs = (std::max)(originalHeldDownSecs,
                 pipboy_pause_gesture_policy::sanitizedHoldSeconds(bindingHoldSeconds(function_binding_policy::Function::Pause)));
             event.handled = RE::InputEvent::HANDLED_RESULT::kUnhandled;
-            s_originalMenuOpenEventHandler(handler, &event);
+            originalMenuOpen(handler, &event);
 
             event.value = originalValue;
             event.heldDownSecs = originalHeldDownSecs;
@@ -2547,9 +2561,10 @@ namespace rock::input_remap_runtime
 
         void hookedNativeVatsVansDecision(RE::ButtonEvent* button)
         {
+            const auto originalDecision = s_originalNativeVatsVansDecision.load(std::memory_order_acquire);
             if (!button) {
-                if (s_originalNativeVatsVansDecision) {
-                    s_originalNativeVatsVansDecision(button);
+                if (originalDecision) {
+                    originalDecision(button);
                 }
                 return;
             }
@@ -2587,8 +2602,8 @@ namespace rock::input_remap_runtime
             }
 
             if (decision.forwardNative) {
-                if (s_originalNativeVatsVansDecision) {
-                    s_originalNativeVatsVansDecision(button);
+                if (originalDecision) {
+                    originalDecision(button);
                 }
                 return;
             }
@@ -2691,8 +2706,8 @@ namespace rock::input_remap_runtime
         {
             auto* button = inputEvent ? inputEvent->As<RE::ButtonEvent>() : nullptr;
             if (!button || !eventNameMatches(inputEvent, kNativeEventPause)) {
-                if (s_originalMenuOpenEventHandler) {
-                    s_originalMenuOpenEventHandler(handler, inputEvent);
+                if (const auto original = s_originalMenuOpenEventHandler.load(std::memory_order_acquire)) {
+                    original(handler, inputEvent);
                 }
                 return;
             }
@@ -2700,14 +2715,14 @@ namespace rock::input_remap_runtime
             const auto wandIdentity = resolveNativeWandIdentity(inputEvent);
             if (wandIdentity == NativeWandIdentity::Primary) {
                 observePrimaryVatsGrenadeGesture(*button);
-                if (s_originalMenuOpenEventHandler) {
-                    s_originalMenuOpenEventHandler(handler, inputEvent);
+                if (const auto original = s_originalMenuOpenEventHandler.load(std::memory_order_acquire)) {
+                    original(handler, inputEvent);
                 }
                 return;
             }
             if (wandIdentity != NativeWandIdentity::Secondary) {
-                if (s_originalMenuOpenEventHandler) {
-                    s_originalMenuOpenEventHandler(handler, inputEvent);
+                if (const auto original = s_originalMenuOpenEventHandler.load(std::memory_order_acquire)) {
+                    original(handler, inputEvent);
                 }
                 return;
             }
@@ -2746,8 +2761,8 @@ namespace rock::input_remap_runtime
             }
 
             if (!decision.consume) {
-                if (s_originalMenuOpenEventHandler) {
-                    s_originalMenuOpenEventHandler(handler, inputEvent);
+                if (const auto original = s_originalMenuOpenEventHandler.load(std::memory_order_acquire)) {
+                    original(handler, inputEvent);
                 }
                 return;
             }
@@ -2784,8 +2799,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalPipboyEventHandler) {
-                s_originalPipboyEventHandler(handler, inputEvent);
+            if (const auto original = s_originalPipboyEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent);
             }
         }
 
@@ -2796,19 +2811,20 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            if (s_originalPipboyLightEventHandler) {
-                s_originalPipboyLightEventHandler(handler, inputEvent, cursor, unk);
+            if (const auto original = s_originalPipboyLightEventHandler.load(std::memory_order_acquire)) {
+                original(handler, inputEvent, cursor, unk);
             }
         }
 
         bool hookedPipboyLightHoldQuery(void* playerControls)
         {
-            if (!playerControls || !s_originalPipboyLightHoldQuery) {
+            const auto originalQuery = s_originalPipboyLightHoldQuery.load(std::memory_order_acquire);
+            if (!playerControls || !originalQuery) {
                 ROCK_LOG_SAMPLE_WARN(Input, 1000,
                     "Pip-Boy opening blocked: flashlight-hold query or native controls unavailable");
                 return true;
             }
-            const bool flashlightHoldUsed = s_originalPipboyLightHoldQuery(playerControls);
+            const bool flashlightHoldUsed = originalQuery(playerControls);
             if (flashlightHoldUsed && t_explicitNativePipboyTap) {
                 ROCK_LOG_SAMPLE_INFO(Input, 1000,
                     "Pip-Boy Y ignored native flashlight-hold veto; trigger hold state preserved");
@@ -2819,7 +2835,7 @@ namespace rock::input_remap_runtime
 
         template <class HandlerT>
         bool installNativeActionVTableHook(std::uintptr_t slotOffset, std::uintptr_t expectedFunctionOffset,
-            HandlerT hook, HandlerT& original, std::atomic<bool>& installedFlag, const char* label)
+            HandlerT hook, std::atomic<HandlerT>& original, std::atomic<bool>& installedFlag, const char* label)
         {
             if (installedFlag.load(std::memory_order_acquire)) {
                 return true;
@@ -2845,7 +2861,7 @@ namespace rock::input_remap_runtime
             }
 
             if (currentTarget == hookTarget) {
-                const bool installed = original != nullptr;
+                const bool installed = original.load(std::memory_order_acquire) != nullptr;
                 installedFlag.store(installed, std::memory_order_release);
                 return installed;
             }
@@ -2865,9 +2881,7 @@ namespace rock::input_remap_runtime
                     slotEntry.address(), currentTarget);
             }
 
-            void* originalPointer = reinterpret_cast<void*>(original);
-            const bool installed = patchPointerSlot(slot, reinterpret_cast<void*>(hook), originalPointer, label);
-            original = reinterpret_cast<HandlerT>(originalPointer);
+            const bool installed = patchPointerSlot(slot, hook, original, label);
             installedFlag.store(installed, std::memory_order_release);
             if (!installed && shouldLogFailure()) {
                 ROCK_LOG_ERROR(Input, "Failed to install {} hook at vtable slot 0x{:X}", label, slotEntry.address());
@@ -2937,7 +2951,7 @@ namespace rock::input_remap_runtime
             // transient dependency to retry and log every frame.
             static bool attempted = false;
             if (attempted) {
-                return s_originalPipboyLightHoldQuery != nullptr;
+                return s_originalPipboyLightHoldQuery.load(std::memory_order_acquire) != nullptr;
             }
             attempted = true;
 
@@ -2997,8 +3011,9 @@ namespace rock::input_remap_runtime
 
             auto& trampoline = F4SE::GetTrampoline();
             const auto original = trampoline.write_call<5>(callSite, &hookedPipboyLightHoldQuery);
-            s_originalPipboyLightHoldQuery = reinterpret_cast<PipboyLightHoldQuery_t>(original);
-            if (!s_originalPipboyLightHoldQuery) {
+            s_originalPipboyLightHoldQuery.store(reinterpret_cast<PipboyLightHoldQuery_t>(original),
+                std::memory_order_release);
+            if (!original) {
                 ROCK_LOG_ERROR(Input, "Pip-Boy flashlight-veto hook returned a null original target");
                 return false;
             }
@@ -3112,8 +3127,9 @@ namespace rock::input_remap_runtime
 
             auto& trampoline = F4SE::GetTrampoline();
             const auto original = trampoline.write_call<5>(callSiteAddress, &hookedNativeVatsVansDecision);
-            s_originalNativeVatsVansDecision = reinterpret_cast<NativeVatsVansDecision_t>(original);
-            const bool installed = s_originalNativeVatsVansDecision != nullptr;
+            s_originalNativeVatsVansDecision.store(reinterpret_cast<NativeVatsVansDecision_t>(original),
+                std::memory_order_release);
+            const bool installed = original != 0;
             s_nativeVatsVansDecisionHookInstalled.store(installed, std::memory_order_release);
             if (!installed) {
                 ROCK_LOG_ERROR(Input, "Native VATS/V.A.N.S. suppression hook install returned a null original target");
@@ -3284,26 +3300,17 @@ namespace rock::input_remap_runtime
         auto*** objectVTable = reinterpret_cast<void***>(system);
         s_vrSystemVTable = objectVTable ? *objectVTable : nullptr;
 
-        void* originalState = reinterpret_cast<void*>(s_originalGetControllerState);
-        void* originalStateWithPose = reinterpret_cast<void*>(s_originalGetControllerStateWithPose);
-        void* originalTriggerHapticPulse = reinterpret_cast<void*>(s_originalTriggerHapticPulse);
-
         const bool stateHooked = patchVTableSlot(s_vrSystemVTable, kGetControllerStateVTableIndex,
-            reinterpret_cast<void*>(&hookedGetControllerState), originalState, "IVRSystem::GetControllerState");
+            &hookedGetControllerState, s_originalGetControllerState, "IVRSystem::GetControllerState");
         const bool stateWithPoseHooked = patchVTableSlot(s_vrSystemVTable, kGetControllerStateWithPoseVTableIndex,
-            reinterpret_cast<void*>(&hookedGetControllerStateWithPose), originalStateWithPose,
+            &hookedGetControllerStateWithPose, s_originalGetControllerStateWithPose,
             "IVRSystem::GetControllerStateWithPose");
         // Haptic reroute degrades gracefully: a failed install only means
         // fire rumble stays on the right wand during left-firing.
-        if (!patchVTableSlot(s_vrSystemVTable, kTriggerHapticPulseVTableIndex,
-                reinterpret_cast<void*>(&hookedTriggerHapticPulse), originalTriggerHapticPulse,
-                "IVRSystem::TriggerHapticPulse")) {
+        if (!patchVTableSlot(s_vrSystemVTable, kTriggerHapticPulseVTableIndex, &hookedTriggerHapticPulse,
+                s_originalTriggerHapticPulse, "IVRSystem::TriggerHapticPulse")) {
             ROCK_LOG_WARN(Input, "TriggerHapticPulse hook unavailable; left-firing haptics stay on the right wand");
         }
-
-        s_originalGetControllerState = reinterpret_cast<GetControllerState_t>(originalState);
-        s_originalGetControllerStateWithPose = reinterpret_cast<GetControllerStateWithPose_t>(originalStateWithPose);
-        s_originalTriggerHapticPulse = reinterpret_cast<TriggerHapticPulse_t>(originalTriggerHapticPulse);
 
         const bool installed = stateHooked && stateWithPoseHooked;
         s_hooksInstalled.store(installed, std::memory_order_release);
