@@ -1029,6 +1029,11 @@ namespace rock
 
     void Hand::abortInProgressGrabCommit()
     {
+        _ragdollGrab.owner.reset();
+        _ragdollGrab.surface.reset();
+        _ragdollGrab.triangle = 0;
+        clearCountBasedAmmoCarry();
+        _grabSharedExtraction.clear();
         _savedObjectState.clear();
         _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
         _grabObjectGripAtGrab = {};

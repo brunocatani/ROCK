@@ -943,6 +943,7 @@ namespace rock
         void initializePostFreezeGrab(RE::hknpWorld* world, const GrabPostFreezeInput& input);
         bool commitGrabConstraintAndPose(RE::hknpWorld* world, const GrabConstraintCommitInput& input);
         void abortInProgressGrabCommit();
+        void clearHeldRuntimeFields();
 
         struct GrabFingerSolveFrame
         {

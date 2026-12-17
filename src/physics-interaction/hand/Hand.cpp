@@ -192,57 +192,60 @@ namespace rock
         _selectionTracking.holdSeconds = 0.0f;
         _selectionTracking.deselectCooldown = 0;
         _selectionTracking.lastDeselectedRef = nullptr;
-        {
-            std::scoped_lock writeLock(_semanticContactSet.writeMutex);
-            _touchBodyId.store(hand_semantic_contact_state::kInvalidBodyId, std::memory_order_release);
-            _touchStampSeconds.store(kSemanticContactNeverStampSeconds, std::memory_order_release);
-            for (std::size_t i = 0; i < hand_semantic_contact_state::kMaxSemanticContactRecords; ++i) {
-                _semanticContactSet.valid[i].store(0, std::memory_order_release);
-                _semanticContactSet.role[i].store(
-                    static_cast<std::uint32_t>(hand_collider_semantics::HandColliderRole::PalmAnchor),
-                    std::memory_order_release);
-                _semanticContactSet.finger[i].store(
-                    static_cast<std::uint32_t>(hand_collider_semantics::HandFinger::None), std::memory_order_release);
-                _semanticContactSet.segment[i].store(
-                    static_cast<std::uint32_t>(hand_collider_semantics::HandFingerSegment::None),
-                    std::memory_order_release);
-                _semanticContactSet.handBodyId[i].store(hand_semantic_contact_state::kInvalidBodyId,
-                    std::memory_order_release);
-                _semanticContactSet.otherBodyId[i].store(hand_semantic_contact_state::kInvalidBodyId,
-                    std::memory_order_release);
-                _semanticContactSet.frames[i].store(0xFFFF'FFFFu, std::memory_order_release);
-                _semanticContactSet.runStartFrames[i].store(0xFFFF'FFFFu, std::memory_order_release);
-                _semanticContactSet.seconds[i].store(kSemanticContactNeverStampSeconds, std::memory_order_release);
-                _semanticContactSet.sequence[i].store(0, std::memory_order_release);
-            }
-        }
+        clearSemanticContactEvidence();
         _activeConstraint.clear();
         abandonGrabAuthorityProxy();
-        _savedObjectState.clear();
-        _activeGrabLifecycle.clear();
         _grabStartTime = 0.0f;
         _heldLogCounter = 0;
-        _heldBodyIds.clear();
+        clearHeldRuntimeFields();
         clearPullRuntimeState(false, "reset");
         clearPullCatchIntent("reset");
         clearExtractedItemHandoff("reset");
+        clearGrabHandPose(_isLeft);
+        clearGrabExternalHandWorldTransform(_isLeft);
+        clearGrabVisualReturn("reset", false);
+        _grabAuthorityProxyReleasePending.store(false, std::memory_order_release);
+        _meshReachLease = {};
+        clearSelectedCloseFingerPose();
+        _selectedClose.lastOrigin = {};
+        _selectedClose.hasLastOrigin = false;
+        _selectedClose.handSpeedMetersPerSecond = 0.0f;
+        clearGrabHandCollisionSuppressionState();
+    }
+
+    void Hand::clearHeldRuntimeFields()
+    {
+        _ragdollGrab.owner.reset();
+        _ragdollGrab.surface.reset();
+        _ragdollGrab.triangle = 0;
+        clearCountBasedAmmoCarry();
+        _savedObjectState.clear();
+        _activeGrabLifecycle.clear();
+        _heldBodyIds.clear();
+        _heldBodyIdsCount.store(0, std::memory_order_release);
         _grabFrame.clear();
+        _grabSharedExtraction.clear();
         _grabOffsetAcquisition = {};
+        _looseShared = {};
+        _looseWeaponReturnStartFrame = 0;
         _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
         _grabObjectGripAtGrab = {};
+        _heldDriveDecision = {};
         _heldObjectIsLooseWeapon = false;
         _grabFingers.posePublished = false;
         _grabConverge.stableInsidePocketSeconds = 0.0f;
         _grabConverge.previousGripErrorGameUnits = std::numeric_limits<float>::max();
         _grabTransitPlacementElapsedSeconds = 0.0f;
-        clearGrabHandPose(_isLeft);
-        clearGrabExternalHandWorldTransform(_isLeft);
-        clearGrabVisualReturn("reset", false);
+        _grabDeviation.samples = {};
+        _grabDeviation.count = 0;
+        _grabDeviation.next = 0;
         _grabVisualHandTransform = {};
         _hasGrabVisualHandTransform = false;
         _lastPublishedGrabVisualHandTransform = {};
         _hasLastPublishedGrabVisualHandTransform = false;
-        _grabAuthorityProxyReleasePending.store(false, std::memory_order_release);
+        _grabVisualHandLerp.startTransform = {};
+        _grabVisualHandLerp.elapsedSeconds = 0.0f;
+        _grabVisualHandLerp.durationSeconds = 0.0f;
         _grabFingers.jointPose = {};
         _grabFingers.localTransforms = {};
         _grabFingers.localTransformMask = 0;
@@ -255,12 +258,7 @@ namespace rock
         _grabPoseQualityUpdatesRemaining = -1;
         _grabPoseReplay.reset();
         _grabFingerProbePreview.clear();
-        _meshReachLease = {};
         _grabFingers.hasPose = false;
-        clearSelectedCloseFingerPose();
-        _selectedClose.lastOrigin = {};
-        _selectedClose.hasLastOrigin = false;
-        _selectedClose.handSpeedMetersPerSecond = 0.0f;
         _release.controllerHistory.clear();
         _release.objectHistory.clear();
         _release.objectNotBefore = release_velocity::sampleTimeSeconds();
@@ -270,7 +268,6 @@ namespace rock
         _previousHeld.roomSource = nullptr;
         _lastHeldHandPositionHavok = {};
         _previousHeld.valid = false;
-        clearGrabHandCollisionSuppressionState();
     }
 
     void Hand::abandonHavokStateAfterWorldLoss()
@@ -291,8 +288,10 @@ namespace rock
         const auto heldBodyCount = _heldBodyIds.size();
         const bool hadSavedState = _savedObjectState.isValid();
         const bool hadHandBody = hasCollisionBody();
+        const bool hadRagdollRefs = _ragdollGrab.owner || _ragdollGrab.surface;
 
-        if (!hadConstraint && !hadProxy && !hadSuppression && heldBodyCount == 0 && !hadSavedState && !hadHandBody) {
+        if (!hadConstraint && !hadProxy && !hadSuppression && heldBodyCount == 0 && !hadSavedState && !hadHandBody &&
+            !hadRagdollRefs) {
             return;
         }
 
@@ -304,25 +303,13 @@ namespace rock
 
         _activeConstraint.clear();
         abandonGrabAuthorityProxy();
-        _savedObjectState.clear();
-        _activeGrabLifecycle.clear();
-        _heldBodyIds.clear();
+        clearHeldRuntimeFields();
         clearGrabAcquisitionCache("worldLoss");
         clearPullRuntimeState(false, "worldLoss");
         clearPullCatchIntent("worldLoss");
         clearExtractedItemHandoff("worldLoss");
-        _heldBodyIdsCount.store(0, std::memory_order_release);
         clearHeldBodyContactSnapshot();
         _isHoldingFlag.store(false, std::memory_order_release);
-        _grabFrame.clear();
-        _grabOffsetAcquisition = {};
-        _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
-        _grabObjectGripAtGrab = {};
-        _heldObjectIsLooseWeapon = false;
-        _grabFingers.posePublished = false;
-        _grabConverge.stableInsidePocketSeconds = 0.0f;
-        _grabConverge.previousGripErrorGameUnits = std::numeric_limits<float>::max();
-        _grabTransitPlacementElapsedSeconds = 0.0f;
         clearGrabHandCollisionSuppressionState();
         _boneColliders.reset();
         _handBody.reset();
@@ -330,29 +317,7 @@ namespace rock
         clearGrabHandPose(_isLeft);
         clearGrabExternalHandWorldTransform(_isLeft);
         clearGrabVisualReturn("world-loss", false);
-        _grabVisualHandTransform = {};
-        _hasGrabVisualHandTransform = false;
-        _lastPublishedGrabVisualHandTransform = {};
-        _hasLastPublishedGrabVisualHandTransform = false;
         clearSelectedCloseFingerPose();
-        _grabFingers.jointPose = {};
-        _grabFingers.localTransforms = {};
-        _grabFingers.localTransformMask = 0;
-        _grabFingers.pose = {};
-        _grabFingers.triangleIndex.clear();
-        _grabFingers.hasJointPose = false;
-        _grabFingers.hasLocalTransforms = false;
-        _grabFingers.localTransformFinalizePending = false;
-        _grabFingers.sweptArc = false;
-        _grabPoseQualityUpdatesRemaining = -1;
-        _grabPoseReplay.reset();
-        _grabFingerProbePreview.clear();
-        _grabFingers.hasPose = false;
-        _previousHeld.rawHandWorld = {};
-        _previousHeld.roomWorld = {};
-        _previousHeld.roomSource = nullptr;
-        _lastHeldHandPositionHavok = {};
-        _previousHeld.valid = false;
     }
 
     HandTransitionResult Hand::applyTransition(const HandTransitionRequest& request)
@@ -437,6 +402,9 @@ namespace rock
         _pullSeat.bodyInFrame = {};
         _pullSeat.frameScale = 1.0f;
         _pullSeat.meshPointBody = {};
+        if (!isHolding()) {
+            clearCountBasedAmmoCarry();
+        }
     }
 
     object_physics_body_set::BodySetScanOptions Hand::makeActiveGrabBodyScanOptions(
@@ -803,9 +771,11 @@ namespace rock
             return false;
         }
 
+        if (!applyTransition(HandTransitionRequest{ .event = HandInteractionEvent::SelectionFoundClose }).accepted) {
+            return false;
+        }
         stopSelectionHighlight();
         _currentSelection = selection;
-        applyTransition(HandTransitionRequest{ .event = HandInteractionEvent::SelectionFoundClose });
         _selectionTracking.holdSeconds = 0.0f;
         clearSelectedCloseFingerPose();
         playSelectionHighlight(_currentSelection);
@@ -1094,9 +1064,11 @@ namespace rock
             return false;
         }
 
+        if (!applyTransition(HandTransitionRequest{ .event = HandInteractionEvent::SelectionFoundClose }).accepted) {
+            return false;
+        }
         stopSelectionHighlight();
         _currentSelection = selection;
-        applyTransition(HandTransitionRequest{ .event = HandInteractionEvent::SelectionFoundClose });
         _selectionTracking.holdSeconds = 0.0f;
         clearSelectedCloseFingerPose();
 
