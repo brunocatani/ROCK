@@ -257,10 +257,18 @@ namespace rock
                 return false;
             }
 
-            if (std::memcmp(targetAddr, expectedPrefix, stolenBytes) != 0) {
-                ROCK_LOG_ERROR(Init, "{} entry validation failed at 0x{:X}; native bytes changed", label,
-                    target.address());
+            const auto resolved =
+                RPS::Runtime::HookChain::resolveEntry(target.address(), { expectedPrefix, stolenBytes });
+            if (!resolved) {
+                ROCK_LOG_ERROR(Init,
+                    "{} entry validation failed at 0x{:X}; native bytes changed and no other plugin's detour is there",
+                    label, target.address());
                 return false;
+            }
+            if (resolved.foreign()) {
+                ROCK_LOG_WARN(Init,
+                    "{} entry at 0x{:X} is already detoured by {}; ROCK will chain behind it",
+                    label, target.address(), resolved.owner);
             }
 
             return true;
