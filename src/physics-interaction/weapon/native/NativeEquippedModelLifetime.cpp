@@ -374,6 +374,8 @@ namespace rock::native_equipped_model_lifetime
 
     void noteEquipmentChange() noexcept { s_revision.fetch_add(1, std::memory_order_release); }
 
+    std::uint64_t equipmentChangeRevision() noexcept { return s_revision.load(std::memory_order_acquire); }
+
     void updateVisibility() noexcept
     {
         if (!s_installed)

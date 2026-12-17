@@ -595,7 +595,7 @@ namespace rock::native_secondary_presentation
                 view.weapon ? view.weapon->formID : 0, reinterpret_cast<std::uintptr_t>(view.root), reason);
         }
 
-        bool writeTarget(bool nativePass) noexcept
+        bool writeTarget(bool nativePass, bool presentParts = true) noexcept
         {
             if (!s_state.ready || s_state.frame != runtime_state::currentFrame().frameIndex)
                 return false;
@@ -623,7 +623,8 @@ namespace rock::native_secondary_presentation
                 weapon_scene_presentation::moveWeaponPresentationRigidly(attachment, s_state.targetWorld);
             if (moved) {
                 native_secondary_actions::carryPresentation(previousWorld, s_state.targetWorld);
-                native_secondary_actions::present(attachment);
+                if (presentParts)
+                    native_secondary_actions::present(attachment);
                 hideBody(view);
             }
             return moved;
@@ -845,7 +846,8 @@ namespace rock::native_secondary_presentation
                 traceTransform("solve-input", "physical-hand", physicalHand);
                 traceTransform("solve-input", "authored-hand-target", hand);
             }
-            if (!writeTarget(false)) {
+            // actions::update() immediately evaluates and presents the part table below.
+            if (!writeTarget(false, false)) {
                 waitFor(view, "model-parent-changed");
                 return;
             }
@@ -897,10 +899,11 @@ namespace rock::native_secondary_presentation
     void afterWorldFinal() noexcept
     {
         if (onFrameThread()) {
-            if (s_state.ready)
-                hideBody(native_hand_equipment::equippedViews()[1]);
-            if (s_state.ready)
-                native_secondary_actions::present(currentAttachment(native_hand_equipment::equippedViews()[1]));
+            if (s_state.ready) {
+                const auto view = native_hand_equipment::equippedViews()[1];
+                hideBody(view);
+                native_secondary_actions::present(currentAttachment(view));
+            }
             tracePlacement("world-final");
             traceGeometry("world-final");
         }

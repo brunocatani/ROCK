@@ -27,6 +27,7 @@
 #include "RE/Bethesda/TESForms.h"
 #include "RockConfig.h"
 #include "physics-interaction/PhysicsLog.h"
+#include "physics-interaction/RuntimeState.h"
 #include "physics-interaction/input/NativePipboyHandInput.h"
 #include "physics-interaction/native/NativeCodeBytes.h"
 #include "physics-interaction/native/NativeMemory.h"
@@ -836,6 +837,34 @@ namespace rock::native_hand_equipment
                 view.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
             }
         }
+        // Reuse biped model lookups within the same frame when equipment
+        // identity and change revisions match, avoiding repeated SEH page
+        // probes and native model-index calls while still catching any
+        // mid-frame equip/unequip or late model attachment.
+        struct FrameViewsCache
+        {
+            std::uint64_t frameIndex = 0;
+            const RE::PlayerCharacter* player = nullptr;
+            std::uint64_t transaction = 0;
+            std::uint64_t equipmentRevision = 0;
+            std::array<EquippedView, 2> views{};
+        };
+        thread_local FrameViewsCache t_cache{};
+        const auto frameIndex = runtime_state::currentFrame().frameIndex;
+        const auto transaction = s_transaction.load(std::memory_order_acquire);
+        const auto equipmentRevision = native_equipped_model_lifetime::equipmentChangeRevision();
+        const auto sameIdentity = [](const EquippedView& a, const EquippedView& b) noexcept {
+            return a.weapon == b.weapon && a.firearm == b.firearm && a.instance == b.instance &&
+                a.data == b.data && a.slot == b.slot;
+        };
+        if (frameIndex != 0 && t_cache.frameIndex == frameIndex && t_cache.player == player &&
+            t_cache.transaction == transaction && t_cache.equipmentRevision == equipmentRevision &&
+            sameIdentity(t_cache.views[0], views[0]) && sameIdentity(t_cache.views[1], views[1]) &&
+            (!views[0].weapon || t_cache.views[0].root != nullptr) &&
+            (!views[1].weapon || t_cache.views[1].root != nullptr)) {
+            return t_cache.views;
+        }
+
         const auto* biped = playerBiped(true);
         const auto* bodyBiped = playerBiped(false);
         for (std::uint32_t index = 0; index < views.size(); ++index) {
@@ -849,8 +878,7 @@ namespace rock::native_hand_equipment
                 if (!source)
                     return;
                 // One guarded copy of the record's form (+10), instance (+18)
-                // and root (+40) span: each guarded read costs a page query,
-                // and this view is rebuilt many times per frame.
+                // and root (+40) span: each guarded read costs a page query.
                 std::array<std::byte, 0x38> fields{};
                 const auto* record = static_cast<const std::byte*>(source) + modelIndex * 0x58;
                 if (!native_memory::guardedCopyFromMemory(record + 0x10, fields.data(), fields.size()))
@@ -865,6 +893,9 @@ namespace rock::native_hand_equipment
             readModel(biped, view.root);
             if (bodyBiped != biped)
                 readModel(bodyBiped, view.bodyRoot);
+        }
+        if (frameIndex != 0) {
+            t_cache = FrameViewsCache{ frameIndex, player, transaction, equipmentRevision, views };
         }
         return views;
     }
