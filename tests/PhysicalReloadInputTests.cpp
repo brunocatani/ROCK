@@ -213,9 +213,13 @@ int main()
                 assert(observed.tapSequence == before);
                 control::gameMask(left, 0);
             }
-            // Lease expiry requires a fresh physical release.
+            // Lease uses an exclusive expiry fence: active at F + leaseFrames - 1, expired at F + leaseFrames.
             update({ true, true, true });
-            sample.frameIndex += 3;
+            sample.frameIndex += gesture.leaseFrames - 1;
+            control::beginFrame(sample.frameIndex);
+            control::read(observed);
+            assert(observed.active);
+            ++sample.frameIndex;
             control::beginFrame(sample.frameIndex);
             control::read(observed);
             assert(!observed.active && control::takeGestureChange());
@@ -341,5 +345,23 @@ int main()
         assert(!decision.dispatchReload);
         assert(!decision.scopeRequested);
         assert(decision.state == manual_scope_input_policy::State::Idle);
+    }
+    {
+        // Expired lease is pruned before Busy check even if beginFrame has not yet run.
+        control::reset();
+        raw = { true };
+        ::primary = Hand::Left;
+        input::ReloadGestureRequest gesture;
+        gesture.hand = Hand::Left;
+        gesture.weaponFormId = 123;
+        gesture.weaponGenerationKey = 456;
+        gesture.leaseFrames = 2;
+        gesture.sample = sample;
+        assert(control::set(1, gesture) == Status::Ok);
+        sample.frameIndex += 2;
+        gesture.sample = sample;
+        assert(control::set(2, gesture) == Status::Ok);
+        control::reset();
+        control::gameMask(true, 0);
     }
 }

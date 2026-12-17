@@ -2,6 +2,7 @@
 #include <atomic>
 #include <mutex>
 #include <utility>
+#include "api/ProviderLeasePolicy.h"
 #include "api/ProviderRuntimeServices.h"
 
 namespace rock::physical_reload_input
@@ -89,6 +90,8 @@ namespace rock::physical_reload_input
         const bool gameplayPriority = (value.flags & priorityFlag) != 0;
         const bool keepAccept = (value.flags & keepAcceptFlag) != 0;
         std::scoped_lock lock(mutex);
+        if (state.active && !provider_lease_policy::isActive(now, state.expiresAfterFrame))
+            retire();
         if (state.active && state.owner != owner)
             return Status::Busy;
         // Changing the hand, weapon or priority mode starts a new gesture.
@@ -118,7 +121,7 @@ namespace rock::physical_reload_input
         }
         nativePriority = gameplayPriority;
         state.active = true;
-        state.expiresAfterFrame = now + value.leaseFrames;
+        state.expiresAfterFrame = provider_lease_policy::exclusiveExpiryFrame(now, value.leaseFrames);
         const auto nextFire = (value.flags & blockFireFlag) ? handMask(value.hand) : 0u;
         const auto oldFire = fireMask.exchange(nextFire, std::memory_order_acq_rel);
         fireDrainMask.fetch_or(oldFire & ~nextFire, std::memory_order_release);
@@ -183,7 +186,10 @@ namespace rock::physical_reload_input
 
     api::Status clear(api::OwnerToken owner)
     {
+        const auto now = provider::runtime::currentGameFrameIndex();
         std::scoped_lock lock(mutex);
+        if (state.active && !provider_lease_policy::isActive(now, state.expiresAfterFrame))
+            retire();
         if (state.active && state.owner != owner)
             return api::Status::Busy;
         retire();
@@ -207,7 +213,7 @@ namespace rock::physical_reload_input
     {
         std::scoped_lock lock(mutex);
         if (state.active &&
-            (frame > state.expiresAfterFrame || !current() ||
+            (!provider_lease_policy::isActive(frame, state.expiresAfterFrame) || !current() ||
                 static_cast<api::Hand>(provider::runtime::primaryHand()) != state.hand))
             retire();
     }

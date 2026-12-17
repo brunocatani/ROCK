@@ -1,6 +1,7 @@
 #include "physics-interaction/input/SupportTriggerInput.h"
 #include <atomic>
 #include <mutex>
+#include "api/ProviderLeasePolicy.h"
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/input/InputRemapRuntime.h"
 
@@ -64,6 +65,8 @@ namespace rock::support_trigger_input
         if (value.sample.frameIndex > frame || frame - value.sample.frameIndex > 1)
             return Status::GenerationMismatch;
         std::scoped_lock lock(mutex);
+        if (state.active && !provider_lease_policy::isActive(frame, state.expiresAfterFrame))
+            retire();
         if (state.active && state.owner != owner)
             return Status::Busy;
         if (!current(value))
@@ -79,7 +82,7 @@ namespace rock::support_trigger_input
         state.hand = value.hand;
         state.weaponSlot = value.weaponSlot;
         state.active = 1;
-        state.expiresAfterFrame = frame + value.leaseFrames;
+        state.expiresAfterFrame = provider_lease_policy::exclusiveExpiryFrame(frame, value.leaseFrames);
         state.sample = provider::runtime::sample();
         activeMask.store(bit(value.hand), std::memory_order_release);
         return Status::Ok;
@@ -87,7 +90,10 @@ namespace rock::support_trigger_input
 
     api::Status clear(api::OwnerToken owner)
     {
+        const auto frame = provider::runtime::currentGameFrameIndex();
         std::scoped_lock lock(mutex);
+        if (state.active && !provider_lease_policy::isActive(frame, state.expiresAfterFrame))
+            retire();
         if (state.active && state.owner != owner)
             return api::Status::Busy;
         retire();
@@ -120,7 +126,7 @@ namespace rock::support_trigger_input
         std::scoped_lock lock(mutex);
         if (!state.active)
             return;
-        if (frame > state.expiresAfterFrame || !current(request)) {
+        if (!provider_lease_policy::isActive(frame, state.expiresAfterFrame) || !current(request)) {
             retire();
             return;
         }

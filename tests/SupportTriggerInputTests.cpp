@@ -114,12 +114,23 @@ int main()
         ::firingLeft = !::firingLeft;
         raw = { true, false };
         assert(control::set(1, request) == Status::Ok);
-        sample.frameIndex += 3;
+        sample.frameIndex += request.leaseFrames - 1;
+        control::beginFrame(sample.frameIndex);
+        control::read(state);
+        assert(state.active);
+        ++sample.frameIndex;
         control::beginFrame(sample.frameIndex);
         control::read(state);
         assert(!state.active);
         assert(control::set(1, request) == Status::GenerationMismatch);
         request.sample = sample;
+        assert(control::set(1, request) == Status::Ok);
+        // Expired lease is pruned before Busy check even if beginFrame has not yet run.
+        sample.frameIndex += request.leaseFrames;
+        request.sample = sample;
+        assert(control::set(2, request) == Status::Ok);
+        assert(control::clear(2) == Status::Ok);
+        control::gameMask(left, 0);
         assert(control::set(1, request) == Status::Ok);
         control::clearOwner(2);
         control::read(state);
