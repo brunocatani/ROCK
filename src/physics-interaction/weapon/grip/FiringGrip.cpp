@@ -1413,8 +1413,8 @@ namespace rock
         _firing.primaryGripLocal = newFiringGripWeaponLocal;
         _firing.hasPrimaryHandWeaponLocal = true;
         rememberRightFiringHandCanonicalFrame(_firing.rightCanonicalInstanceContentKey);
-        if (usesLeftFiringCarry() && !solveLeftFiringWeaponCarry(weaponNode, dt)) {
-            return Result::Promoted;
+        if (usesLeftFiringCarry()) {
+            (void)solveLeftFiringWeaponCarry(weaponNode, dt);
         }
         if (usesNativeRightCarry()) {
             holdRightFiringHandoffStart(weaponNode);
