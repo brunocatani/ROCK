@@ -492,6 +492,9 @@ namespace rock
         _equipped.secondWeaponStashDecisions = {};
         equipped_weapon_shoulder::reset(_equipped.shoulderCoordinator);
         _equipped.shoulderGestureConsumedThisFrame = {};
+        _equipped.seamMenuBlocking = false;
+        _equipped.seamTransitionSequence = 0;
+        _equipped.seamGripState = 0;
         _grabInput.bareFistGuardState = {};
         _frame.completedPhysicsSolveSequence.store(0, std::memory_order_release);
         _drop.nativeHandoffs = {};
@@ -686,6 +689,9 @@ namespace rock
         _equipped.secondWeaponStashDecisions = {};
         equipped_weapon_shoulder::reset(_equipped.shoulderCoordinator);
         _equipped.shoulderGestureConsumedThisFrame = {};
+        _equipped.seamMenuBlocking = false;
+        _equipped.seamTransitionSequence = 0;
+        _equipped.seamGripState = 0;
         _grabInput.bareFistGuardState = {};
         _lifecycle.bodyBoneColliderCreateRetrySeconds = 0.0f;
         _lifecycle.handColliderCreateRetrySeconds = 0.0f;

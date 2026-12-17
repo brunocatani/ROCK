@@ -1001,18 +1001,16 @@ namespace rock
         // Seam diagnostic: every menu close (a repeated exit can rebind the
         // same transition) and every native equip the coordinator observes.
         // Held and inventory equips arm it at their own call sites.
-        static bool s_seamMenuBlocking = false;
-        if (s_seamMenuBlocking && !runtime.localMenuBlocking) {
+        if (_equipped.seamMenuBlocking && !runtime.localMenuBlocking) {
             armTransitionSeamTrace("menu-exit");
             // Fire readiness after a menu exit: the native draw/attack gates
             // per frame and each trigger edge, for 5 s.
             trigger_equip_readiness_trace::begin(currentEquippedWeaponFormId(), 0);
         }
-        s_seamMenuBlocking = runtime.localMenuBlocking;
-        static std::uint64_t s_seamTransitionSequence = 0;
+        _equipped.seamMenuBlocking = runtime.localMenuBlocking;
         const auto transition = _equipped.transition.getPublicSnapshot();
-        if (transition.transitionSequence != s_seamTransitionSequence) {
-            s_seamTransitionSequence = transition.transitionSequence;
+        if (transition.transitionSequence != _equipped.seamTransitionSequence) {
+            _equipped.seamTransitionSequence = transition.transitionSequence;
             if (transition.source == EquippedWeaponTransitionCoordinator::Source::ObservedEquip)
                 armTransitionSeamTrace("observed-equip");
         }
@@ -2530,9 +2528,8 @@ namespace rock
                 (static_cast<std::uint8_t>(_twoHandedGrip.isFiringHandLeft()) << 2) |
                 (static_cast<std::uint8_t>(_twoHandedGrip.isPartCarryActive()) << 3) |
                 (static_cast<std::uint8_t>(_equipped.transition.pendingGrip().pending) << 4);
-            static std::uint8_t s_seamGripState = 0;
-            if (gripState != s_seamGripState) {
-                s_seamGripState = gripState;
+            if (gripState != _equipped.seamGripState) {
+                _equipped.seamGripState = gripState;
                 armTransitionSeamTrace("primary-grip-change");
             }
         }

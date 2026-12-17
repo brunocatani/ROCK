@@ -1110,6 +1110,10 @@ namespace rock
             std::uint64_t partIndicatorFrame{ 0 };
             std::uint64_t partIndicatorGeneration{ 0 };
             std::uint64_t weaponInteractionKey{ 0 };
+            // Per-instance seam-trace latches (reset on shutdown/recreate).
+            bool seamMenuBlocking{ false };
+            std::uint64_t seamTransitionSequence{ 0 };
+            std::uint8_t seamGripState{ 0 };
         };
 
         // State owned by the EquippedWeaponDrop module.
