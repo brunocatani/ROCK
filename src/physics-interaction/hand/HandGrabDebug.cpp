@@ -81,15 +81,15 @@ namespace rock
         inline RE::NiPoint3 stablePerpendicularAxis(const RE::NiPoint3& normal)
         {
             const RE::NiPoint3 normalizedNormal = normalizeOrZero(normal);
-            if (lengthSquared(normalizedNormal) <= 0.000001f) {
+            if (vector_math::lengthSquared(normalizedNormal) <= 0.000001f) {
                 return {};
             }
 
             const RE::NiPoint3 reference =
                 std::fabs(normalizedNormal.z) < 0.75f ? RE::NiPoint3{ 0.0f, 0.0f, 1.0f } : RE::NiPoint3{ 1.0f, 0.0f, 0.0f };
-            RE::NiPoint3 axis = normalizeOrZero(crossProduct(reference, normalizedNormal));
-            if (lengthSquared(axis) <= 0.000001f) {
-                axis = normalizeOrZero(crossProduct(RE::NiPoint3{ 0.0f, 1.0f, 0.0f }, normalizedNormal));
+            RE::NiPoint3 axis = normalizeOrZero(vector_math::cross(reference, normalizedNormal));
+            if (vector_math::lengthSquared(axis) <= 0.000001f) {
+                axis = normalizeOrZero(vector_math::cross(RE::NiPoint3{ 0.0f, 1.0f, 0.0f }, normalizedNormal));
             }
             return axis;
         }
@@ -133,7 +133,7 @@ namespace rock
             const RE::NiMatrix3& proxyInBodyRotation, const RE::NiPoint3& transformBLocalGame,
             const RE::NiPoint3& pivotAProxyLocalGame)
         {
-            RE::NiTransform proxyInBody = makeIdentityTransform();
+            RE::NiTransform proxyInBody = transform_math::makeIdentityTransform<RE::NiTransform>();
             proxyInBody.rotate = proxyInBodyRotation;
             const RE::NiPoint3 rotatedPivotA = transform_math::localVectorToWorld(proxyInBody, pivotAProxyLocalGame);
             proxyInBody.translate = transformBLocalGame - rotatedPivotA;
@@ -157,7 +157,7 @@ namespace rock
                     rotationOnlyTransform(transform_math::transposeRotation(transformBRotation)))
                     .rotate;
 
-            RE::NiTransform result = makeIdentityTransform();
+            RE::NiTransform result = transform_math::makeIdentityTransform<RE::NiTransform>();
             result.rotate = desiredBodyRotation;
             result.scale = std::isfinite(bodyScale) && bodyScale > 0.0f ? bodyScale : 1.0f;
             result.translate = anchorAWorld - transform_math::localVectorToWorld(result, transformBLocalGame);
@@ -372,20 +372,19 @@ namespace rock
                 _grabFrame.authority.desiredBodyWorldAtGrab.translate - _grabFrame.authority.bodyWorldAtGrab.translate;
             const RE::NiPoint3 pivotGap =
                 _grabFrame.authority.grabPivotWorldAtGrab - _grabFrame.gripEvidence.gripPointWorldAtGrab;
-            const float freezeShiftLen = vectorMagnitude(freezeShift);
-            const float pivotGapLen = vectorMagnitude(pivotGap);
-            out.captureFreezeBodyShiftGameUnits = translationDeltaGameUnits(_grabFrame.authority.desiredBodyWorldAtGrab,
-                _grabFrame.authority.bodyWorldAtGrab);
-            out.captureFreezeBodyRotationDegrees = rotationDeltaDegrees(
+            const float freezeShiftLen = vector_math::length(freezeShift);
+            const float pivotGapLen = vector_math::length(pivotGap);
+            out.captureFreezeBodyShiftGameUnits = vector_math::distance((_grabFrame.authority.desiredBodyWorldAtGrab).translate, (_grabFrame.authority.bodyWorldAtGrab).translate);
+            out.captureFreezeBodyRotationDegrees = transform_math::rotationDeltaDegrees(
                 _grabFrame.authority.desiredBodyWorldAtGrab.rotate, _grabFrame.authority.bodyWorldAtGrab.rotate);
             out.captureFreezePivotGapBeforeGameUnits =
-                pointDistanceGameUnits(pivotBeforeFreeze, _grabFrame.authority.grabPivotWorldAtGrab);
+                vector_math::distance(pivotBeforeFreeze, _grabFrame.authority.grabPivotWorldAtGrab);
             out.captureFreezePivotGapAfterGameUnits =
-                pointDistanceGameUnits(pivotAfterFreeze, _grabFrame.authority.grabPivotWorldAtGrab);
+                vector_math::distance(pivotAfterFreeze, _grabFrame.authority.grabPivotWorldAtGrab);
             out.captureFreezeShiftDot = freezeShiftLen > 0.0001f && pivotGapLen > 0.0001f
                 ? std::clamp(vector_math::dot(freezeShift, pivotGap) / (freezeShiftLen * pivotGapLen), -1.0f, 1.0f)
                 : 0.0f;
-            out.captureFreezePivotLeverGameUnits = pointDistanceGameUnits(_grabFrame.gripEvidence.gripPointWorldAtGrab,
+            out.captureFreezePivotLeverGameUnits = vector_math::distance(_grabFrame.gripEvidence.gripPointWorldAtGrab,
                 _grabFrame.authority.bodyWorldAtGrab.translate);
         }
         RE::NiPoint3 pivotBLocalGame = activeProxyConstraintPivotBLocalGame();
@@ -419,7 +418,7 @@ namespace rock
                 const RE::NiMatrix3 transformBAsHkColumns = matrixFromHkColumns(transformBRotation);
                 const RE::NiMatrix3 targetAsHkRows = matrixFromHkRows(targetBRca);
 
-                RE::NiTransform transformBLocal = makeIdentityTransform();
+                RE::NiTransform transformBLocal = transform_math::makeIdentityTransform<RE::NiTransform>();
                 transformBLocal.rotate = transformBAsHkColumns;
                 transformBLocal.translate = atomTransformBLocalGame;
                 out.motorConstraintBWorld = transform_math::composeTransforms(liveBodyWorld, transformBLocal);
@@ -454,11 +453,11 @@ namespace rock
                         liveProxyWorld, transformAAsHkColumns, transformBAsHkColumns, targetAsHkRows,
                         atomTransformBLocalGame, liveAnchorAWorld, desiredBodyWorld.scale);
                     out.motorSolverEffectiveLiveABodyDeltaDegrees =
-                        rotationDeltaDegrees(solverEffectiveLiveAWorld.rotate, desiredBodyWorld.rotate);
+                        transform_math::rotationDeltaDegrees(solverEffectiveLiveAWorld.rotate, desiredBodyWorld.rotate);
                     out.motorTargetProxyToLiveProxyDeltaGameUnits =
-                        pointDistanceGameUnits(proxyWorld.translate, liveProxyWorld.translate);
+                        vector_math::distance(proxyWorld.translate, liveProxyWorld.translate);
                     out.motorTargetProxyToLiveProxyDeltaDegrees =
-                        rotationDeltaDegrees(proxyWorld.rotate, liveProxyWorld.rotate);
+                        transform_math::rotationDeltaDegrees(proxyWorld.rotate, liveProxyWorld.rotate);
                 } else {
                     out.motorSolverEffectiveLiveABodyDeltaDegrees = -1.0f;
                     out.motorTargetProxyToLiveProxyDeltaGameUnits = -1.0f;
@@ -467,25 +466,25 @@ namespace rock
                 out.motorAtomTargetPivotWorld =
                     transform_math::localPointToWorld(out.motorAtomTargetBodyWorld, atomTransformBLocalGame);
                 out.motorTargetBodyDeltaGameUnits =
-                    translationDeltaGameUnits(out.motorAtomTargetBodyWorld, desiredBodyWorld);
+                    vector_math::distance((out.motorAtomTargetBodyWorld).translate, (desiredBodyWorld).translate);
                 out.motorTargetBodyDeltaDegrees =
-                    rotationDeltaDegrees(out.motorAtomTargetBodyWorld.rotate, desiredBodyWorld.rotate);
+                    transform_math::rotationDeltaDegrees(out.motorAtomTargetBodyWorld.rotate, desiredBodyWorld.rotate);
                 out.motorRelationInverseBodyDeltaGameUnits =
-                    translationDeltaGameUnits(out.motorRelationInverseBodyWorld, desiredBodyWorld);
+                    vector_math::distance((out.motorRelationInverseBodyWorld).translate, (desiredBodyWorld).translate);
                 out.motorRelationInverseBodyDeltaDegrees =
-                    rotationDeltaDegrees(out.motorRelationInverseBodyWorld.rotate, desiredBodyWorld.rotate);
+                    transform_math::rotationDeltaDegrees(out.motorRelationInverseBodyWorld.rotate, desiredBodyWorld.rotate);
                 out.motorAtomToRelationInverseDeltaDegrees =
-                    rotationDeltaDegrees(out.motorAtomTargetBodyWorld.rotate, out.motorRelationInverseBodyWorld.rotate);
+                    transform_math::rotationDeltaDegrees(out.motorAtomTargetBodyWorld.rotate, out.motorRelationInverseBodyWorld.rotate);
                 out.motorSolverEffectiveBodyDeltaGameUnits =
-                    translationDeltaGameUnits(out.motorSolverEffectiveBodyWorld, desiredBodyWorld);
+                    vector_math::distance((out.motorSolverEffectiveBodyWorld).translate, (desiredBodyWorld).translate);
                 out.motorSolverEffectiveBodyDeltaDegrees =
-                    rotationDeltaDegrees(out.motorSolverEffectiveBodyWorld.rotate, desiredBodyWorld.rotate);
+                    transform_math::rotationDeltaDegrees(out.motorSolverEffectiveBodyWorld.rotate, desiredBodyWorld.rotate);
                 out.motorSolverEffectiveToAtomDeltaDegrees =
-                    rotationDeltaDegrees(out.motorSolverEffectiveBodyWorld.rotate, out.motorAtomTargetBodyWorld.rotate);
+                    transform_math::rotationDeltaDegrees(out.motorSolverEffectiveBodyWorld.rotate, out.motorAtomTargetBodyWorld.rotate);
                 out.motorTransformBRelationLocalDeltaGameUnits =
-                    pointDistanceGameUnits(atomTransformBLocalGame, relationTransformBLocalGame);
+                    vector_math::distance(atomTransformBLocalGame, relationTransformBLocalGame);
                 out.motorTransformBPivotToAnchorAGameUnits =
-                    pointDistanceGameUnits(out.motorAtomTargetPivotWorld, out.motorAnchorAWorld);
+                    vector_math::distance(out.motorAtomTargetPivotWorld, out.motorAnchorAWorld);
                 out.motorTargetBodyDeltaEndWorld = out.motorAtomTargetBodyWorld.translate;
                 out.hasMotorConstraintFrames = true;
                 out.hasMotorRelationFrames = true;
@@ -511,9 +510,9 @@ namespace rock
         const RE::NiPoint3 correction = targetPivotWorld - livePivotWorld;
         const RE::NiPoint3 lever = livePivotWorld - liveBodyWorld.translate;
         const RE::NiPoint3 torqueWitness = vector_math::cross(lever, correction);
-        const float correctionLength = vectorMagnitude(correction);
-        const float leverLength = vectorMagnitude(lever);
-        const float torqueWitnessLength = vectorMagnitude(torqueWitness);
+        const float correctionLength = vector_math::length(correction);
+        const float leverLength = vector_math::length(lever);
+        const float torqueWitnessLength = vector_math::length(torqueWitness);
 
         if (!std::isfinite(correctionLength) || !std::isfinite(leverLength) || !std::isfinite(torqueWitnessLength)) {
             return false;
@@ -533,7 +532,7 @@ namespace rock
         out.correctionLengthGameUnits = correctionLength;
         out.leverLengthGameUnits = leverLength;
         out.torqueWitnessGameUnitsSquared = torqueWitnessLength;
-        out.rotationErrorDegrees = rotationDeltaDegrees(liveBodyWorld.rotate, desiredBodyWorld.rotate);
+        out.rotationErrorDegrees = transform_math::rotationDeltaDegrees(liveBodyWorld.rotate, desiredBodyWorld.rotate);
         out.pocketDistanceGameUnits = _grabFrame.pivotAuthority.pocketDistanceGameUnits;
         out.selectionDistanceGameUnits = _grabFrame.pivotAuthority.selectionDistanceGameUnits;
         out.longLeverGameUnits = _grabFrame.pivotAuthority.longLeverGameUnits;
@@ -574,7 +573,7 @@ namespace rock
             out.activePivotBVisualNodeWorld =
                 transform_math::localPointToWorld(_grabFrame.heldNode->world, activePivotBNodeLocal);
             out.activePivotBVisualLockErrorGameUnits =
-                pointDistanceGameUnits(livePivotWorld, out.activePivotBVisualNodeWorld);
+                vector_math::distance(livePivotWorld, out.activePivotBVisualNodeWorld);
             out.hasActivePivotBVisualNode = true;
         }
 
@@ -584,13 +583,13 @@ namespace rock
             if (_grabFrame.gripEvidence.gripSourceNode || _grabFrame.gripEvidence.hasGripSourceNodePoint) {
                 out.visualMeshGripPointWorld = out.meshGripPointWorld;
                 out.hasVisualMeshGripPoint = true;
-                out.bodyVisualMeshLockErrorGameUnits = pointDistanceGameUnits(livePivotWorld, out.meshGripPointWorld);
+                out.bodyVisualMeshLockErrorGameUnits = vector_math::distance(livePivotWorld, out.meshGripPointWorld);
             } else if (_grabFrame.heldNode) {
                 out.visualMeshGripPointWorld = transform_math::localPointToWorld(_grabFrame.heldNode->world,
                     _grabFrame.gripEvidence.gripPointLocal);
                 out.hasVisualMeshGripPoint = true;
                 out.bodyVisualMeshLockErrorGameUnits =
-                    pointDistanceGameUnits(out.meshGripPointWorld, out.visualMeshGripPointWorld);
+                    vector_math::distance(out.meshGripPointWorld, out.visualMeshGripPointWorld);
             }
         }
 
@@ -619,7 +618,7 @@ namespace rock
                 _grabFrame.gripEvidence.gripPointLocal - capture.gripEvidence.gripPointLocal;
             const float scale =
                 std::isfinite(currentNodeWorld.scale) && currentNodeWorld.scale > 0.0f ? currentNodeWorld.scale : 1.0f;
-            out.captureGripLocalDeltaGameUnits = vectorMagnitude(localDelta) * scale;
+            out.captureGripLocalDeltaGameUnits = vector_math::length(localDelta) * scale;
             out.gripPointMutatedAfterCapture = out.captureGripLocalDeltaGameUnits > 0.001f;
         }
 

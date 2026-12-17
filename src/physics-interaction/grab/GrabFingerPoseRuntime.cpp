@@ -227,18 +227,7 @@ namespace rock::grab_finger_pose_runtime
 
         bool isFiniteTransformForFingerPadProbe(const RE::NiTransform& transform)
         {
-            if (!isFinitePoint(transform.translate) || !std::isfinite(transform.scale) ||
-                std::abs(transform.scale) <= 0.000001f) {
-                return false;
-            }
-            for (int row = 0; row < 3; ++row) {
-                for (int column = 0; column < 3; ++column) {
-                    if (!std::isfinite(transform.rotate.entry[row][column])) {
-                        return false;
-                    }
-                }
-            }
-            return true;
+            return transform_math::isNonCollapsedTransform(transform);
         }
 
         bool shouldRunFingerPadProbeRefinement(bool meshFingerPoseEnabled, bool grabFingerPosePublished,

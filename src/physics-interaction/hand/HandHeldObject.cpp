@@ -191,15 +191,15 @@ namespace rock
         const auto& playerSpace = runtime_state::currentFrame().playerSpace;
         const bool samePlayerSpace = playerSpace.valid && _previousHeld.roomSource == playerSpace.source;
         if (_previousHeld.valid && samePlayerSpace && usableDeltaTime) {
-            const RE::NiTransform previousHandInCurrentRoom = multiplyTransforms(playerSpace.world,
-                multiplyTransforms(invertTransform(_previousHeld.roomWorld), _previousHeld.rawHandWorld));
+            const RE::NiTransform previousHandInCurrentRoom = transform_math::composeTransforms(playerSpace.world,
+                transform_math::composeTransforms(transform_math::invertTransform(_previousHeld.roomWorld), _previousHeld.rawHandWorld));
             handMotion.localLinearVelocityHavok = scalePoint(
                 currentHandPositionHavok - gamePointToHavokPoint(previousHandInCurrentRoom.translate), 1.0f / deltaTime);
             handMotion.hasLocalLinearVelocity = true;
 
             handMotion.angularVelocityRadiansPerSecond = angularVelocityFromRotationDelta(
                 previousHandInCurrentRoom.rotate, handWorldTransform.rotate, deltaTime);
-            handMotion.hasAngularVelocity = lengthSquared(handMotion.angularVelocityRadiansPerSecond) > 0.000001f;
+            handMotion.hasAngularVelocity = vector_math::lengthSquared(handMotion.angularVelocityRadiansPerSecond) > 0.000001f;
 
             const RE::NiPoint3 locomotionVelocityHavok = scalePoint(
                 gamePointToHavokPoint(playerSpace.world.translate - _previousHeld.roomWorld.translate),
@@ -494,7 +494,7 @@ namespace rock
         if (!isHolding() || !_savedObjectState.isValid() ||
             !tryGetGrabDriveObjectWorldTransform(world, _savedObjectState.bodyId, body))
             return false;
-        root = multiplyTransforms(body, invertTransform(_grabFrame.rootBodyLocal));
+        root = transform_math::composeTransforms(body, transform_math::invertTransform(_grabFrame.rootBodyLocal));
         return isInvertiblePositiveScaleTransform(root);
     }
 
@@ -712,7 +712,7 @@ namespace rock
             generatedProxyLocalPointToWorld(supportProxy, support._grabFrame.authority.pivotAHandBodyLocalGame);
         const auto supportBase = transform_math::localPointToWorld(root, supportLocal);
         const float separation =
-            pointDistanceGameUnits(transform_math::localPointToWorld(root, primaryLocal), supportBase);
+            vector_math::distance(transform_math::localPointToWorld(root, primaryLocal), supportBase);
         /*
          * The pivot aims the object along the line between the two hands. With
          * the grip points closer together than the hands can be (two pinches
@@ -788,9 +788,9 @@ namespace rock
                     const auto liveRoot =
                         transform_math::composeTransforms(liveBody, transform_math::invertTransform(primaryBodyLocal));
                     const float distance =
-                        (std::max)(pointDistanceGameUnits(transform_math::localPointToWorld(liveRoot, primaryLocal),
+                        (std::max)(vector_math::distance(transform_math::localPointToWorld(liveRoot, primaryLocal),
                                        primaryTarget),
-                            pointDistanceGameUnits(transform_math::localPointToWorld(liveRoot, supportLocal),
+                            vector_math::distance(transform_math::localPointToWorld(liveRoot, supportLocal),
                                 transform_math::localPointToWorld(sharedRoot, supportLocal)));
                     const float linearDuration = hand_visual_lerp_math::computeDistanceMappedDurationGameUnits(distance,
                         g_rockConfig.rockWeaponSupportGripHandLerpTimeMin,
@@ -915,7 +915,7 @@ namespace rock
                     target.rotate.entry[row][col] = source.rotate[row * 3 + col];
             target.translate = { source.translate[0], source.translate[1], source.translate[2] };
             target.scale = source.scale;
-            const auto bodyWorld = multiplyTransforms(target, _grabFrame.rootBodyLocal);
+            const auto bodyWorld = transform_math::composeTransforms(target, _grabFrame.rootBodyLocal);
             update.proxyAuthorityWorld =
                 grab_frame_math::generatedProxyFromObjectWorld(bodyWorld, _grabFrame.proxyAuthorityBodyHandSpace);
             update.proxyAuthoritySource = "consumerHeldObjectTarget";
@@ -961,11 +961,11 @@ namespace rock
             update.liveGripWorldForAuthority =
                 transform_math::localPointToWorld(update.solvedBodyWorld, update.activePivotBBodyLocalGame);
             update.pivotTrackingErrorGameUnits =
-                pointDistanceGameUnits(update.liveGripWorldForAuthority, update.desiredTargetPointWorld);
+                vector_math::distance(update.liveGripWorldForAuthority, update.desiredTargetPointWorld);
             update.hasPivotTrackingError = true;
             update.grabRotationErrorDegrees = _grabFrame.heldNode
-                ? rotationDeltaDegrees(_grabFrame.heldNode->world.rotate, update.desiredObjectWorld.rotate)
-                : rotationDeltaDegrees(update.solvedBodyWorld.rotate, update.desiredBodyWorld.rotate);
+                ? transform_math::rotationDeltaDegrees(_grabFrame.heldNode->world.rotate, update.desiredObjectWorld.rotate)
+                : transform_math::rotationDeltaDegrees(update.solvedBodyWorld.rotate, update.desiredBodyWorld.rotate);
         }
         if (!update.hasPivotTrackingError) {
             ROCK_LOG_WARN(Hand,
@@ -1209,7 +1209,7 @@ namespace rock
                                 "wristAngle={:.2f}deg",
                                 handName(), _grabFrame.traceId, _grabFrame.looseObjectSharedPeerTrace != 0,
                                 visualHandLerpAlpha,
-                                pointDistanceGameUnits(nextVisualHandWorld.translate, targetVisualHandWorld.translate),
+                                vector_math::distance(nextVisualHandWorld.translate, targetVisualHandWorld.translate),
                                 hand_visual_lerp_math::rotationDistanceDegrees(nextVisualHandWorld,
                                     targetVisualHandWorld));
                         }
@@ -1221,7 +1221,7 @@ namespace rock
                 }
 
                 const float visualHandDeviationGameUnits =
-                    pointDistanceGameUnits(nextVisualHandWorld.translate, handWorldTransform.translate);
+                    vector_math::distance(nextVisualHandWorld.translate, handWorldTransform.translate);
                 if (!std::isfinite(visualHandDeviationGameUnits)) {
                     ROCK_LOG_WARN(Hand, "{} hand release: visual held-object hand target is non-finite", handName());
                     clearGrabExternalHandWorldTransform(_isLeft);

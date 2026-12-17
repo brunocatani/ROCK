@@ -82,7 +82,7 @@ namespace rock
         // A library pose as the saved-offset transform: rows are the object's axes in the palm frame.
         RE::NiTransform objectInPalm(const library::Pose& pose)
         {
-            RE::NiTransform out = makeIdentityTransform();
+            RE::NiTransform out = transform_math::makeIdentityTransform<RE::NiTransform>();
             out.translate = { static_cast<float>(pose.translate[0]), static_cast<float>(pose.translate[1]),
                 static_cast<float>(pose.translate[2]) };
             for (int row = 0; row < 3; ++row) {

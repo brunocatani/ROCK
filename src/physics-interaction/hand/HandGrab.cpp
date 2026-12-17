@@ -197,7 +197,7 @@ namespace rock
             }
             const RE::NiPoint3 inwardLocal = normalizeOrZero(transform_math::worldVectorToLocal(objectNodeWorld,
                 RE::NiPoint3{ -palmNormalWorld.x, -palmNormalWorld.y, -palmNormalWorld.z }));
-            if (lengthSquared(inwardLocal) <= 0.000001f) {
+            if (vector_math::lengthSquared(inwardLocal) <= 0.000001f) {
                 result.reason = "degeneratePalmNormal";
                 return result;
             }

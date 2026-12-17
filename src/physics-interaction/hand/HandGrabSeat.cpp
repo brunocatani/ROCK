@@ -196,7 +196,7 @@ namespace rock
                 return frame;
             }
 
-            frame.desiredBodyWorld = multiplyTransforms(frame.desiredRootWorld, *placedBodyLocal);
+            frame.desiredBodyWorld = transform_math::composeTransforms(frame.desiredRootWorld, *placedBodyLocal);
             if (placedBodyLocal != &rootBodyLocalAtGrab) {
                 // The offset placed the grabbed body's node; the root follows it.
                 frame.desiredRootWorld = deriveNodeWorldFromBodyWorld(frame.desiredBodyWorld, rootBodyLocalAtGrab);
@@ -305,7 +305,7 @@ namespace rock
         RE::NiTransform computeRuntimeBodyLocalTransform(const RE::NiTransform& nodeWorld,
             const RE::NiTransform& bodyWorld)
         {
-            return multiplyTransforms(invertTransform(nodeWorld), bodyWorld);
+            return transform_math::composeTransforms(transform_math::invertTransform(nodeWorld), bodyWorld);
         }
 
         const char* grabPivotAuthoritySourceName(GrabPivotAuthoritySource source)
@@ -344,9 +344,9 @@ namespace rock
                 const auto axisZ = hand_bone_collider_geometry_math::generatedColliderLocalVectorToWorld(segment.target,
                     RE::NiPoint3{ 0, 0, 1 });
                 auto projectedHalfExtent = [&](const RE::NiPoint3& axis) {
-                    return std::abs(dotProduct(axisX, axis)) * segment.palmHalfExtents.x +
-                        std::abs(dotProduct(axisY, axis)) * segment.palmHalfExtents.y +
-                        std::abs(dotProduct(axisZ, axis)) * segment.palmHalfExtents.z +
+                    return std::abs(vector_math::dot(axisX, axis)) * segment.palmHalfExtents.x +
+                        std::abs(vector_math::dot(axisY, axis)) * segment.palmHalfExtents.y +
+                        std::abs(vector_math::dot(axisZ, axis)) * segment.palmHalfExtents.z +
                         segment.convexRadius * std::abs(segment.target.scale);
                 };
                 float halfAlong = projectedHalfExtent(pocket.fingerForwardWorld);
@@ -373,9 +373,9 @@ namespace rock
                     [&](const RE::NiPoint3& vertex) {
                         const auto lateralDelta = vertex - centerLocal;
                         return grab_palm_seat::Point{
-                            dotProduct(lateralDelta, alongLocal) * objectScale,
-                            dotProduct(lateralDelta, acrossLocal) * objectScale,
-                            dotProduct(vertex - originLocal, inwardLocal) * objectScale,
+                            vector_math::dot(lateralDelta, alongLocal) * objectScale,
+                            vector_math::dot(lateralDelta, acrossLocal) * objectScale,
+                            vector_math::dot(vertex - originLocal, inwardLocal) * objectScale,
                         };
                     });
             }
@@ -566,9 +566,9 @@ namespace rock
                  */
         ownerBodyLocalAtGrab = ownerNodeAtGrab
             ? computeRuntimeBodyLocalTransform(ownerNodeAtGrab->world, grabBodyWorldAtGrab)
-            : makeIdentityTransform();
+            : transform_math::makeIdentityTransform<RE::NiTransform>();
         rootBodyLocalAtGrab =
-            rootNode ? computeRuntimeBodyLocalTransform(rootNode->world, grabBodyWorldAtGrab) : makeIdentityTransform();
+            rootNode ? computeRuntimeBodyLocalTransform(rootNode->world, grabBodyWorldAtGrab) : transform_math::makeIdentityTransform<RE::NiTransform>();
         selectedGripPointLocal = transform_math::worldPointToLocal(objectWorldTransform, grabGripPoint);
         selectedPivotBBodyLocalGame = transform_math::worldPointToLocal(grabBodyWorldAtGrab, grabGripPoint);
         _grabFrame.localMeshTriangles.clear();
@@ -592,7 +592,7 @@ namespace rock
             : RE::NiPoint3{};
         storeGripSourceEvidence(_grabFrame, grabSurfaceHit.sourceNode ? grabSurfaceHit.sourceNode : collidableNode,
             objectWorldTransform, grabGripPoint, grabSurfaceHit.normal,
-            grabSurfaceHit.valid && lengthSquared(grabSurfaceHit.normal) > 0.000001f);
+            grabSurfaceHit.valid && vector_math::lengthSquared(grabSurfaceHit.normal) > 0.000001f);
         _grabFrame.gripEvidence.gripEvidenceTriangleIndex = grabSurfaceHit.valid && grabSurfaceHit.hasTriangle
             ? static_cast<std::uint32_t>(grabSurfaceHit.triangleIndex)
             : 0xFFFF'FFFF;
@@ -610,7 +610,7 @@ namespace rock
         _grabFrame.pivotAuthority.positionConfidence = pivotAuthorityPositionConfidence;
         _grabFrame.seat.palmSeatPointMode = grabPointMode;
         _grabFrame.bodyResolutionReason = primaryBodyChoiceReasonName(primaryChoice.reason);
-        _grabFrame.pivotAuthority.pocketDistanceGameUnits = pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+        _grabFrame.pivotAuthority.pocketDistanceGameUnits = vector_math::distance(grabPivotAWorld, grabGripPoint);
         _grabFrame.pivotAuthority.selectionDistanceGameUnits = grabSurfaceHit.valid && grabSurfaceHit.hasSelectionHit
             ? grabSurfaceHit.selectionToMeshDistanceGameUnits
             : (sel.hasHitPoint ? 0.0f : std::numeric_limits<float>::max());
@@ -679,7 +679,7 @@ namespace rock
                 grabPivotAWorld, g_rockConfig.rockGrabPocketDepthGameUnits, g_rockConfig.rockGrabPocketRadiusGameUnits);
         const auto pocketDelta = grabGripPoint - pocketAtAcquisition.palmCenterWorld;
         const bool touchingPocket = pocketAtAcquisition.valid && semanticContacts.count != 0 &&
-            pointDistanceGameUnits(grabGripPoint, pocketAtAcquisition.palmCenterWorld) <=
+            vector_math::distance(grabGripPoint, pocketAtAcquisition.palmCenterWorld) <=
                 pocketAtAcquisition.pocketRadiusGameUnits &&
             dot(pocketDelta, pocketAtAcquisition.palmNormalWorld) >=
                 -g_rockConfig.rockGrabSurfaceBehindPalmToleranceGameUnits;
@@ -874,10 +874,10 @@ namespace rock
                     grabSurfaceHit = pinchPocketCandidate.surfaceHit;
                     grabSurfaceHit.hasSelectionHit = sel.hasHitPoint;
                     grabSurfaceHit.selectionToMeshDistanceGameUnits = sel.hasHitPoint
-                        ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                        ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                         : std::numeric_limits<float>::max();
                     grabSurfaceHit.pivotToSurfaceDistanceGameUnits =
-                        pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                        vector_math::distance(grabPivotAWorld, grabGripPoint);
                     grabSurfaceHit.resolvedOwnerMatchesBody = true;
                     selectionToMeshDistanceGameUnits = grabSurfaceHit.selectionToMeshDistanceGameUnits;
                     pivotAuthoritySource = GrabPivotAuthoritySource::PinchPocketMeshPoint;
@@ -891,7 +891,7 @@ namespace rock
                 auto firstValidNormal = [](std::initializer_list<RE::NiPoint3> candidates) {
                     for (const auto& candidate : candidates) {
                         const RE::NiPoint3 normal = normalizeOrZero(candidate);
-                        if (lengthSquared(normal) > 0.000001f) {
+                        if (vector_math::lengthSquared(normal) > 0.000001f) {
                             return normal;
                         }
                     }
@@ -936,11 +936,11 @@ namespace rock
                     resolvedAuthorityPivotReasonForFreeze = gripReason ? gripReason : "none";
                 }
                 pivotAuthorityPositionOnly = false;
-                pivotAuthorityNormalTrusted = lengthSquared(gripNormalWorld) > 0.000001f;
+                pivotAuthorityNormalTrusted = vector_math::lengthSquared(gripNormalWorld) > 0.000001f;
                 pivotAuthorityLongLeverGameUnits = gripLeverGameUnits;
-                pivotAuthorityPocketDistanceGameUnits = pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                pivotAuthorityPocketDistanceGameUnits = vector_math::distance(grabPivotAWorld, grabGripPoint);
                 pivotAuthoritySelectionDeltaGameUnits = sel.hasHitPoint
-                    ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                    ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                     : std::numeric_limits<float>::max();
                 gripEvidencePointWorld = grabGripPoint;
                 gripEvidenceNormalWorld = gripNormalWorld;
@@ -1083,9 +1083,9 @@ namespace rock
                     pivotAuthorityPositionOnly = false;
                     pivotAuthorityNormalTrusted = true;
                     pivotAuthorityPositionConfidence = 1.0f;
-                    pivotAuthorityPocketDistanceGameUnits = pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                    pivotAuthorityPocketDistanceGameUnits = vector_math::distance(grabPivotAWorld, grabGripPoint);
                     pivotAuthoritySelectionDeltaGameUnits = sel.hasHitPoint
-                        ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                        ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                         : std::numeric_limits<float>::max();
                     resolvedAuthorityPivotSourceForFreeze =
                         grab_authority_frame_math::GrabAuthorityPivotSource::LooseWeaponPrimaryAttach;
@@ -1183,16 +1183,16 @@ namespace rock
                             RE::NiPoint3 targetAxisWorld =
                                 grab_three_phase::buildGripPresentationAxisTowardFingertips(pocket.crossPalmWorld,
                                     pocket.fingerForwardWorld, g_rockConfig.rockPullPresentationGripAxisTiltDegrees);
-                            if (lengthSquared(currentAxisWorld) > 0.000001f &&
-                                lengthSquared(targetAxisWorld) > 0.000001f) {
-                                if (dotProduct(currentAxisWorld, targetAxisWorld) < 0.0f) {
+                            if (vector_math::lengthSquared(currentAxisWorld) > 0.000001f &&
+                                vector_math::lengthSquared(targetAxisWorld) > 0.000001f) {
+                                if (vector_math::dot(currentAxisWorld, targetAxisWorld) < 0.0f) {
                                     targetAxisWorld =
                                         RE::NiPoint3{ -targetAxisWorld.x, -targetAxisWorld.y, -targetAxisWorld.z };
                                 }
-                                const RE::NiPoint3 rotationAxisRaw = crossProduct(currentAxisWorld, targetAxisWorld);
-                                const float sinAngle = std::sqrt((std::max)(0.0f, lengthSquared(rotationAxisRaw)));
+                                const RE::NiPoint3 rotationAxisRaw = vector_math::cross(currentAxisWorld, targetAxisWorld);
+                                const float sinAngle = std::sqrt((std::max)(0.0f, vector_math::lengthSquared(rotationAxisRaw)));
                                 const float cosAngle =
-                                    std::clamp(dotProduct(currentAxisWorld, targetAxisWorld), -1.0f, 1.0f);
+                                    std::clamp(vector_math::dot(currentAxisWorld, targetAxisWorld), -1.0f, 1.0f);
                                 const float angleRadians = std::atan2(sinAngle, cosAngle);
                                 if (sinAngle > 0.000001f && angleRadians > 0.01f) {
                                     const float invSin = 1.0f / sinAngle;
@@ -1221,28 +1221,28 @@ namespace rock
                             }
                         }
                         if (seatRollAlignmentWanted) {
-                            if (seatFlatFace && lengthSquared(currentAxisWorld) > 0.000001f &&
-                                lengthSquared(currentSecondAxisWorld) > 0.000001f) {
+                            if (seatFlatFace && vector_math::lengthSquared(currentAxisWorld) > 0.000001f &&
+                                vector_math::lengthSquared(currentSecondAxisWorld) > 0.000001f) {
                                 // Thinnest-extent direction = the flat face's normal.
                                 const RE::NiPoint3 faceNormalWorld =
-                                    crossProduct(currentAxisWorld, currentSecondAxisWorld);
+                                    vector_math::cross(currentAxisWorld, currentSecondAxisWorld);
                                 const RE::NiPoint3 rollTargetRaw = pocket.palmNormalWorld -
-                                    currentAxisWorld * dotProduct(pocket.palmNormalWorld, currentAxisWorld);
+                                    currentAxisWorld * vector_math::dot(pocket.palmNormalWorld, currentAxisWorld);
                                 const RE::NiPoint3 rollCurrentRaw =
-                                    faceNormalWorld - currentAxisWorld * dotProduct(faceNormalWorld, currentAxisWorld);
+                                    faceNormalWorld - currentAxisWorld * vector_math::dot(faceNormalWorld, currentAxisWorld);
                                 RE::NiPoint3 rollTargetWorld = normalizeOrZero(rollTargetRaw);
                                 const RE::NiPoint3 rollCurrentWorld = normalizeOrZero(rollCurrentRaw);
-                                if (lengthSquared(rollTargetWorld) > 0.000001f &&
-                                    lengthSquared(rollCurrentWorld) > 0.000001f) {
-                                    if (dotProduct(rollCurrentWorld, rollTargetWorld) < 0.0f) {
+                                if (vector_math::lengthSquared(rollTargetWorld) > 0.000001f &&
+                                    vector_math::lengthSquared(rollCurrentWorld) > 0.000001f) {
+                                    if (vector_math::dot(rollCurrentWorld, rollTargetWorld) < 0.0f) {
                                         // A face has two sides; twist toward the nearer one.
                                         rollTargetWorld =
                                             RE::NiPoint3{ -rollTargetWorld.x, -rollTargetWorld.y, -rollTargetWorld.z };
                                     }
                                     const float rollSin =
-                                        dotProduct(crossProduct(rollCurrentWorld, rollTargetWorld), currentAxisWorld);
+                                        vector_math::dot(vector_math::cross(rollCurrentWorld, rollTargetWorld), currentAxisWorld);
                                     const float rollCos =
-                                        std::clamp(dotProduct(rollCurrentWorld, rollTargetWorld), -1.0f, 1.0f);
+                                        std::clamp(vector_math::dot(rollCurrentWorld, rollTargetWorld), -1.0f, 1.0f);
                                     const float rollAngleRadians = std::atan2(rollSin, rollCos);
                                     if (std::fabs(rollAngleRadians) > 0.01f) {
                                         seatBodyWorld = rotateTransformWorldAboutPoint(seatBodyWorld, currentAxisWorld,
@@ -1336,9 +1336,9 @@ namespace rock
                         // z out of the palm, origin at the palm centre.
                         const auto vectorToPocket = [&](const RE::NiPoint3& vectorWorld) {
                             return grab_local_grasp::Vec3{
-                                dotProduct(vectorWorld, pocket.fingerForwardWorld),
-                                dotProduct(vectorWorld, pocket.crossPalmWorld),
-                                dotProduct(vectorWorld, pocket.palmNormalWorld),
+                                vector_math::dot(vectorWorld, pocket.fingerForwardWorld),
+                                vector_math::dot(vectorWorld, pocket.crossPalmWorld),
+                                vector_math::dot(vectorWorld, pocket.palmNormalWorld),
                             };
                         };
                         const auto vectorToWorld = [&](const grab_local_grasp::Vec3& vectorPocket) {
@@ -1404,9 +1404,9 @@ namespace rock
                             if (localGrasp.hasAlignment) {
                                 const RE::NiPoint3 fromWorld = normalizeOrZero(vectorToWorld(localGrasp.alignFrom));
                                 const RE::NiPoint3 toWorld = normalizeOrZero(vectorToWorld(localGrasp.alignTo));
-                                const RE::NiPoint3 rotationAxisRaw = crossProduct(fromWorld, toWorld);
-                                const float sinAngle = std::sqrt((std::max)(0.0f, lengthSquared(rotationAxisRaw)));
-                                const float cosAngle = std::clamp(dotProduct(fromWorld, toWorld), -1.0f, 1.0f);
+                                const RE::NiPoint3 rotationAxisRaw = vector_math::cross(fromWorld, toWorld);
+                                const float sinAngle = std::sqrt((std::max)(0.0f, vector_math::lengthSquared(rotationAxisRaw)));
+                                const float cosAngle = std::clamp(vector_math::dot(fromWorld, toWorld), -1.0f, 1.0f);
                                 const float angleRadians = std::atan2(sinAngle, cosAngle);
                                 if (sinAngle > 0.000001f && angleRadians > 0.01f) {
                                     const float invSin = 1.0f / sinAngle;
@@ -1466,7 +1466,7 @@ namespace rock
                                     }
                                     const RE::NiPoint3 towardPalm =
                                         normalizeOrZero(base->target.translate - middle->target.translate);
-                                    if (lengthSquared(towardPalm) <= 0.000001f) {
+                                    if (vector_math::lengthSquared(towardPalm) <= 0.000001f) {
                                         continue;
                                     }
                                     baseJointSumWorld =
@@ -1489,9 +1489,9 @@ namespace rock
                             _grabObjectGripAtGrab.contactSeedWorld = grabGripPoint;
                             _grabObjectGripAtGrab.gripCenterWorld = grabGripPoint;
                             pivotAuthorityPocketDistanceGameUnits =
-                                pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                                vector_math::distance(grabPivotAWorld, grabGripPoint);
                             pivotAuthoritySelectionDeltaGameUnits = sel.hasHitPoint
-                                ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                                ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                                 : std::numeric_limits<float>::max();
                             desiredBodyWorld = grab_frame_math::shiftObjectToAlignGripWithPocket(seatBodyWorld,
                                 grabPivotAWorld, grabGripPoint);
@@ -1615,7 +1615,7 @@ namespace rock
                 storeGripSourceEvidence(_grabFrame,
                     grabSurfaceHit.sourceNode ? grabSurfaceHit.sourceNode : collidableNode, objectWorldTransform,
                     gripEvidencePointWorld, gripEvidenceNormalWorld,
-                    lengthSquared(gripEvidenceNormalWorld) > 0.000001f);
+                    vector_math::lengthSquared(gripEvidenceNormalWorld) > 0.000001f);
                 if (looseWeaponPrimaryAttachApplied) {
                     _grabFrame.gripEvidence.gripSourceNode = nullptr;
                     _grabFrame.gripEvidence.gripPointSourceNodeLocal = {};
@@ -1629,9 +1629,9 @@ namespace rock
                     _grabFrame.gripEvidence.hasGripEvidenceShapeKey = false;
                 }
                 _grabFrame.pivotAuthority.pocketDistanceGameUnits =
-                    pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                    vector_math::distance(grabPivotAWorld, grabGripPoint);
                 _grabFrame.pivotAuthority.selectionDistanceGameUnits = sel.hasHitPoint
-                    ? pointDistanceGameUnits(sel.hitPointWorld, gripArea.contactSeedWorld)
+                    ? vector_math::distance(sel.hitPointWorld, gripArea.contactSeedWorld)
                     : std::numeric_limits<float>::max();
                 _grabFrame.authority.grabPivotWorldAtGrab = grabPivotAWorld;
                 _grabFrame.gripEvidence.gripPointWorldAtGrab = grabGripPoint;

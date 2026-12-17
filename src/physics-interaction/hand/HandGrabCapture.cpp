@@ -88,7 +88,7 @@ namespace rock
             result.lateralPalmDistanceGameUnits = selection.lateralDistance;
             result.hasShapeKey = selection.hasHitShapeKey;
             result.hasTriangle = false;
-            result.valid = lengthSquared(result.normal) > 0.0f;
+            result.valid = vector_math::lengthSquared(result.normal) > 0.0f;
             return result;
         }
 
@@ -148,7 +148,7 @@ namespace rock
             // The proxy frame stores its axes as columns and the raw hand as rows, so the
             // angle is taken against the proxy's row view. Comparing the stored matrices
             // directly reports about twice the hand's own rotation for two frames that agree.
-            result.rotationDegrees = rotationDeltaDegrees(rawHandWorld.rotate,
+            result.rotationDegrees = transform_math::rotationDeltaDegrees(rawHandWorld.rotate,
                 makeGeneratedProxyAuthorityRelationFrame(proxyWorld).rotate);
             result.xAxisDegrees = axisDeltaDegrees(frameAxisWorld(rawHandWorld, RE::NiPoint3{ 1.0f, 0.0f, 0.0f }),
                 generatedFrameAxisWorld(proxyWorld, RE::NiPoint3{ 1.0f, 0.0f, 0.0f }));
@@ -351,7 +351,7 @@ namespace rock
         outPreparation.grabAuthorityPivotAWorld = outPreparation.proxyFrameWorldAtGrab.translate;
         outPreparation.palmPocketPivotAWorld = outPreparation.proxyFrameWorldAtGrab.translate;
         outPreparation.palmPocketToProxyDeltaGameUnits =
-            pointDistanceGameUnits(outPreparation.grabAuthorityPivotAWorld, outPreparation.palmPocketPivotAWorld);
+            vector_math::distance(outPreparation.grabAuthorityPivotAWorld, outPreparation.palmPocketPivotAWorld);
         outPreparation.palmBasisDelta =
             computeGrabPalmBasisDelta(handWorldTransform, outPreparation.proxyFrameWorldAtGrab);
         outPreparation.grabPivotAForPrimaryChoice = outPreparation.palmPocketPivotAWorld;
@@ -622,12 +622,12 @@ namespace rock
                         pocketAuthorityNormal, palmPocketSnapDistance, grabSurfaceHit, &mesh.queryIndex)) {
                     grabGripPoint = grabSurfaceHit.position;
                     selectionToMeshDistanceGameUnits = sel.hasHitPoint
-                        ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                        ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                         : std::numeric_limits<float>::max();
                     grabSurfaceHit.hasSelectionHit = sel.hasHitPoint;
                     grabSurfaceHit.selectionToMeshDistanceGameUnits = selectionToMeshDistanceGameUnits;
                     grabSurfaceHit.pivotToSurfaceDistanceGameUnits =
-                        pointDistanceGameUnits(grabPivotAWorld, grabGripPoint);
+                        vector_math::distance(grabPivotAWorld, grabGripPoint);
                     grabSurfaceHit.shapeKey = sel.hitShapeKey;
                     grabSurfaceHit.shapeCollisionFilterInfo = sel.hitShapeCollisionFilterInfo;
                     grabSurfaceHit.hitFraction = sel.hitFraction;
@@ -670,12 +670,12 @@ namespace rock
                         g_rockConfig.rockGrabSurfaceBehindPalmToleranceGameUnits)) {
                     grabGripPoint = grabSurfaceHit.position;
                     selectionToMeshDistanceGameUnits = sel.hasHitPoint
-                        ? pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint)
+                        ? vector_math::distance(sel.hitPointWorld, grabGripPoint)
                         : std::numeric_limits<float>::max();
                     grabSurfaceHit.hasSelectionHit = sel.hasHitPoint;
                     grabSurfaceHit.selectionToMeshDistanceGameUnits = selectionToMeshDistanceGameUnits;
                     grabSurfaceHit.pivotToSurfaceDistanceGameUnits =
-                        pointDistanceGameUnits(palmPocketPivotAWorld, grabGripPoint);
+                        vector_math::distance(palmPocketPivotAWorld, grabGripPoint);
                     surfaceOwnerNode = grabSurfaceHit.sourceNode;
                     meshGrabFound = true;
                     grabPointMode = "pullCatchPalmLineMeshSurface";
@@ -698,13 +698,13 @@ namespace rock
                 const RE::NiPoint3 grabPivotAWorld = palmPocketPivotAWorld;
                 RE::NiPoint3 palmDir = computePalmNormalFromHandBasis(proxyAuthorityFrameWorldAtGrab, _isLeft);
                 const RE::NiPoint3 expectedNormal =
-                    sel.hasHitNormal && lengthSquared(sel.hitNormalWorld) > 0.0f ? sel.hitNormalWorld : palmDir;
+                    sel.hasHitNormal && vector_math::lengthSquared(sel.hitNormalWorld) > 0.0f ? sel.hitNormalWorld : palmDir;
 
                 if (findClosestGrabSurfaceHitToPoint(grabSurfaceTriangles, sel.hitPointWorld, expectedNormal,
                         g_rockConfig.rockGrabAlignmentMaxSelectionToMeshDistance,
                         g_rockConfig.rockGrabContactPatchMaxNormalAngleDegrees, grabSurfaceHit, &mesh.queryIndex)) {
                     grabGripPoint = grabSurfaceHit.position;
-                    selectionToMeshDistanceGameUnits = pointDistanceGameUnits(sel.hitPointWorld, grabGripPoint);
+                    selectionToMeshDistanceGameUnits = vector_math::distance(sel.hitPointWorld, grabGripPoint);
                     grabSurfaceHit.hasSelectionHit = true;
                     grabSurfaceHit.selectionToMeshDistanceGameUnits = selectionToMeshDistanceGameUnits;
                     grabSurfaceHit.signedAlongPalmDistanceGameUnits = sel.signedAlongDistance;
@@ -992,10 +992,10 @@ namespace rock
         outEvidence.authorityNormalTrusted = surface.surfaceHit.valid;
         outEvidence.authorityPositionConfidence = surface.surfaceHit.valid ? 1.0f : 0.0f;
         outEvidence.authorityPocketDistanceGameUnits = pocket.valid
-            ? pointDistanceGameUnits(surface.gripPoint, pocket.palmCenterWorld)
+            ? vector_math::distance(surface.gripPoint, pocket.palmCenterWorld)
             : std::numeric_limits<float>::max();
         outEvidence.authoritySelectionDeltaGameUnits = sel.hasHitPoint
-            ? pointDistanceGameUnits(sel.hitPointWorld, surface.gripPoint)
+            ? vector_math::distance(sel.hitPointWorld, surface.gripPoint)
             : std::numeric_limits<float>::max();
     }
 

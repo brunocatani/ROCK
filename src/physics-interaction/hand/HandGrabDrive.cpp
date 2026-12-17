@@ -145,7 +145,7 @@ namespace rock
          * contact point stays frozen in BODY space for constraint, visual, and
          * release reconstruction; MOTION stays diagnostics/weight data only.
          */
-        outTransform = makeIdentityTransform();
+        outTransform = transform_math::makeIdentityTransform<RE::NiTransform>();
         return tryGetGrabAuthorityBodyWorldTransform(world, bodyId, outTransform);
     }
 
@@ -364,7 +364,7 @@ namespace rock
             return false;
         }
         const float selectionPivotRelationDeltaGameUnits =
-            pointDistanceGameUnits(solverPivotBConstraintLocalGame, relationPivotBConstraintLocalGame);
+            vector_math::distance(solverPivotBConstraintLocalGame, relationPivotBConstraintLocalGame);
 
         const float sanitizedAuthorityForceScale = std::clamp(
             std::isfinite(authorityForceScale) && authorityForceScale > 0.0f ? authorityForceScale : 1.0f, 0.05f, 1.0f) *
@@ -496,14 +496,7 @@ namespace rock
         const char*& outSource, Hand::GrabAuthorityProxyFramePolicy policy) const
     {
         auto isFiniteProxyFrameInput = [](const RE::NiTransform& transform) {
-            bool rotationFinite = true;
-            for (std::uint32_t row = 0; row < 3; ++row) {
-                for (std::uint32_t column = 0; column < 3; ++column) {
-                    rotationFinite = rotationFinite && std::isfinite(transform.rotate.entry[row][column]);
-                }
-            }
-            return rotationFinite && std::isfinite(transform.translate.x) && std::isfinite(transform.translate.y) &&
-                std::isfinite(transform.translate.z) && std::isfinite(transform.scale) && transform.scale > 0.0001f;
+            return transform_math::isFiniteTransform(transform) && transform.scale > 0.0001f;
         };
 
         if (policy == GrabAuthorityProxyFramePolicy::PreferQueuedPalmTarget) {
@@ -835,9 +828,9 @@ namespace rock
                     havok_runtime::tryGetGeneratedBodyFrame(world, proxyBodyId, proxyReadbackBetween);
                 if (proxyReadbackBetweenOk) {
                     proxyReadbackBetweenPositionErrorGameUnits =
-                        pointDistanceGameUnits(proxyReadbackBetween.translate, pending.proxyWorld.translate);
+                        vector_math::distance(proxyReadbackBetween.translate, pending.proxyWorld.translate);
                     proxyReadbackBetweenRotationErrorDegrees =
-                        rotationDeltaDegrees(proxyReadbackBetween.rotate, pending.proxyWorld.rotate);
+                        transform_math::rotationDeltaDegrees(proxyReadbackBetween.rotate, pending.proxyWorld.rotate);
                 }
             }
             if (!proxyDriveOk) {

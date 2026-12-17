@@ -147,7 +147,7 @@ namespace rock
             if (snapshot.palmNormalValid) {
                 snapshot.palmNormalWorld = normalizeOrZero(transform_math::localVectorToWorld(targetHandWorld,
                     transform_math::worldVectorToLocal(sourceHandWorld, snapshot.palmNormalWorld)));
-                if (lengthSquared(snapshot.palmNormalWorld) <= 0.000001f) {
+                if (vector_math::lengthSquared(snapshot.palmNormalWorld) <= 0.000001f) {
                     return false;
                 }
             }
@@ -356,7 +356,7 @@ namespace rock
                 .hasDesiredObjectWorld = true,
                 .hasDesiredBodyWorld = true,
                 .hasVisualHandObjectLocal = seatCapture.hasAuthoredHandRelation,
-                .visualNormalValid = lengthSquared(frozenVisualNormalWorld) > 0.000001f,
+                .visualNormalValid = vector_math::lengthSquared(frozenVisualNormalWorld) > 0.000001f,
             });
         if (!frozenAuthorityFrame.valid) {
             ROCK_LOG_ERROR(Hand,
@@ -799,7 +799,7 @@ namespace rock
                         "{} OFFSET_ACQUIRE begin trace={} ref={:08X} source={} gripCorrection={:.3f}gu "
                         "rotationCorrection={:.3f}deg duration={:.3f}s",
                         handName(), _grabFrame.traceId, sel.refr ? sel.refr->GetFormID() : 0, gripReason,
-                        pointDistanceGameUnits(initialGrip, grabPivotAWorld),
+                        vector_math::distance(initialGrip, grabPivotAWorld),
                         grab_offset_acquisition::rotationAngleRadians(_grabFrame.authority.bodyWorldAtGrab.rotate,
                             initialDesiredBodyWorld.rotate) *
                             57.295779513f,

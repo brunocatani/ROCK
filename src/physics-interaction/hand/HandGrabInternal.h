@@ -11,6 +11,7 @@
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/hand/Hand.h"
+#include "physics-interaction/hand/HandGrabCommon.h"
 #include "physics-interaction/hand/HandFingerMirrorMath.h"
 
 #include "physics-interaction/body/BodyBoneColliderSet.h"
@@ -149,15 +150,6 @@ namespace rock::hand_grab_internal
         return RE::NiPoint3(value.x * inverseLength, value.y * inverseLength, value.z * inverseLength);
     }
 
-    inline float lengthSquared(const RE::NiPoint3& value) { return vector_math::lengthSquared(value); }
-
-    inline RE::NiPoint3 crossProduct(const RE::NiPoint3& lhs, const RE::NiPoint3& rhs)
-    {
-        return vector_math::cross(lhs, rhs);
-    }
-
-    inline float dotProduct(const RE::NiPoint3& lhs, const RE::NiPoint3& rhs) { return vector_math::dot(lhs, rhs); }
-
     inline RE::NiPoint3 gamePointToHavokPoint(const RE::NiPoint3& value)
     {
         const float scale = physics_scale::gameToHavok();
@@ -181,30 +173,12 @@ namespace rock::hand_grab_internal
         return name ? name : "(unnamed)";
     }
 
-    inline const char* primaryBodyChoiceReasonName(object_physics_body_set::PrimaryBodyChoiceReason reason)
-    {
-        using object_physics_body_set::PrimaryBodyChoiceReason;
-        switch (reason) {
-        case PrimaryBodyChoiceReason::PreferredHitAccepted:
-            return "preferredHitAccepted";
-        case PrimaryBodyChoiceReason::SurfaceOwnerAccepted:
-            return "surfaceOwnerAccepted";
-        case PrimaryBodyChoiceReason::NearestAccepted:
-            return "nearestAccepted";
-        case PrimaryBodyChoiceReason::NoAcceptedBody:
-            return "noAcceptedBody";
-        case PrimaryBodyChoiceReason::None:
-        default:
-            return "none";
-        }
-    }
-
-    inline float pointDistanceGameUnits(const RE::NiPoint3& a, const RE::NiPoint3& b)
-    {
-        return vector_math::distance(a, b);
-    }
-
-    inline float vectorMagnitude(const RE::NiPoint3& value) { return vector_math::length(value); }
+    using hand_grab_common::clearGrabExternalHandWorldTransform;
+    using hand_grab_common::clearGrabHandPose;
+    using hand_grab_common::GRAB_EXTERNAL_HAND_TAG;
+    using hand_grab_common::GRAB_HAND_POSE_TAG;
+    using hand_grab_common::grabPrimaryPoseBlockTag;
+    using hand_grab_common::primaryBodyChoiceReasonName;
 
     inline float sharedGrabAuthorityForceScale(bool peerHandStillHolding)
     {
@@ -261,8 +235,6 @@ namespace rock::hand_grab_internal
     }
 
     inline bool nodeIsOrDescendsFrom(const RE::NiAVObject* root, const RE::NiAVObject* node);
-
-    inline RE::NiTransform multiplyTransforms(const RE::NiTransform& parent, const RE::NiTransform& child);
 
     inline RE::NiTransform deriveNodeWorldFromBodyWorld(const RE::NiTransform& bodyWorld,
         const RE::NiTransform& bodyLocalTransform);
@@ -397,16 +369,6 @@ namespace rock::hand_grab_internal
         return normalizeOrZero(transform_math::localVectorToWorld(fallbackWorld, frame.gripEvidence.gripNormalLocal));
     }
 
-    inline float translationDeltaGameUnits(const RE::NiTransform& a, const RE::NiTransform& b)
-    {
-        return vector_math::distance(a.translate, b.translate);
-    }
-
-    inline float rotationDeltaDegrees(const RE::NiMatrix3& a, const RE::NiMatrix3& b)
-    {
-        return transform_math::rotationDeltaDegrees(a, b);
-    }
-
     // The nodes one grab capture has refreshed, each once, and whether every
     // refreshed world transform was finite.
     struct GrabCaptureTransformRefreshResult
@@ -453,22 +415,10 @@ namespace rock::hand_grab_internal
         return result;
     }
 
-    inline RE::NiTransform makeIdentityTransform() { return transform_math::makeIdentityTransform<RE::NiTransform>(); }
-
-    inline RE::NiTransform invertTransform(const RE::NiTransform& transform)
-    {
-        return transform_math::invertTransform(transform);
-    }
-
-    inline RE::NiTransform multiplyTransforms(const RE::NiTransform& parent, const RE::NiTransform& child)
-    {
-        return transform_math::composeTransforms(parent, child);
-    }
-
     inline RE::NiTransform deriveNodeWorldFromBodyWorld(const RE::NiTransform& bodyWorld,
         const RE::NiTransform& bodyLocalTransform)
     {
-        return multiplyTransforms(bodyWorld, invertTransform(bodyLocalTransform));
+        return transform_math::composeTransforms(bodyWorld, transform_math::invertTransform(bodyLocalTransform));
     }
 
     // Replaces outLocalTriangles' contents, reusing its capacity.
@@ -496,7 +446,7 @@ namespace rock::hand_grab_internal
              * contact pivot and visual node relation stay in BODY space; MOTION is
              * COM/weight/diagnostic data only and never grip authority.
              */
-        outTransform = makeIdentityTransform();
+        outTransform = transform_math::makeIdentityTransform<RE::NiTransform>();
         return tryGetBodyArrayWorldTransform(world, bodyId, outTransform);
     }
 
@@ -509,8 +459,7 @@ namespace rock::hand_grab_internal
 
         float maxDistanceSquared = 0.0f;
         auto visit = [&](const RE::NiPoint3& point) {
-            const RE::NiPoint3 delta = point - originLocal;
-            const float distanceSquared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+            const float distanceSquared = vector_math::lengthSquared(point - originLocal);
             if (std::isfinite(distanceSquared)) {
                 maxDistanceSquared = (std::max)(maxDistanceSquared, distanceSquared);
             }
@@ -527,47 +476,9 @@ namespace rock::hand_grab_internal
 
     using GrabSeatDepthStopResult = grab_palm_seat::DepthResult;
 
-    inline constexpr const char* GRAB_EXTERNAL_HAND_TAG = "ROCK_GrabVisual";
-
-    inline void clearGrabExternalHandWorldTransform(bool isLeft)
-    {
-        (void)frik_visual_authority::clearHandWorld(GRAB_EXTERNAL_HAND_TAG, handFromBool(isLeft));
-    }
-
-    inline constexpr const char* GRAB_HAND_POSE_TAG = "ROCK_Grab";
-
-    // FRIK's primary weapon hand pose block a loose weapon's authored grab pose takes.
-    [[nodiscard]] inline const char* grabPrimaryPoseBlockTag(bool isLeft)
-    {
-        return isLeft ? "ROCK_GrabPrimaryPoseLeft" : "ROCK_GrabPrimaryPoseRight";
-    }
-
-    /*
-     * Ends the grab's finger pose and the primary weapon hand pose block that
-     * goes with it. Every end of a grab clears both: a block left behind keeps
-     * FRIK's weapon hand pose off that hand, also in FRIK's weapon adjustment.
-     */
-    inline void clearGrabHandPose(bool isLeft)
-    {
-        (void)frik_visual_authority::clearHandPose(GRAB_HAND_POSE_TAG, handFromBool(isLeft));
-        (void)frik_visual_authority::blockPrimaryHandWeaponPose(grabPrimaryPoseBlockTag(isLeft), false);
-    }
-
     inline bool isUsableGrabVisualTransform(const RE::NiTransform& transform)
     {
-        if (!std::isfinite(transform.translate.x) || !std::isfinite(transform.translate.y) ||
-            !std::isfinite(transform.translate.z) || !std::isfinite(transform.scale) ||
-            std::abs(transform.scale) <= 0.0001f) {
-            return false;
-        }
-        for (int row = 0; row < 3; ++row) {
-            for (int column = 0; column < 3; ++column) {
-                if (!std::isfinite(transform.rotate.entry[row][column])) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return transform_math::isInvertibleTransform(transform);
     }
 
     struct GrabPalmBasisDelta

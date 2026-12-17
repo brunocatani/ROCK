@@ -35,7 +35,7 @@ namespace rock
                 return RE::NiPoint3{};
             }
 
-            const float magnitude = vectorMagnitude(value);
+            const float magnitude = vector_math::length(value);
             if (!std::isfinite(magnitude) || magnitude <= 0.000001f) {
                 return RE::NiPoint3{};
             }
@@ -97,7 +97,7 @@ namespace rock
             motion.angularVelocityRadiansPerSecond =
                 clampAngularVelocityVector(rawAngularVelocity, motion.angularVelocityCap);
             motion.overrideAngularVelocity = g_rockConfig.rockGrabControllerDerivedThrowVelocityEnabled &&
-                lengthSquared(motion.angularVelocityRadiansPerSecond) > 0.000001f;
+                vector_math::lengthSquared(motion.angularVelocityRadiansPerSecond) > 0.000001f;
             return motion;
         }
     }

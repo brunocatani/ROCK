@@ -110,7 +110,7 @@ namespace rock
             for (int i = 0; i < 3; ++i) {
                 c[i] = normalizeOrZero(transform_math::localVectorToWorld(current, units[i]));
                 d[i] = normalizeOrZero(transform_math::localVectorToWorld(target, units[i]));
-                if (lengthSquared(c[i]) < 0.5f || lengthSquared(d[i]) < 0.5f) {
+                if (vector_math::lengthSquared(c[i]) < 0.5f || vector_math::lengthSquared(d[i]) < 0.5f) {
                     return false;
                 }
             }
@@ -131,15 +131,15 @@ namespace rock
                 return false;
             }
             RE::NiPoint3 axis{ r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1] };
-            if (lengthSquared(axis) < 1.0e-8f) {
+            if (vector_math::lengthSquared(axis) < 1.0e-8f) {
                 // Half turn: R + I = 2 a a^T, so its largest column is the axis.
                 int best = 0;
                 float bestLength = -1.0f;
                 for (int column = 0; column < 3; ++column) {
                     const RE::NiPoint3 candidate{ r[0][column] + (column == 0 ? 1.0f : 0.0f),
                         r[1][column] + (column == 1 ? 1.0f : 0.0f), r[2][column] + (column == 2 ? 1.0f : 0.0f) };
-                    if (lengthSquared(candidate) > bestLength) {
-                        bestLength = lengthSquared(candidate);
+                    if (vector_math::lengthSquared(candidate) > bestLength) {
+                        bestLength = vector_math::lengthSquared(candidate);
                         best = column;
                     }
                 }
@@ -147,7 +147,7 @@ namespace rock
                     r[2][best] + (best == 2 ? 1.0f : 0.0f) };
             }
             outAxis = normalizeOrZero(axis);
-            return lengthSquared(outAxis) > 0.5f;
+            return vector_math::lengthSquared(outAxis) > 0.5f;
         }
 
         void setHeldLinearVelocity(RE::hknpWorld* world, RE::hknpBodyId primaryBodyId,
@@ -282,7 +282,7 @@ namespace rock
             return;
         }
 
-        _pullSeat.objectProxyLocal = makeIdentityTransform();
+        _pullSeat.objectProxyLocal = transform_math::makeIdentityTransform<RE::NiTransform>();
         _pullSeat.objectProxyLocal.translate = { offset.translateGame[0], offset.translateGame[1],
             offset.translateGame[2] };
         for (int row = 0; row < 3; ++row) {
@@ -290,7 +290,7 @@ namespace rock
                 _pullSeat.objectProxyLocal.rotate.entry[row][column] = offset.rotate[row * 3 + column];
             }
         }
-        _pullSeat.bodyInFrame = multiplyTransforms(invertTransform(frameNode->world), bodyWorld);
+        _pullSeat.bodyInFrame = transform_math::composeTransforms(transform_math::invertTransform(frameNode->world), bodyWorld);
         _pullSeat.frameScale = std::isfinite(frameNode->world.scale) && frameNode->world.scale > 0.0001f
             ? frameNode->world.scale
             : 1.0f;
@@ -310,7 +310,7 @@ namespace rock
         // resolveLooseWeaponPrimaryAttachFrame), on the live palm.
         auto frameWorld = grab_frame_math::objectFromGeneratedProxyLocalSpace(proxyWorld, _pullSeat.objectProxyLocal);
         frameWorld.scale = _pullSeat.frameScale;
-        outBodyWorld = multiplyTransforms(frameWorld, _pullSeat.bodyInFrame);
+        outBodyWorld = transform_math::composeTransforms(frameWorld, _pullSeat.bodyInFrame);
         return isInvertiblePositiveScaleTransform(outBodyWorld);
     }
 
@@ -577,7 +577,7 @@ namespace rock
             if (longAxis.valid && longAxis.elongationRatio >= g_rockConfig.rockPullPresentationMinElongationRatio) {
                 const RE::NiPoint3 axisBodyLocal =
                     normalizeOrZero(transform_math::worldVectorToLocal(primaryBodyWorld, longAxis.axisWorld));
-                if (lengthSquared(axisBodyLocal) > 0.000001f) {
+                if (vector_math::lengthSquared(axisBodyLocal) > 0.000001f) {
                     _pullPresentation.axisBodyLocal = axisBodyLocal;
                     _pullPresentation.valid = true;
                 }
@@ -716,7 +716,7 @@ namespace rock
         if (distanceGameUnits > arrivalDistance && closestApproachGameUnits <= arrivalDistance) {
             // The object crossed the catch sphere between frames. Put it back at
             // its closest approach, where a faster frame would have caught it.
-            auto passBack = makeIdentityTransform();
+            auto passBack = transform_math::makeIdentityTransform<RE::NiTransform>();
             passBack.translate = (closestApproachHavok - objectPointHavok) * havokToGameScale();
             const auto moved = moveBodySetRigidly(world, _pulledPrimaryBodyId, _pulledBodyIds, passBack);
             if (moved != 0)
@@ -844,14 +844,14 @@ namespace rock
                     transformHandspaceDirection(handWorldTransform, RE::NiPoint3{ 1.0f, 0.0f, 0.0f }, _isLeft);
                 RE::NiPoint3 targetAxisWorld = grab_three_phase::buildGripPresentationAxisTowardFingertips(
                     crossPalmWorld, fingerForwardWorld, g_rockConfig.rockPullPresentationGripAxisTiltDegrees);
-                if (lengthSquared(currentAxisWorld) > 0.000001f && lengthSquared(targetAxisWorld) > 0.000001f) {
+                if (vector_math::lengthSquared(currentAxisWorld) > 0.000001f && vector_math::lengthSquared(targetAxisWorld) > 0.000001f) {
                     // The mesh axis has no sign: always rotate toward the nearest hemisphere.
-                    if (dotProduct(currentAxisWorld, targetAxisWorld) < 0.0f) {
+                    if (vector_math::dot(currentAxisWorld, targetAxisWorld) < 0.0f) {
                         targetAxisWorld = RE::NiPoint3{ -targetAxisWorld.x, -targetAxisWorld.y, -targetAxisWorld.z };
                     }
-                    const RE::NiPoint3 rotationAxis = crossProduct(currentAxisWorld, targetAxisWorld);
-                    const float sinAngle = std::sqrt((std::max)(0.0f, lengthSquared(rotationAxis)));
-                    const float cosAngle = std::clamp(dotProduct(currentAxisWorld, targetAxisWorld), -1.0f, 1.0f);
+                    const RE::NiPoint3 rotationAxis = vector_math::cross(currentAxisWorld, targetAxisWorld);
+                    const float sinAngle = std::sqrt((std::max)(0.0f, vector_math::lengthSquared(rotationAxis)));
+                    const float cosAngle = std::clamp(vector_math::dot(currentAxisWorld, targetAxisWorld), -1.0f, 1.0f);
                     const float angleRadians = std::atan2(sinAngle, cosAngle);
                     if (sinAngle > 0.000001f && angleRadians > 0.005f) {
                         const float angularSpeed = (std::min)(angleRadians *
@@ -896,7 +896,7 @@ namespace rock
             return false;
         }
         const RE::NiPoint3 pointWorld = pointHavok * havokToGameScale();
-        const float distance = pointDistanceGameUnits(originWorld, pointWorld);
+        const float distance = vector_math::distance(originWorld, pointWorld);
         if (outPointWorld) {
             *outPointWorld = pointWorld;
         }

@@ -11,7 +11,9 @@
 #include "RockUtils.h"
 #include "physics-interaction/PhysicsBodyFrame.h"
 #include "physics-interaction/TransformMath.h"
+#include "physics-interaction/VectorMath.h"
 #include "physics-interaction/hand/HandFrame.h"
+#include "physics-interaction/hand/HandGrabCommon.h"
 #include "physics-interaction/hand/HandLifecycle.h"
 #include "physics-interaction/hand/HandSelection.h"
 #include "physics-interaction/hand/HandSkeleton.h"
@@ -24,61 +26,32 @@ namespace rock
 {
     namespace
     {
-        constexpr const char* GRAB_HAND_POSE_TAG = "ROCK_Grab";
-        constexpr const char* LEFT_GRAB_PRIMARY_POSE_BLOCK_TAG = "ROCK_GrabPrimaryPoseLeft";
-        constexpr const char* RIGHT_GRAB_PRIMARY_POSE_BLOCK_TAG = "ROCK_GrabPrimaryPoseRight";
-        constexpr const char* GRAB_EXTERNAL_HAND_TAG = "ROCK_GrabVisual";
+        using hand_grab_common::clearGrabExternalHandWorldTransform;
+        using hand_grab_common::clearGrabHandPose;
+        using hand_grab_common::GRAB_EXTERNAL_HAND_TAG;
+        using hand_grab_common::GRAB_HAND_POSE_TAG;
+        using hand_grab_common::primaryBodyChoiceReasonName;
+
         constexpr object_physics_body_set::ObjectPhysicsBodyScanBudget kGrabAcquisitionPrewarmBudget{
             .maxVisitedNodes = 64,
             .maxCollisionObjects = 16,
             .maxBodyIds = 128,
         };
 
-        void clearGrabHandPose(bool isLeft)
-        {
-            (void)frik_visual_authority::clearHandPose(GRAB_HAND_POSE_TAG, handFromBool(isLeft));
-            (void)frik_visual_authority::blockPrimaryHandWeaponPose(
-                isLeft ? LEFT_GRAB_PRIMARY_POSE_BLOCK_TAG : RIGHT_GRAB_PRIMARY_POSE_BLOCK_TAG, false);
-        }
-
-        void clearGrabExternalHandWorldTransform(bool isLeft)
-        {
-            (void)frik_visual_authority::clearHandWorld(GRAB_EXTERNAL_HAND_TAG, handFromBool(isLeft));
-        }
-
         float pointDistanceGameUnits(const RE::NiPoint3& lhs, const RE::NiPoint3& rhs)
         {
-            const RE::NiPoint3 delta = lhs - rhs;
-            return std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+            return vector_math::distance(lhs, rhs);
         }
 
         RE::NiPoint3 normalizeOrFallback(const RE::NiPoint3& value, const RE::NiPoint3& fallback)
         {
-            const float lengthSquared = value.x * value.x + value.y * value.y + value.z * value.z;
+            const float lengthSquared = vector_math::lengthSquared(value);
             if (lengthSquared <= 1.0e-6f) {
                 return fallback;
             }
 
             const float inverseLength = 1.0f / std::sqrt(lengthSquared);
             return RE::NiPoint3(value.x * inverseLength, value.y * inverseLength, value.z * inverseLength);
-        }
-
-        const char* primaryBodyChoiceReasonName(object_physics_body_set::PrimaryBodyChoiceReason reason)
-        {
-            using object_physics_body_set::PrimaryBodyChoiceReason;
-            switch (reason) {
-            case PrimaryBodyChoiceReason::PreferredHitAccepted:
-                return "preferredHitAccepted";
-            case PrimaryBodyChoiceReason::SurfaceOwnerAccepted:
-                return "surfaceOwnerAccepted";
-            case PrimaryBodyChoiceReason::NearestAccepted:
-                return "nearestAccepted";
-            case PrimaryBodyChoiceReason::NoAcceptedBody:
-                return "noAcceptedBody";
-            case PrimaryBodyChoiceReason::None:
-            default:
-                return "none";
-            }
         }
 
         constexpr const char* SELECTED_CLOSE_FINGER_TAG = "ROCK_SelectedClose";
@@ -1173,15 +1146,7 @@ namespace rock
             const RE::NiTransform palmAuthorityBaseWorld =
                 hand_bone_collider_geometry_math::generatedColliderFrameToGrabAuthorityFrame(palmReference.world);
             outFrameWorld = applyGrabAuthorityProxyLocalOffsetToFrame(palmAuthorityBaseWorld, _isLeft);
-            bool rotationFinite = true;
-            for (std::uint32_t row = 0; row < 3; ++row) {
-                for (std::uint32_t column = 0; column < 3; ++column) {
-                    rotationFinite = rotationFinite && std::isfinite(outFrameWorld.rotate.entry[row][column]);
-                }
-            }
-            return rotationFinite && std::isfinite(outFrameWorld.translate.x) &&
-                std::isfinite(outFrameWorld.translate.y) && std::isfinite(outFrameWorld.translate.z) &&
-                std::isfinite(outFrameWorld.scale) && outFrameWorld.scale > 0.0001f;
+            return transform_math::isFiniteTransform(outFrameWorld) && outFrameWorld.scale > 0.0001f;
         }
 
         return false;

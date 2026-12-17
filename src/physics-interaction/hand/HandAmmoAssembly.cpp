@@ -40,13 +40,13 @@ namespace rock
         auto* branchNode = assembly.variantNode;
         // The root body drives the root node, so their measured relation is
         // the body's fixed frame inside that node.
-        const RE::NiTransform anchorBodyLocal = multiplyTransforms(invertTransform(root->world), anchorBodyWorld);
+        const RE::NiTransform anchorBodyLocal = transform_math::composeTransforms(transform_math::invertTransform(root->world), anchorBodyWorld);
         const RE::NiTransform restRootWorld = branchNode->world;
-        const RE::NiTransform anchorTarget = multiplyTransforms(restRootWorld, anchorBodyLocal);
+        const RE::NiTransform anchorTarget = transform_math::composeTransforms(restRootWorld, anchorBodyLocal);
         if (!isInvertiblePositiveScaleTransform(anchorTarget) || !isInvertiblePositiveScaleTransform(branchBodyWorld)) {
             return false;
         }
-        const float separationGameUnits = pointDistanceGameUnits(root->world.translate, restRootWorld.translate);
+        const float separationGameUnits = vector_math::distance(root->world.translate, restRootWorld.translate);
 
         const RE::hkVector4f zero{};
         if (!havok_runtime::setBodyTransformDeferred(world, bodies.root, anchorTarget, 1) ||
@@ -59,9 +59,9 @@ namespace rock
         // now so every root-relative capture this frame sees one object.
         bool sceneRestored = false;
         if (branchNode->parent && branchNode->parent == root->IsNode()) {
-            root->local = root->parent ? multiplyTransforms(invertTransform(root->parent->world), restRootWorld)
+            root->local = root->parent ? transform_math::composeTransforms(transform_math::invertTransform(root->parent->world), restRootWorld)
                                        : restRootWorld;
-            branchNode->local = makeIdentityTransform();
+            branchNode->local = transform_math::makeIdentityTransform<RE::NiTransform>();
             RE::NiUpdateData update{};
             root->UpdateTransforms(update);
             sceneRestored = isInvertiblePositiveScaleTransform(root->world);
@@ -69,7 +69,7 @@ namespace rock
 
         _ammoCarry.anchorBodyId = bodies.root;
         _ammoCarry.primaryBodyId = bodies.branch;
-        _ammoCarry.anchorFromPrimary = multiplyTransforms(invertTransform(branchBodyWorld), anchorTarget);
+        _ammoCarry.anchorFromPrimary = transform_math::composeTransforms(transform_math::invertTransform(branchBodyWorld), anchorTarget);
 
         ROCK_LOG_DEBUG(Hand,
             "{} hand AMMO ASSEMBLY restored: context={} variant={} anchorBody={} branchBody={} separation={:.1f}gu "
@@ -89,7 +89,7 @@ namespace rock
                 primaryBodyWorld)) {
             return;
         }
-        const RE::NiTransform anchorTarget = multiplyTransforms(primaryBodyWorld, _ammoCarry.anchorFromPrimary);
+        const RE::NiTransform anchorTarget = transform_math::composeTransforms(primaryBodyWorld, _ammoCarry.anchorFromPrimary);
         if (!isInvertiblePositiveScaleTransform(anchorTarget)) {
             return;
         }
