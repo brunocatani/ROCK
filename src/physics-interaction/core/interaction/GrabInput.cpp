@@ -1550,9 +1550,6 @@ namespace rock
                     hand.isHoldingLooseWeapon(), input_remap_runtime::isMenuInputActive(), heldWeaponEquipRequested,
                     f4vr::getNativeWeaponState(f4vr::getPlayer()), triggerEquipIntent.remainingSeconds);
             }
-            if (heldWeaponEquipRequested)
-                triggerEquipIntent = {};
-
             auto equipHeldWeaponFromHand = [&](const bool triggeredByInput, const char* requestReason,
                                                const char* logAction) {
                 if (acceptedTransfer && grabInput.released) {
@@ -1617,7 +1614,7 @@ namespace rock
                     if (!heldRef)
                         return false;
                     if (!held_weapon_equip_state_policy::canBeginEquip(nativeStateBeforeEquip))
-                        return true;
+                        return false;
                     const std::uint32_t heldFormID = heldRef->GetFormID();
                     const std::uint32_t bodyId = hand.getSavedObjectState().bodyId.value;
                     // The hand and fingers the loose grab presents now, in its
@@ -1641,7 +1638,7 @@ namespace rock
                     auto releaseOutcome =
                         hand.releaseGrabbedObject(hknp, GrabReleaseCollisionRestoreMode::Immediate, releaseContext);
                     if (!releaseOutcome.released)
-                        return true;
+                        return false;
                     releaseObject(heldRef, claimOwnerForHand(isLeft));
                     const auto equipResult =
                         weapon_equip_transfer::transferHeldWeaponToPlayerAndEquip(weapon_equip_transfer::EquipInput{
@@ -2089,6 +2086,7 @@ namespace rock
                     triggeredByInput ? "same-hand-trigger-held-weapon-equip" : "grip-zone-held-weapon-equip";
                 const char* logAction = triggeredByInput ? "trigger" : "grip-zone";
                 if (equipHeldWeaponFromHand(triggeredByInput, requestReason, logAction)) {
+                    triggerEquipIntent = {};
                     return;
                 }
             }
