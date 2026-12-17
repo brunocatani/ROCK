@@ -13,6 +13,8 @@
 #include "physics-interaction/weapon/grip/WeaponGripCalibration.h"
 #include "physics-interaction/weapon/handling/GunstockMode.h"
 #include "physics-interaction/weapon/handling/WeaponAimBasis.h"
+#include "physics-interaction/weapon/handling/EquippedWeaponHandlingSettings.h"
+#include "physics-interaction/weapon/secondary/NativeSecondaryPose.h"
 #include "physics-interaction/weapon/scene/WeaponHierarchy.h"
 
 namespace rock
@@ -1813,6 +1815,9 @@ namespace rock
                           _firing.primaryHandWeaponLocal, weaponNode->world.scale, solverInput.weaponWorldTransform))
                 : (aimWandValid &&
                       weapon_aim_basis::tryResolveWorld(aimWand, weaponNode->world.scale,
+                          native_secondary_pose::firingWeaponInWand(primaryHandIsLeft,
+                              equipped_weapon_handling_runtime::current().leftFiringAimYawDegrees,
+                              equipped_weapon_handling_runtime::current().leftFiringAimPitchDegrees),
                           solverInput.weaponWorldTransform));
             if (!aimAvailable) {
                 _hasSolvedWeaponTransform = false;
