@@ -2686,7 +2686,7 @@ namespace rock::provider
 
     void drainDeferredRevocations()
     {
-        std::array<std::uint64_t, 64> pending{};
+        std::array<std::uint64_t, api::core::kMaxOwners> pending{};
         std::size_t count = 0;
         {
             std::scoped_lock lock(s_consumerMutex);

@@ -17,7 +17,7 @@ namespace rock::provider::grab_callbacks
             void* user{};
         };
 
-        std::array<Callback, 64> callbacks{};
+        std::array<Callback, api::core::kMaxOwners> callbacks{};
         std::shared_mutex callbackMutex;
 
         bool invoke(const Callback& slot, const api::grab::Event& event)
@@ -80,7 +80,7 @@ namespace rock::provider::grab_callbacks
         event.mass = source.mass;
         event.speedGameUnitsPerSecond = source.speedGameUnitsPerSecond;
         event.intensityHint = source.intensityHint;
-        std::array<api::OwnerToken, 64> faults{};
+        std::array<api::OwnerToken, api::core::kMaxOwners> faults{};
         std::size_t faultCount = 0;
         {
             std::shared_lock lock(callbackMutex);
