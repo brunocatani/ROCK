@@ -50,10 +50,6 @@ namespace rock
             bool lastSampleUsedFallback = false;
         };
 
-        const havok_physics_timing::PhysicsTimingSample& lastTimingSample() const { return _lastTimingSample; }
-
-        std::uint64_t stepSequence() const { return _stepSequence; }
-
         /*
          * Cross-thread telemetry snapshot: the physics callbacks publish an
          * atomic mirror so the game thread can report the active physics
