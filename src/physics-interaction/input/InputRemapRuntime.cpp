@@ -2103,11 +2103,15 @@ namespace rock::input_remap_runtime
             if (s_stopPrimaryActivateUntilRelease.load(std::memory_order_acquire) && isActivateReloadEvent(inputEvent) &&
                 primaryHandEvent) {
                 const auto* button = inputEvent->As<RE::ButtonEvent>();
-                if (button && !button->QPressed()) {
+                if (button && button->QJustPressed()) {
                     s_stopPrimaryActivateUntilRelease.store(false, std::memory_order_release);
+                } else {
+                    if (button && !button->QPressed()) {
+                        s_stopPrimaryActivateUntilRelease.store(false, std::memory_order_release);
+                    }
+                    markInputEventStopped(inputEvent);
+                    return;
                 }
-                markInputEventStopped(inputEvent);
-                return;
             }
             if (boundTag == function_binding_policy::Function::Reload || boundTag == function_binding_policy::Function::Scope) {
                 const auto* button = inputEvent->As<RE::ButtonEvent>();
@@ -3405,6 +3409,7 @@ namespace rock::input_remap_runtime
                 for (auto& presented : s_functionsPresented) {
                     presented.store(0, std::memory_order_release);
                 }
+                s_stopPrimaryActivateUntilRelease.store(false, std::memory_order_release);
                 s_functionBindingsIdentity.store(s_functionBindings.identity(), std::memory_order_release);
             }
         }
@@ -3470,6 +3475,7 @@ namespace rock::input_remap_runtime
             // scope policy itself holds a pressed button until release.
             if (wasAllowed)
                 blockManualScopeInputUntilRelease();
+            s_stopPrimaryActivateUntilRelease.store(false, std::memory_order_release);
             s_pendingGrenadeQuickDrawHoldRequest.store(false, std::memory_order_release);
             s_pendingWorkshopEntryRequest.store(false, std::memory_order_release);
             s_grenadeQuickDrawReleaseToRearm.store(true, std::memory_order_release);
