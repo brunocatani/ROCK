@@ -1,4 +1,5 @@
 #pragma once
+#include "physics-interaction/input/ButtonLayoutPolicy.h"
 #include "physics-interaction/input/WeaponTriggerRouting.h"
 
 #include <cstdint>
@@ -14,7 +15,7 @@ namespace rock::input_remap_policy
 
     // ROCK's grab is the logical OpenVR grip bit. The [Controls] button layout
     // chooses the physical input behind it before any ROCK read.
-    inline constexpr int kGrabButtonId = 2;
+    inline constexpr int kGrabButtonId = button_layout_policy::kGripBit;
 
     [[nodiscard]] constexpr bool buttonChordHeld(bool available, std::uint64_t pressed, std::uint64_t rearm,
         std::uint64_t chord) noexcept
@@ -25,7 +26,8 @@ namespace rock::input_remap_policy
     [[nodiscard]] constexpr bool triggerGripChordHeld(bool available, std::uint64_t pressed,
         std::uint64_t rearm) noexcept
     {
-        constexpr auto chord = (std::uint64_t{ 1 } << kGrabButtonId) | (std::uint64_t{ 1 } << 33);
+        constexpr auto chord =
+            button_layout_policy::bit(kGrabButtonId) | button_layout_policy::bit(button_layout_policy::kTriggerBit);
         return buttonChordHeld(available, pressed, rearm, chord);
     }
 
@@ -64,22 +66,6 @@ namespace rock::input_remap_policy
         Right,
     };
 
-    struct Settings
-    {
-        int grabButtonId{ kGrabButtonId };
-    };
-
-    struct Input
-    {
-        Hand hand{ Hand::Right };
-        bool gameplayInputAllowed{ true };
-        bool menuInputActive{ false };
-        bool weaponDrawn{ false };
-        std::uint64_t rawPressed{ 0 };
-        std::uint64_t rawTouched{ 0 };
-        std::uint64_t previousRawPressed{ 0 };
-    };
-
     struct Decision
     {
         bool grabHeld{ false };
@@ -105,7 +91,6 @@ namespace rock::input_remap_policy
 
     struct NativeActionSuppressionInput
     {
-        bool remapEnabled{ true };
         bool suppressionEnabled{ true };
         bool gameplayInputAllowed{ true };
         bool menuInputActive{ false };
@@ -136,7 +121,6 @@ namespace rock::input_remap_policy
 
     struct LegacyPipboyTriggerOpenInput
     {
-        bool remapEnabled{ true };
         bool pipboyMenuOpen{ false };
         bool eventMatched{ false };
         bool secondaryWandEvent{ false };
@@ -144,7 +128,6 @@ namespace rock::input_remap_policy
 
     struct NativeActivateReloadInput
     {
-        bool remapEnabled{ true };
         bool gameplayInputAllowed{ true };
         bool menuInputActive{ false };
         bool weaponDrawn{ false };
@@ -174,7 +157,6 @@ namespace rock::input_remap_policy
 
     struct HeldWeaponEquipInput
     {
-        bool remapEnabled{ true };
         bool gameplayInputAllowed{ true };
         bool menuInputActive{ false };
         bool heldWeaponAtFrameStart{ false };
@@ -201,8 +183,7 @@ namespace rock::input_remap_policy
      * gates instead, otherwise attack handling can still auto-ready the weapon even
      * after the ReadyWeapon action itself is suppressed.
      */
-    inline constexpr int kOpenVrAxisButtonBase = 32;
-    inline constexpr int kOpenVrSteamVrTriggerButtonId = kOpenVrAxisButtonBase + 1;
+    inline constexpr int kOpenVrSteamVrTriggerButtonId = button_layout_policy::kTriggerBit;
 
     /*
      * OpenVR k_EButton_A: the lower face button on BOTH controllers (right A,
@@ -211,7 +192,7 @@ namespace rock::input_remap_policy
      * event reports idCode 7 while the right tracker holds bit 7, and a held
      * left X raises the same bit on the left tracker only.
      */
-    inline constexpr int kOpenVrAcceptButtonId = 7;
+    inline constexpr int kOpenVrAcceptButtonId = button_layout_policy::kLowerFaceBit;
 
     [[nodiscard]] constexpr bool isAllowedGrabButtonId(int buttonId)
     {
@@ -233,7 +214,7 @@ namespace rock::input_remap_policy
         if (shouldAllowNativeRealMeleeInput(input)) {
             return false;
         }
-        return input.remapEnabled && input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
+        return input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
             input.eventMatched && (!input.weaponDrawn || input.equippedWeaponFiringGripInputActive);
     }
 
@@ -245,7 +226,7 @@ namespace rock::input_remap_policy
         if (shouldAllowNativeRealMeleeInput(input)) {
             return false;
         }
-        return input.remapEnabled && input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
+        return input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
             input.eventMatched &&
             (!input.weaponDrawn || input.eventHandHeldWeapon || input.equippedWeaponPrimaryDetached);
     }
@@ -255,7 +236,7 @@ namespace rock::input_remap_policy
         if (shouldAllowNativeRealMeleeInput(input)) {
             return false;
         }
-        return input.remapEnabled && input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
+        return input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
             input.eventMatched && input.weaponDrawn && input.primaryHandEvent;
     }
 
@@ -275,7 +256,7 @@ namespace rock::input_remap_policy
      */
     [[nodiscard]] constexpr bool shouldRouteFiringHandActivateReload(const NativeActivateReloadInput& input)
     {
-        return input.remapEnabled && input.gameplayInputAllowed && !input.menuInputActive && input.weaponDrawn &&
+        return input.gameplayInputAllowed && !input.menuInputActive && input.weaponDrawn &&
             input.primaryHandEvent && input.firingHandIsPrimaryHand && input.buttonJustPressed && input.eventMatched;
     }
 
@@ -308,7 +289,7 @@ namespace rock::input_remap_policy
      */
     [[nodiscard]] constexpr bool shouldRequestHeldWeaponEquip(const HeldWeaponEquipInput& input)
     {
-        return input.remapEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
+        return input.gameplayInputAllowed && !input.menuInputActive &&
             input.heldWeaponAtFrameStart && input.heldWeaponNow &&
             ((input.triggerPressedEdge && input.triggerInputHand == input.heldWeaponHand) ||
                 (input.gripZoneEquipEnabled && input.gripZoneEquipSettled));
@@ -340,7 +321,7 @@ namespace rock::input_remap_policy
     {
         // The logical OpenVR grip is ROCK's grab button. It never belongs to the
         // native grenade/throw handler, including for a real melee weapon.
-        return input.remapEnabled && input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
+        return input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
             input.eventMatched;
     }
 
@@ -354,7 +335,7 @@ namespace rock::input_remap_policy
      */
     [[nodiscard]] constexpr bool shouldSuppressLegacyPipboyTriggerOpen(const LegacyPipboyTriggerOpenInput& input)
     {
-        return input.remapEnabled && !input.pipboyMenuOpen && input.eventMatched && input.secondaryWandEvent;
+        return !input.pipboyMenuOpen && input.eventMatched && input.secondaryWandEvent;
     }
 
     /*
@@ -371,13 +352,8 @@ namespace rock::input_remap_policy
      */
     [[nodiscard]] constexpr bool shouldSuppressNativeTakeEquipAction(const NativeActionSuppressionInput& input)
     {
-        return input.remapEnabled && input.gameplayInputAllowed && !input.menuInputActive && input.eventMatched &&
+        return input.gameplayInputAllowed && !input.menuInputActive && input.eventMatched &&
             input.takeEquipHandEngaged && input.takeEquipTargetEligible;
-    }
-
-    [[nodiscard]] constexpr bool shouldInstallPipboyPauseArbitrationHooks(const bool remapEnabled)
-    {
-        return remapEnabled;
     }
 
     [[nodiscard]] constexpr EdgeTransition evaluateEdgeTransition(bool hadPrevious, std::uint64_t previousPressed,
@@ -394,17 +370,4 @@ namespace rock::input_remap_policy
         };
     }
 
-    [[nodiscard]] constexpr Decision evaluate(const Input& input, const Settings& settings)
-    {
-        Decision decision{};
-
-        const auto grabMask = isAllowedGrabButtonId(settings.grabButtonId) ? buttonMask(settings.grabButtonId) : 0;
-
-        decision.grabHeld = grabMask != 0 && (input.rawPressed & grabMask) != 0;
-        decision.grabPressed =
-            grabMask != 0 && (input.rawPressed & grabMask) != 0 && (input.previousRawPressed & grabMask) == 0;
-        decision.grabReleased =
-            grabMask != 0 && (input.rawPressed & grabMask) == 0 && (input.previousRawPressed & grabMask) != 0;
-        return decision;
-    }
 }

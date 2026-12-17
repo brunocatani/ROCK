@@ -2038,7 +2038,6 @@ namespace rock
                     _equipped.handlingSettings.gripZoneEquipSettleSeconds);
             const bool heldWeaponEquipRequested =
                 input_remap_policy::shouldRequestHeldWeaponEquip(input_remap_policy::HeldWeaponEquipInput{
-                    .remapEnabled = true,
                     .gameplayInputAllowed = true,
                     .menuInputActive = input_remap_runtime::isMenuInputActive(),
                     .heldWeaponAtFrameStart = heldWeaponAtFrameStart,

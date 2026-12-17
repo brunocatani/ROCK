@@ -127,9 +127,9 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            constexpr std::uint64_t triggerButtonMask = 1ull << input_remap_policy::kOpenVrSteamVrTriggerButtonId;
-            constexpr std::size_t triggerAxisIndex = static_cast<std::size_t>(
-                input_remap_policy::kOpenVrSteamVrTriggerButtonId - input_remap_policy::kOpenVrAxisButtonBase);
+            constexpr std::uint64_t triggerButtonMask =
+                button_layout_policy::bit(button_layout_policy::kTriggerBit);
+            constexpr std::size_t triggerAxisIndex = button_layout_policy::kTriggerAxis;
 
             if (hand == input_remap_policy::Hand::Right) {
                 const auto& leftTracker = s_controllers[controllerIndex(input_remap_policy::Hand::Left)];
@@ -344,8 +344,7 @@ namespace rock::input_remap_runtime
             static_assert(sizeof(state->rAxis[0]) == sizeof(axes));
             std::memcpy(&axes, &state->rAxis[0], sizeof(axes));
             tracker.thumbstickAxes.store(axes, std::memory_order_release);
-            constexpr std::size_t triggerAxisIndex = static_cast<std::size_t>(
-                input_remap_policy::kOpenVrSteamVrTriggerButtonId - input_remap_policy::kOpenVrAxisButtonBase);
+            constexpr std::size_t triggerAxisIndex = button_layout_policy::kTriggerAxis;
             tracker.triggerAxisX.store(state->rAxis[triggerAxisIndex].x, std::memory_order_release);
             tracker.triggerAxisY.store(state->rAxis[triggerAxisIndex].y, std::memory_order_release);
             tracker.sampleTickMilliseconds.store(GetTickCount64(), std::memory_order_release);
@@ -430,7 +429,7 @@ namespace rock::input_remap_runtime
         // down when the reservation starts stays the game's.
         [[nodiscard]] std::uint64_t reservedStickClickGameMask(bool isLeft, std::uint64_t pressed) noexcept
         {
-            constexpr auto stick = 1ull << 32;
+            constexpr auto stick = button_layout_policy::bit(button_layout_policy::kStickBit);
             const auto bit = isLeft ? 1u : 2u;
             if (!(pressed & stick)) {
                 s_stickClickGameDown.fetch_and(~bit, std::memory_order_acq_rel);
@@ -476,12 +475,13 @@ namespace rock::input_remap_runtime
             if (stateValid && !blockingMenu && !bypassed()) {
                 const auto reloadMask = physical_reload_input::gameMask(isLeft, state->ulButtonPressed);
                 const auto supportMask = support_trigger_input::gameMask(isLeft, state->ulButtonPressed);
-                const auto secondaryMask = secondaryOwnsTrigger(hand) ? (1ull << 33) : 0ull;
+                constexpr auto triggerMask = button_layout_policy::bit(button_layout_policy::kTriggerBit);
+                const auto secondaryMask = secondaryOwnsTrigger(hand) ? triggerMask : 0ull;
                 const auto mask = reloadMask | supportMask | secondaryMask;
                 state->ulButtonPressed &= ~mask;
                 state->ulButtonTouched &= ~mask;
-                if (mask & (1ull << 33)) {
-                    state->rAxis[1] = {};
+                if (mask & triggerMask) {
+                    state->rAxis[button_layout_policy::kTriggerAxis] = {};
                 }
                 // The click only: the stick's touch and axes stay the game's.
                 state->ulButtonPressed &= ~stickMask;

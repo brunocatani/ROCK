@@ -3,6 +3,7 @@
 #include <mutex>
 #include "api/ProviderLeasePolicy.h"
 #include "api/ProviderRuntimeServices.h"
+#include "physics-interaction/input/ButtonLayoutPolicy.h"
 #include "physics-interaction/input/InputRemapRuntime.h"
 
 namespace rock::support_trigger_input
@@ -159,7 +160,7 @@ namespace rock::support_trigger_input
 
     std::uint64_t gameMask(bool left, std::uint64_t pressed) noexcept
     {
-        constexpr auto trigger = 1ull << 33;
+        constexpr auto trigger = button_layout_policy::bit(button_layout_policy::kTriggerBit);
         if (!(pressed & trigger))
             drainMask.fetch_and(~(left ? 1u : 2u), std::memory_order_acq_rel);
         return blocked(left) ? trigger : 0;

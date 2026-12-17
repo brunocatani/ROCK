@@ -70,6 +70,8 @@ namespace rock::button_layout_policy
     inline constexpr float kPadCenterRadius = 0.4f;
 
     [[nodiscard]] constexpr std::uint64_t bit(int index) noexcept { return std::uint64_t{ 1 } << index; }
+    inline constexpr std::uint64_t kLogicalButtonsMask =
+        bit(kUpperFaceBit) | bit(kGripBit) | bit(kLowerFaceBit) | bit(kStickBit) | bit(kTriggerBit);
 
     struct HandLayout
     {

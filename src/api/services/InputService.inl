@@ -29,7 +29,7 @@
 
         const auto leftChord = request.chordButtons[0];
         const auto rightChord = request.chordButtons[1];
-        constexpr auto allowedButtons = (1ull << 1) | (1ull << 2) | (1ull << 7) | (1ull << 32) | (1ull << 33);
+        constexpr auto allowedButtons = rock::button_layout_policy::kLogicalButtonsMask;
         if (hasHandInputSuppressionFlag(request.flags, ::rock::api::input::HandInputSuppressionFlag::ReserveButtonChord) &&
             (((leftChord | rightChord) & ~allowedButtons) != 0 ||
              !(requestHand == api::Hand::Left ? leftChord : rightChord))) {

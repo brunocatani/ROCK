@@ -412,7 +412,6 @@ namespace rock::input_remap_runtime
             bool suppressionEnabled, bool eventMatched)
         {
             return input_remap_policy::NativeActionSuppressionInput{
-                .remapEnabled = true,
                 .suppressionEnabled = suppressionEnabled,
                 .gameplayInputAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire),
                 .menuInputActive = isInputBlockingMenuActive(),
@@ -545,7 +544,6 @@ namespace rock::input_remap_runtime
         {
             return input_remap_policy::shouldSuppressLegacyPipboyTriggerOpen(
                 input_remap_policy::LegacyPipboyTriggerOpenInput{
-                    .remapEnabled = true,
                     .pipboyMenuOpen = s_pipboyMenuOpen.load(std::memory_order_acquire),
                     .eventMatched = eventNameMatches(event, kNativeEventWandTrigger),
                     .secondaryWandEvent = isSecondaryWandInputEvent(event),
@@ -576,7 +574,6 @@ namespace rock::input_remap_runtime
             const bool firingHandIsPrimaryHand = routing.slotZeroReloadsWith(primaryHandIsLeft);
             const bool route =
                 input_remap_policy::shouldRouteFiringHandActivateReload(input_remap_policy::NativeActivateReloadInput{
-                    .remapEnabled = true,
                     .gameplayInputAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire),
                     .menuInputActive = isInputBlockingMenuActive(),
                     .weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire),

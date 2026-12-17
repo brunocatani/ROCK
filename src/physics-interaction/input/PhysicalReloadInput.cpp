@@ -4,6 +4,7 @@
 #include <utility>
 #include "api/ProviderLeasePolicy.h"
 #include "api/ProviderRuntimeServices.h"
+#include "physics-interaction/input/ButtonLayoutPolicy.h"
 
 namespace rock::physical_reload_input
 {
@@ -253,7 +254,8 @@ namespace rock::physical_reload_input
 
     std::uint64_t gameMask(bool left, std::uint64_t rawPressed) noexcept
     {
-        constexpr std::uint64_t button = 1ull << 7, trigger = 1ull << 33;
+        constexpr std::uint64_t button = button_layout_policy::bit(button_layout_policy::kLowerFaceBit),
+                                trigger = button_layout_policy::bit(button_layout_policy::kTriggerBit);
         const auto bit = left ? 1u : 2u;
         if (!(rawPressed & button))
             drainMask.fetch_and(~bit, std::memory_order_acq_rel);
