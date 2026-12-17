@@ -724,7 +724,6 @@ namespace rock
         RE::NiTransform rootBodyLocal{};
         RE::NiPoint3 selectedGripPointLocal{};
         RE::NiPoint3 selectedPivotBBodyLocalGame{};
-        std::vector<GrabLocalTriangle> fingerPoseLocalMeshTriangles{};
         bool clearExternalOnFailure = false;
     };
 

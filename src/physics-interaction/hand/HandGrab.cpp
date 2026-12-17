@@ -715,7 +715,6 @@ namespace rock
         auto& grabMeshTriangles = meshExtraction.meshTriangles;
         auto& grabSurfaceTriangles = meshExtraction.surfaceTriangles;
         auto& grabLocalMeshTriangles = meshExtraction.objectLocalTriangles;
-        std::vector<GrabLocalTriangle> grabFingerPoseLocalMeshTriangles;
         extractGrabMeshEvidence(world, objectBodyId, rootNode, collidableNode, meshSourceNode, handPocketOnlyGrab,
             !authoredBodyOwnerVerified, meshExtraction);
         meshSourceNode = meshExtraction.meshSourceNode;
@@ -1026,7 +1025,6 @@ namespace rock
                 }
                 return GrabAttemptResult::Rejected;
             }
-            grabFingerPoseLocalMeshTriangles = std::move(bodyFrameCapture.fingerPoseLocalMeshTriangles);
 
             const GrabRollbackAction seatRollback{
                 .context = &grabPreparationTransaction,

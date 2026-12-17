@@ -512,7 +512,6 @@ namespace rock
         auto& selectedGripPointLocal = outCapture.selectedGripPointLocal;
         auto& selectedPivotBBodyLocalGame = outCapture.selectedPivotBBodyLocalGame;
         std::vector<TriangleData> grabFingerPoseMeshTriangles;
-        auto& grabFingerPoseLocalMeshTriangles = outCapture.fingerPoseLocalMeshTriangles;
         palmPos = computeGrabPalmPointWorldFromHandBasis(handWorldTransform, _isLeft);
         if (!tryGetGrabAuthorityBodyWorldTransform(world, objectBodyId, grabBodyWorldAtGrab)) {
             ROCK_LOG_ERROR(Hand, "{} hand GRAB FAILED: native grab BODY frame unreadable bodyId={} formID={:08X}",
@@ -572,11 +571,14 @@ namespace rock
             rootNode ? computeRuntimeBodyLocalTransform(rootNode->world, grabBodyWorldAtGrab) : makeIdentityTransform();
         selectedGripPointLocal = transform_math::worldPointToLocal(objectWorldTransform, grabGripPoint);
         selectedPivotBBodyLocalGame = transform_math::worldPointToLocal(grabBodyWorldAtGrab, grabGripPoint);
+        _grabFrame.localMeshTriangles.clear();
+        _grabFrame.contactMeshCache.clear();
+        _grabFrame.fingerPoseLocalMeshTriangles.clear();
         if (!input.authoredSeatPrepared && !grabMeshTriangles.empty()) {
             grabFingerPoseMeshTriangles = selectNearestGrabFingerPoseTriangles(mesh.surfaceTriangles, grabGripPoint,
                 kMaxGrabRuntimeFingerPoseTriangles, mesh.queryIndex);
             cacheTrianglesInLocalSpace(grabFingerPoseMeshTriangles, objectWorldTransform,
-                grabFingerPoseLocalMeshTriangles);
+                _grabFrame.fingerPoseLocalMeshTriangles);
             if (grabFingerPoseMeshTriangles.size() != grabMeshTriangles.size()) {
                 ROCK_LOG_DEBUG(Hand,
                     "{} hand MESH FINGER POSE TRIANGLES: sourceTris={} localTris={} center=({:.1f},{:.1f},{:.1f})",
@@ -584,9 +586,6 @@ namespace rock
                     grabGripPoint.y, grabGripPoint.z);
             }
         }
-        _grabFrame.localMeshTriangles.clear();
-        _grabFrame.contactMeshCache.clear();
-        _grabFrame.fingerPoseLocalMeshTriangles.clear();
         _grabFrame.gripEvidence.gripEvidenceLocal = selectedGripPointLocal;
         _grabFrame.gripEvidence.gripNormalLocal = grabSurfaceHit.valid
             ? transform_math::worldVectorToLocal(objectWorldTransform, grabSurfaceHit.normal)
@@ -622,9 +621,6 @@ namespace rock
         if (!grabLocalMeshTriangles.empty()) {
             _grabFrame.localMeshTriangles = grabLocalMeshTriangles;
             _grabFrame.contactMeshCache.clear();
-        }
-        if (!grabFingerPoseLocalMeshTriangles.empty()) {
-            _grabFrame.fingerPoseLocalMeshTriangles = grabFingerPoseLocalMeshTriangles;
         }
         _grabFrame.hasMeshPoseData =
             !_grabFrame.localMeshTriangles.empty() || !_grabFrame.fingerPoseLocalMeshTriangles.empty();
