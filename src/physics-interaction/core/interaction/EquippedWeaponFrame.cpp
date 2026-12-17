@@ -354,14 +354,13 @@ namespace rock
 
     EquippedWeaponTransitionCoordinator::PendingGrip PhysicsInteraction::equippedWeaponContinuity() const
     {
-        return _equipped.continuityGrip;
+        return _equipped.transition.continuityGrip();
     }
 
     void PhysicsInteraction::restoreEquippedWeaponContinuity(
         const EquippedWeaponTransitionCoordinator::PendingGrip& grip)
     {
-        _equipped.continuityGrip = grip;
-        _equipped.gripResumePending = grip.pending;
+        _equipped.transition.suspendGripContinuity(grip);
         if (grip.pending) {
             ROCK_LOG_INFO(Weapon, "Equipped grip suspended form={:08X} hand={} paired={} support={} secondSupport={}",
                 grip.targetWeaponFormID, grip.isLeft ? "left" : "right", grip.pairedGrips.valid(),
@@ -383,17 +382,16 @@ namespace rock
                 (!grip.targetWeaponInstanceData || !request.instance ||
                     grip.targetWeaponInstanceData == request.instance);
         };
-        auto& grip = _equipped.continuityGrip;
+        auto& grip = _equipped.transition.continuityGrip();
         const bool manual = _twoHandedGrip.isManualOwnershipActive();
         const char* refused = nullptr;
         const char* applied = menu ? "applied-on-menu-exit" : "applied";
         if (request.attach) {
             // In a menu: the carry saved when it opened. After a menu that
             // equipped the weapon: the carry ROCK started for it since.
-            auto carry = menu ? (grip.pending ? grip : _equipped.nativeCarryCapture)
-                : manual      ? grip
-                              : _equipped.nativeCarryCapture;
-            const bool settling = !menu && (_equipped.gripResumePending || _equipped.transition.pendingGrip().pending);
+            auto carry = _equipped.transition.selectPipboyAttachCarry(menu, manual);
+            const bool settling =
+                !menu && (_equipped.transition.isGripResumePending() || _equipped.transition.pendingGrip().pending);
             if (!carry.pending || !sameItem(carry) || settling) {
                 // The weapon may still be moving: equipped in this menu, or
                 // promoted from the second slot once it closes.
@@ -422,7 +420,7 @@ namespace rock
                 if (!menu && manual)
                     _twoHandedGrip.reset();
                 grip = carry;
-                _equipped.gripResumePending = true;
+                _equipped.transition.setGripResumePending(true);
             }
         } else if (!menu || !grip.pending || !sameItem(grip) || !grip.pairedGrips.valid()) {
             refused = "no-support-to-detach";
@@ -582,7 +580,7 @@ namespace rock
         setPoseBlocked(view.weapon != nullptr);
         // The native drawn state can drop inside menus; the equipped item decides.
         auto* node = view.weapon ? resolveEquippedWeaponInteractionNodeDirect() : nullptr;
-        const auto& carry = _equipped.continuityGrip.pending ? _equipped.continuityGrip : _equipped.nativeCarryCapture;
+        const auto& carry = _equipped.transition.activeCarryCapture();
         const bool carried = carry.pending && view.weapon && view.weapon->formID == carry.targetWeaponFormID;
         /*
          * A weapon equipped inside this menu while the game runs (the wrist
@@ -861,17 +859,15 @@ namespace rock
 
     void PhysicsInteraction::captureEquippedWeaponContinuity()
     {
-        if (_equipped.gripResumePending || runtime_state::currentFrame().localMenuBlocking)
+        if (_equipped.transition.isGripResumePending() || runtime_state::currentFrame().localMenuBlocking)
             return;
         auto snapshot = _equipped.transition.pendingGrip();
         if (snapshot.pending) {
-            _equipped.continuityGrip = snapshot;
-            _equipped.nativeCarryCapture = {};
+            _equipped.transition.recordManualContinuityCapture(snapshot);
             return;
         }
         if (_twoHandedGrip.isHandsFreeRetained()) {
-            _equipped.continuityGrip = {};
-            _equipped.nativeCarryCapture = {};
+            _equipped.transition.clearContinuityCaptures();
             _equipped.resumeAwaitingHold = {};
             return;
         }
@@ -880,7 +876,7 @@ namespace rock
         snapshot.targetWeaponFormID = weapon ? weapon->formID : 0u;
         snapshot.targetWeaponInstanceData = reinterpret_cast<std::uintptr_t>(currentEquippedWeaponInstanceData(weapon));
         if (!_equipped.transition.observedItemMatches(snapshot.targetWeaponFormID, snapshot.targetWeaponInstanceData)) {
-            _equipped.continuityGrip = {};
+            _equipped.transition.continuityGrip() = {};
             return;
         }
         weapon_grip_transfer::HandGrip firing{};
@@ -899,14 +895,11 @@ namespace rock
         // Keep no scene pointers or world transforms. This is sampled after
         // grip decisions, while the outgoing nodes and controller frame live.
         if (!manualCarry) {
-            _equipped.continuityGrip = {};
             _equipped.resumeAwaitingHold = {};
-            _equipped.nativeCarryCapture =
-                snapshot.pending ? snapshot : EquippedWeaponTransitionCoordinator::PendingGrip{};
+            _equipped.transition.recordNativeCarryCapture(snapshot);
             return;
         }
-        _equipped.nativeCarryCapture = {};
-        _equipped.continuityGrip = snapshot;
+        _equipped.transition.recordManualContinuityCapture(snapshot);
         if (!snapshot.pending) {
             ROCK_LOG_SAMPLE_WARN(Weapon, 2000,
                 "Equipped menu-carry continuity capture unavailable form={:08X} hand={} reason={} instance={:#x}",
@@ -972,7 +965,7 @@ namespace rock
             nativeGunState == static_cast<std::uint32_t>(RE::GUN_STATE::kReloading);
         RE::NiTransform leftCarrySolvedWeaponWorld{};
         if (runtime.localMenuBlocking && !_equipped.menuReconcilePending) {
-            restoreEquippedWeaponContinuity(_equipped.continuityGrip);
+            restoreEquippedWeaponContinuity(_equipped.transition.continuityGrip());
             cancelEquippedWeaponTransfersForMenu();
         }
         applyPipboySupportRequest();
@@ -992,7 +985,7 @@ namespace rock
             .localSkeletonReady = runtime.localSkeletonReady,
             .menuBlocking = runtime.localMenuBlocking,
             .compatibilityBlocking = runtime.compatibilityConfigBlocking,
-            .gripSuspended = _equipped.gripResumePending,
+            .gripSuspended = _equipped.transition.isGripResumePending(),
             .nativeWeaponState = nativeWeaponState,
             .nativeWeaponAnimationActive = nativeWeaponAnimationActive,
             // Read one frame behind the grip solve by design: this update
@@ -1114,22 +1107,14 @@ namespace rock
     equipped_weapon_roster::Roster PhysicsInteraction::equippedWeaponRoster() const
     {
         using equipped_weapon_roster::handFor;
-        const auto& pending = _equipped.transition.pendingGrip();
         const bool sessionFiringLeft = _twoHandedGrip.isFiringHandLeft();
         bool firingLeft = sessionFiringLeft;
-        if (pending.pending) {
+        if (_equipped.transition.pendingGrip().pending) {
             auto* weapon = currentEquippedWeaponForm();
-            firingLeft = equipped_weapon_transition_policy::resolveFiringHandIsLeft(sessionFiringLeft,
-                weapon ? weapon->GetFormID() : 0u,
-                reinterpret_cast<std::uintptr_t>(currentEquippedWeaponInstanceData(weapon)),
-                {
-                    .pending = pending.pending,
-                    .isLeft = pending.supportGrip.validCarry() ? !pending.isLeft : pending.isLeft,
-                    .formID = pending.targetWeaponFormID,
-                    .instanceData = pending.targetWeaponInstanceData,
-                    .previousFormID = pending.previousWeaponFormID,
-                    .previousInstanceData = pending.previousWeaponInstanceData,
-                });
+            firingLeft = _equipped.transition
+                             .resolvePendingFiringHand(sessionFiringLeft, weapon ? weapon->GetFormID() : 0u,
+                                 reinterpret_cast<std::uintptr_t>(currentEquippedWeaponInstanceData(weapon)), false)
+                             .second;
         }
         const auto grips = _twoHandedGrip.getGripOccupancy();
         equipped_weapon_roster::Facts facts{};
@@ -1450,12 +1435,8 @@ namespace rock
         const auto observedEquippedWeaponInstanceData = w.observedEquippedWeaponInstanceData;
         auto& equipGrip = _equipped.transition.pendingGrip();
 
-        const bool pendingGripMatches = equipGrip.pending &&
-            (equipGrip.targetWeaponFormID == 0 ||
-                equipped_weapon_transition_policy::matchesExpectedIdentity(observedEquippedWeaponFormID,
-                    observedEquippedWeaponInstanceData, equipGrip.targetWeaponFormID,
-                    equipGrip.targetWeaponInstanceData, equipGrip.previousWeaponFormID,
-                    equipGrip.previousWeaponInstanceData));
+        const bool pendingGripMatches =
+            _equipped.transition.pendingGripMatchesWeapon(observedEquippedWeaponFormID, observedEquippedWeaponInstanceData);
         // Primary firing hand when no physical grab chose one: opposite
         // the second weapon; else the hand of the Pip-Boy equip or move
         // that gave this exact item a hand; else the default hand.
@@ -1474,7 +1455,7 @@ namespace rock
             equipGrip = {};
         }
         const bool handSpecificOwnership = _twoHandedGrip.isManualOwnershipActive() ||
-            _equipped.transition.heldTransfer().active() || _equipped.gripResumePending ||
+            _equipped.transition.heldTransfer().active() || _equipped.transition.isGripResumePending() ||
             (pendingGripMatches &&
                 (equipGrip.menuResume || equipGrip.source == StartSource::HeldWeaponEquip ||
                     equipGrip.source == StartSource::InventoryEquip));
@@ -1560,29 +1541,14 @@ namespace rock
     // else the grip's current firing hand.
     void PhysicsInteraction::resolveEquippedWeaponFiringHand(EquippedWeaponFrameWork& w)
     {
-        const auto& pendingGrip = _equipped.transition.pendingGrip();
-        const auto pendingFiringHandIsLeft = [&]() {
-            const bool matches = pendingGrip.pending &&
-                (pendingGrip.targetWeaponFormID == 0 ||
-                    equipped_weapon_transition_policy::matchesExpectedIdentity(w.observedEquippedWeaponFormID,
-                        w.observedEquippedWeaponInstanceData, pendingGrip.targetWeaponFormID,
-                        pendingGrip.targetWeaponInstanceData, pendingGrip.previousWeaponFormID,
-                        pendingGrip.previousWeaponInstanceData));
-            const bool firingLeft = matches
-                ? (pendingGrip.supportGrip.validCarry() ? !pendingGrip.isLeft : pendingGrip.isLeft)
-                : _twoHandedGrip.isFiringHandLeft();
-            return std::pair{ matches, firingLeft };
-        };
+        const auto [pendingMatches, firingHandIsLeft] = _equipped.transition.resolvePendingFiringHand(
+            _twoHandedGrip.isFiringHandLeft(), w.observedEquippedWeaponFormID, w.observedEquippedWeaponInstanceData);
 
         const bool equippedWeaponShoulderStashActive =
             equipped_weapon_drop_policy::equippedWeaponShoulderStashAvailable(
                 _equipped.handlingSettings.equippedWeaponShoulderStashEnabled);
-        const bool shoulderFiringHandIsLeft = pendingFiringHandIsLeft().second;
         w.shoulderFrame = advanceEquippedWeaponShoulderCoordinator(w.frame, equippedWeaponShoulderStashActive,
-            w.inputBlockingMenuActive, w.prepared.weaponNode, w.currentEquippedWeaponOwnershipKey,
-            shoulderFiringHandIsLeft);
-
-        const auto [pendingMatches, firingHandIsLeft] = pendingFiringHandIsLeft();
+            w.inputBlockingMenuActive, w.prepared.weaponNode, w.currentEquippedWeaponOwnershipKey, firingHandIsLeft);
         w.pendingPrimaryStartMatchesCurrentWeapon = pendingMatches;
         w.firingHandIsLeft = firingHandIsLeft;
         w.supportHandIsLeft = !firingHandIsLeft;
@@ -2544,7 +2510,7 @@ namespace rock
         // A pending equip, resume or transfer has not settled yet.
         if (!w.inputBlockingMenuActive && !w.primaryWeaponRemovedThisFrame &&
             runtime_state::currentFrame().weaponDrawn && w.observedEquippedWeaponFormID &&
-            !_equipped.transition.pendingGrip().pending && !_equipped.gripResumePending &&
+            !_equipped.transition.pendingGrip().pending && !_equipped.transition.isGripResumePending() &&
             !_equipped.transition.heldTransfer().active() && !_twoHandedGrip.isHandsFreeRetained()) {
             const bool partCarry = _twoHandedGrip.isPartCarryActive();
             const bool firingLeft = _twoHandedGrip.isManualOwnershipActive() && _twoHandedGrip.isFiringHandLeft();
@@ -2989,12 +2955,9 @@ namespace rock
         // Prepare the accepted left firing seat before acquisition. Waiting
         // for the live firing role would require right-hand alignment first,
         // which an outgoing loose weapon correctly prevents.
-        const bool pendingLeftFiringGrip = pendingGrip.pending && pendingGrip.isLeft &&
-            !pendingGrip.supportGrip.validCarry() &&
-            equipped_weapon_transition_policy::matchesExpectedIdentity(equippedWeapon ? equippedWeapon->formID : 0u,
-                reinterpret_cast<std::uintptr_t>(equippedInstance), pendingGrip.targetWeaponFormID,
-                pendingGrip.targetWeaponInstanceData, pendingGrip.previousWeaponFormID,
-                pendingGrip.previousWeaponInstanceData);
+        const bool pendingLeftFiringGrip = pendingGrip.isLeft && !pendingGrip.supportGrip.validCarry() &&
+            _equipped.transition.pendingGripMatchesWeapon(equippedWeapon ? equippedWeapon->formID : 0u,
+                reinterpret_cast<std::uintptr_t>(equippedInstance), false);
         const auto* effectiveWeaponData = equippedInstance
             ? static_cast<const RE::TESObjectWEAP::InstanceData*>(equippedInstance)
             : equippedWeapon ? &equippedWeapon->weaponData
@@ -3034,7 +2997,7 @@ namespace rock
                 // lease (the full reload path) suspends that owner.
                 .nativeReloadAuthorityActive =
                     (nativeAuthorityFlags & authored_weapon_grip_capture_policy::kWeapon) != 0,
-                .conflictingWeaponTransformAuthorityActive = _equipped.gripResumePending ||
+                .conflictingWeaponTransformAuthorityActive = _equipped.transition.isGripResumePending() ||
                     _equipped.transition.pendingGrip().menuResume ||
                     _twoHandedGrip.blocksAuthoredPrimaryGripWeaponAlignment(),
                 .weaponVisualReturnActive = _twoHandedGrip.isWeaponVisualReturnActive(),

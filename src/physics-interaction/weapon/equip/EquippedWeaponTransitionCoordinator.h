@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <utility>
 
 namespace rock
 {
@@ -151,6 +152,79 @@ namespace rock
 
         [[nodiscard]] const PendingGrip& pendingGrip() const noexcept { return _pendingGrip; }
 
+        [[nodiscard]] bool pendingGripMatchesWeapon(std::uint32_t currentFormID, std::uintptr_t currentInstanceData,
+            bool allowWildcardTargetForm = true) const noexcept
+        {
+            if (!_pendingGrip.pending) {
+                return false;
+            }
+            if (allowWildcardTargetForm && _pendingGrip.targetWeaponFormID == 0) {
+                return true;
+            }
+            return equipped_weapon_transition_policy::matchesExpectedIdentity(currentFormID, currentInstanceData,
+                _pendingGrip.targetWeaponFormID, _pendingGrip.targetWeaponInstanceData,
+                _pendingGrip.previousWeaponFormID, _pendingGrip.previousWeaponInstanceData);
+        }
+
+        [[nodiscard]] std::pair<bool, bool> resolvePendingFiringHand(bool currentFiringHandIsLeft,
+            std::uint32_t currentFormID, std::uintptr_t currentInstanceData,
+            bool allowWildcardTargetForm = true) const noexcept
+        {
+            const bool matches = pendingGripMatchesWeapon(currentFormID, currentInstanceData, allowWildcardTargetForm);
+            const bool firingLeft = matches
+                ? (_pendingGrip.supportGrip.validCarry() ? !_pendingGrip.isLeft : _pendingGrip.isLeft)
+                : currentFiringHandIsLeft;
+            return { matches, firingLeft };
+        }
+
+        [[nodiscard]] const PendingGrip& continuityGrip() const noexcept { return _continuityGrip; }
+
+        [[nodiscard]] PendingGrip& continuityGrip() noexcept { return _continuityGrip; }
+
+        [[nodiscard]] const PendingGrip& nativeCarryCapture() const noexcept { return _nativeCarryCapture; }
+
+        [[nodiscard]] bool isGripResumePending() const noexcept { return _gripResumePending; }
+
+        void setGripResumePending(bool pending) noexcept { _gripResumePending = pending; }
+
+        void suspendGripContinuity(const PendingGrip& grip) noexcept
+        {
+            _continuityGrip = grip;
+            _gripResumePending = grip.pending;
+        }
+
+        void armGripResumeFromContinuity() noexcept { _gripResumePending = _continuityGrip.pending; }
+
+        void recordManualContinuityCapture(const PendingGrip& snapshot) noexcept
+        {
+            _continuityGrip = snapshot;
+            _nativeCarryCapture = {};
+        }
+
+        void recordNativeCarryCapture(const PendingGrip& snapshot) noexcept
+        {
+            _continuityGrip = {};
+            _nativeCarryCapture = snapshot.pending ? snapshot : PendingGrip{};
+        }
+
+        void clearContinuityCaptures() noexcept
+        {
+            _continuityGrip = {};
+            _nativeCarryCapture = {};
+        }
+
+        [[nodiscard]] const PendingGrip& activeCarryCapture() const noexcept
+        {
+            return _continuityGrip.pending ? _continuityGrip : _nativeCarryCapture;
+        }
+
+        [[nodiscard]] PendingGrip selectPipboyAttachCarry(bool menu, bool manual) const noexcept
+        {
+            return menu   ? activeCarryCapture()
+                : manual  ? _continuityGrip
+                          : _nativeCarryCapture;
+        }
+
         [[nodiscard]] const held_weapon_transfer::State& heldTransfer() const noexcept { return _heldTransfer; }
 
         [[nodiscard]] const held_weapon_transfer::State* inventoryTransferResult(std::uint64_t sequence) const noexcept
@@ -237,6 +311,11 @@ namespace rock
         held_weapon_transfer::State _heldTransfer{};
         held_weapon_transfer::State _completedInventoryTransfer{};
         PendingGrip _pendingGrip{};
+        PendingGrip _continuityGrip{};
+        // Native carry resumes natively after a menu; this capture is only
+        // the base a Pip-Boy support attach turns into a two-handed resume.
+        PendingGrip _nativeCarryCapture{};
+        bool _gripResumePending{ false };
         RE::NiPointer<RE::NiAVObject> _pendingNativeCull{};
         // An inventory equip has no loose model to bridge: its native model
         // stays culled (_pendingNativeCull) until the same native handoff a

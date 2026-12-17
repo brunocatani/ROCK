@@ -529,7 +529,7 @@ namespace rock
             bipod_frozen_retirement::cancelForWorldLoss();
         _bipodRetirementVisual.release("physics-shutdown");
         _bipodRetirementHandle = {};
-        _equipped.gripResumePending = _equipped.continuityGrip.pending;
+        _equipped.transition.armGripResumeFromContinuity();
         weapon_transition_animation_acceleration::cancel("physics-shutdown");
         grip_zone_indicators::Clear();
         debug::ShutdownShapePipeline();

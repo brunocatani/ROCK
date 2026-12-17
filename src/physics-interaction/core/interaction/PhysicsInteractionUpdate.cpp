@@ -949,7 +949,7 @@ namespace rock
             native_interaction_service::clear(nullptr, nullptr);
             _lifecycle.cachedHknpWorld = nullptr;
             observeLifecycleFrame(bhk, nullptr, api::core::LifecycleReason::WorldUnavailable);
-            _equipped.gripResumePending = _equipped.continuityGrip.pending;
+            _equipped.transition.armGripResumeFromContinuity();
             interruptInteractionFrame("world-unavailable");
             return;
         }
@@ -963,13 +963,13 @@ namespace rock
 
         if (!physicsWritesAllowedForWorld(hknp)) {
             native_interaction_service::clear(hknp, bhk);
-            _equipped.gripResumePending = _equipped.continuityGrip.pending;
+            _equipped.transition.armGripResumeFromContinuity();
             interruptInteractionFrame("physics-gate-closed");
             return;
         }
         _frame.interruptionGripResetDone = false;
 
-        if (_equipped.gripResumePending && frik_hand_world_authority::hasCalibratedRawHandFrame(false) &&
+        if (_equipped.transition.isGripResumePending() && frik_hand_world_authority::hasCalibratedRawHandFrame(false) &&
             frik_hand_world_authority::hasCalibratedRawHandFrame(true)) {
             /*
              * A Pip-Boy equip in the menu that gave the carried item to the
@@ -980,7 +980,7 @@ namespace rock
              * bench). The directed move then applies as for any equip.
              */
             const auto directed = native_hand_equipment::lastDirectedPrimaryEquip();
-            auto& carry = _equipped.continuityGrip;
+            auto& carry = _equipped.transition.continuityGrip();
             if (carry.pending && directed.pending &&
                 directed.form == carry.targetWeaponFormID && directed.instance == carry.targetWeaponInstanceData &&
                 (directed.left != carry.isLeft || carry.supportGrip.validCarry())) {
@@ -990,7 +990,7 @@ namespace rock
                 carry = {};
                 _equipped.resumeAwaitingHold = {};
             }
-            _equipped.transition.resumeMenuGrip(_equipped.continuityGrip,
+            _equipped.transition.resumeMenuGrip(_equipped.transition.continuityGrip(),
                 _lifecycle.worldGenerationAtomic.load(std::memory_order_acquire),
                 _lifecycle.skeletonGenerationAtomic.load(std::memory_order_acquire));
             const auto& resumed = _equipped.transition.pendingGrip();
@@ -1004,12 +1004,12 @@ namespace rock
                             _equipped.handlingSettings.weaponGrabMode, firing);
                 }
             }
-            _equipped.gripResumePending = false;
+            _equipped.transition.setGripResumePending(false);
         }
 
         const bool forceBareFistRecheck = _equipped.menuReconcilePending;
         if (_equipped.menuReconcilePending && !_equipped.transition.pendingGrip().menuResume &&
-            !_equipped.gripResumePending && !_equipped.transition.heldTransfer().active()) {
+            !_equipped.transition.isGripResumePending() && !_equipped.transition.heldTransfer().active()) {
             const bool firingHandIsLeft = equippedWeaponRoster().slotZeroGrips(true).firingGripActive;
             const auto detachDecision = resolveEquippedWeaponDetachDecision(_equipped.handlingSettings);
             const bool primaryGrabHeld =

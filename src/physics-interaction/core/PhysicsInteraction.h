@@ -1036,10 +1036,6 @@ namespace rock
             bool handlingModeReconcilePending{ false };
             bool menuReconcilePending = false;
             std::uint64_t defaultEquipObservedOwnershipKey{ 0 };
-            EquippedWeaponTransitionCoordinator::PendingGrip continuityGrip{};
-            // Native carry resumes natively after a menu; this capture is only
-            // the base a Pip-Boy support attach turns into a two-handed resume.
-            EquippedWeaponTransitionCoordinator::PendingGrip nativeCarryCapture{};
             // The last native weapon state seen and when it began (change
             // trace: the timing of every holster, put-away and draw).
             std::uint32_t tracedNativeWeaponState{ 0xFFFFFFFFu };
@@ -1103,7 +1099,6 @@ namespace rock
             // for the weapon's carry after the menu (bounded).
             std::uint64_t deferredSupportSequence{ 0 };
             float deferredSupportSeconds{ 0.0f };
-            bool gripResumePending{ false };
             std::array<bool, 2> resumeAwaitingHold{};
             // Dedicated stash detector states for the equipped-weapon carry
             // gesture so dwell/hysteresis never mixes with a loose object
