@@ -423,6 +423,9 @@ namespace rock::function_binding_policy
             double releasedAt{ 0.0 };
             // Functions this press may still become.
             std::uint32_t candidates{ 0 };
+            // Held functions this control activated, indexed by presentSide, so
+            // hand flips or eligibility loss always release them.
+            std::array<std::uint32_t, 2> activeHeld{};
         };
 
         struct FunctionState
@@ -568,7 +571,20 @@ namespace rock::function_binding_policy
                     if (predicate(entries[i])) bits |= functionBit(entries[i].function);
                 return bits;
             };
+            std::array<std::uint32_t, 2> entryBitsBySide{};
+            for (std::size_t i = 0; i < count; ++i) {
+                entryBitsBySide[presentSide(entries[i].function, isLeft)] |= functionBit(entries[i].function);
+            }
+            const auto releaseAllOwnedHeld = [&] {
+                for (std::size_t pSide = 0; pSide < 2; ++pSide) {
+                    if (control.activeHeld[pSide]) {
+                        releaseHeld(control.activeHeld[pSide], pSide);
+                        control.activeHeld[pSide] = 0;
+                    }
+                }
+            };
             const auto releaseEntries = [&] {
+                releaseAllOwnedHeld();
                 for (std::size_t i = 0; i < count; ++i)
                     releaseHeld(functionBit(entries[i].function), presentSide(entries[i].function, isLeft));
             };
@@ -580,15 +596,30 @@ namespace rock::function_binding_policy
                 return;
             }
 
+            // Release any held function that left this control's active entries
+            // (for example, when firingIsLeft flipped or eligibility dropped on a shared button).
+            for (std::size_t pSide = 0; pSide < 2; ++pSide) {
+                const std::uint32_t orphaned = control.activeHeld[pSide] & ~entryBitsBySide[pSide];
+                if (orphaned) {
+                    releaseHeld(orphaned, pSide);
+                    control.activeHeld[pSide] &= ~orphaned;
+                }
+            }
+
             if (releaseEdge) releaseEntries();
 
             const auto gestureBits = [&](Gesture gesture, std::uint32_t within) {
                 return bitsOf([&](const Entry& entry) { return entry.binding->gesture == gesture; }) & within;
             };
             const auto fire = [&](std::uint32_t functions, bool held) {
-                for (std::size_t i = 0; i < count; ++i)
-                    if (functions & functionBit(entries[i].function))
-                        activate(entries[i].function, presentSide(entries[i].function, isLeft), source, isLeft, held, context.seconds);
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto bit = functionBit(entries[i].function);
+                    if (functions & bit) {
+                        const auto pSide = presentSide(entries[i].function, isLeft);
+                        activate(entries[i].function, pSide, source, isLeft, held, context.seconds);
+                        if (held) control.activeHeld[pSide] |= bit;
+                    }
+                }
             };
             const auto holdThreshold = [&](std::uint32_t holds) {
                 float threshold = 1000.0f;

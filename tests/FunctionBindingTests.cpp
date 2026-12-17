@@ -190,6 +190,27 @@ namespace
                 (out[kRight].functions & fb::functionBit(Function::StickActions)) != 0);
     }
 
+    // Flipping firingIsLeft while a weapon-following held function is down
+    // releases the function instead of leaving it stuck held.
+    void firingHandFlipReleasesHeldBinding()
+    {
+        auto bindings = fb::homeBindings();
+        const auto parsed = fb::parseLegacyBinding("firing hold thumbstick");
+        expect("firing hold thumbstick parsed", parsed.has_value());
+        bindings[static_cast<std::size_t>(Function::Scope)] = *parsed;
+        Rig rig(bindings);
+        rig.context.firingIsLeft = false;
+        rig.set(kRight, Source::Stick, true);
+        (void)rig.step(0.0);
+        auto out = rig.step(0.5);
+        expect("scope activates on right firing hand", pressedWithTag(out[kRight], Slot::LowerFace, Function::Scope));
+        rig.context.firingIsLeft = true;
+        out = rig.step(0.6);
+        expect("scope releases when firing hand flips mid-hold",
+            !out[kLeft].pressed[static_cast<std::size_t>(Slot::LowerFace)] &&
+                !out[kRight].pressed[static_cast<std::size_t>(Slot::LowerFace)]);
+    }
+
     // Grab is per hand: moving the right grip's functions leaves the left grip alone.
     void eachHandStaysIndependent()
     {
@@ -210,6 +231,7 @@ int main()
     useTakesTheWholePress();
     soleTapActsOnPress();
     bypassBlocksUntilRelease();
+    firingHandFlipReleasesHeldBinding();
     eachHandStaysIndependent();
     sharedStickKeepsEveryFunction();
     if (g_failures == 0) std::printf("ROCK function binding tests passed\n");
