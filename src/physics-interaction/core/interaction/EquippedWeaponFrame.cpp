@@ -548,22 +548,27 @@ namespace rock
             bool holding = frame.menuHoldsWeapons() && !frame.frikWeaponAdjustmentOpen;
             if (_equipped.menuHolding && frame.menuHoldsWeapons() && frame.frikWeaponAdjustmentOpen)
                 ROCK_LOG_INFO(Weapon, "MENU_WEAPON_HOLD released: FRIK's weapon adjustment places the weapon");
+            const bool claimedHandHolding = _equipped.menuHoldHandClaim >= 0 &&
+                (_equipped.menuHoldHandClaim == 1 ? _leftHand : _rightHand).isHolding();
             if (holding) {
                 _equipped.menuHoldHandoffSeconds = 0.0f;
             } else if (_equipped.menuHolding && view.weapon && frame.weaponDrawn &&
                 !frame.compatibilityConfigBlocking && !_twoHandedGrip.isLiveGripPresenting() &&
                 // A native reload or an object in the hand keeps the live grip away.
                 !(provider::currentNativeAnimationAuthorityFlags() & authored_weapon_grip_capture_policy::kWeapon) &&
-                !(_equipped.menuHoldHandClaim == 1 ? _leftHand : _rightHand).isHolding()) {
+                !claimedHandHolding) {
                 _equipped.menuHoldHandoffSeconds += frame.deltaSeconds;
                 holding = _equipped.menuHoldHandoffSeconds <= kLiveGripHandoffMaxSeconds;
                 if (!holding)
                     ROCK_LOG_WARN(Weapon, "MENU_WEAPON_HOLD weapon={:08X} live grip absent after {:.2f}s; hold released",
                         view.weapon->formID, _equipped.menuHoldHandoffSeconds);
-            }
-            if (_equipped.menuHolding && !holding && _equipped.menuHoldHandoffSeconds > 0.0f)
+            } else if (_equipped.menuHolding && _equipped.menuHoldHandoffSeconds > 0.0f &&
+                _twoHandedGrip.isLiveGripPresenting()) {
                 ROCK_LOG_INFO(Weapon, "MENU_WEAPON_HOLD weapon={:08X} handed to the live grip after {:.3f}s",
                     view.weapon ? view.weapon->formID : 0u, _equipped.menuHoldHandoffSeconds);
+            }
+            if (!holding)
+                _equipped.menuHoldHandoffSeconds = 0.0f;
             _equipped.menuHolding = holding;
         }
         if (!_equipped.menuHolding) {
