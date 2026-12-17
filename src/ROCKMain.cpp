@@ -259,9 +259,18 @@ namespace
         input_remap_runtime::setRealMeleeWeaponEquipped(false);
         input_remap_runtime::setHandHeldWeapon(false, false);
         input_remap_runtime::setHandHeldWeapon(true, false);
+        input_remap_runtime::setHandInteractionEngaged(false, false);
+        input_remap_runtime::setHandInteractionEngaged(true, false);
+        input_remap_runtime::setHeldObjectFormId(false, 0, false);
+        input_remap_runtime::setHeldObjectFormId(true, 0, false);
         input_remap_runtime::setEquippedWeaponFiringGripInputActive(false);
         input_remap_runtime::setEquippedWeaponPrimaryDetached(false);
+        input_remap_runtime::setEquippedWeaponLeftHandFiringActive(false);
+        input_remap_runtime::setSlotOneTrigger(false, false, false);
+        input_remap_runtime::setWeaponTransferPending(false);
+        input_remap_runtime::setBothHandsHoldWeapons(false);
         input_remap_runtime::setStickClickReserved(false, false);
+        input_remap_runtime::publishWeaponTriggerRouting();
     }
 
     // -----------------------------------------------------------------------
