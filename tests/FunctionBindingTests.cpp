@@ -156,7 +156,10 @@ namespace
         Rig rig(bindings);
         rig.context.bypass = true;
         rig.set(kRight, Source::Grip, true);
-        (void)rig.step(0.0);
+        auto bypassOut = rig.step(0.0);
+        for (std::size_t slot = 0; slot < rock::button_layout_policy::kSlotCount; ++slot) {
+            expect("bypass passes every slot through unsynthesized", !bypassOut[kRight].synthesized[slot]);
+        }
         rig.context.bypass = false;
         auto out = rig.step(0.1);
         expect("a press held from a menu does not act", !out[kRight].pressed[static_cast<std::size_t>(Slot::UpperFace)]);

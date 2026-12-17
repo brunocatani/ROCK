@@ -376,6 +376,10 @@ namespace rock::function_binding_policy
                     recognize(context, samples, isLeft, static_cast<Source>(source), affected);
                 }
             }
+            if (context.bypass) {
+                _functions = {};
+                return output;
+            }
             for (std::size_t side = 0; side < 2; ++side) {
                 const bool isLeft = side == 0;
                 auto& hand = output[side];
