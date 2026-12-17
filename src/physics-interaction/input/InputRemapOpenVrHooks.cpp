@@ -188,23 +188,16 @@ namespace rock::input_remap_runtime
          * logical Quest-layout buttons that ROCK, its consumers and the game
          * read. Identity layouts (the default) return without touching state.
          */
-        void applyButtonLayout(vr::TrackedDeviceIndex_t deviceIndex, vr::VRControllerState_t* state,
+        void applyButtonLayout(const input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
             constexpr auto kIdentity = button_layout_policy::pack({});
-            if (s_buttonLayouts[0].load(std::memory_order_acquire) == kIdentity &&
-                s_buttonLayouts[1].load(std::memory_order_acquire) == kIdentity) {
-                return;
-            }
-            if (!state || stateSize < sizeof(vr::VRControllerState_t)) {
-                return;
-            }
-            input_remap_policy::Hand hand{};
-            if (!resolveControllerHand(deviceIndex, hand)) {
-                return;
-            }
             const auto index = controllerIndex(hand);
-            const auto layout = button_layout_policy::unpack(s_buttonLayouts[index].load(std::memory_order_acquire));
+            const auto packed = s_buttonLayouts[index].load(std::memory_order_acquire);
+            if (packed == kIdentity || !state || stateSize < sizeof(vr::VRControllerState_t)) {
+                return;
+            }
+            const auto layout = button_layout_policy::unpack(packed);
             if (layout.identity()) {
                 return;
             }
@@ -240,15 +233,11 @@ namespace rock::input_remap_runtime
          * presents them; every other control as it physically is. Default
          * bindings return before touching anything.
          */
-        void applyFunctionBindings(vr::TrackedDeviceIndex_t deviceIndex, const vr::VRControllerState_t& physical,
+        void applyFunctionBindings(const input_remap_policy::Hand hand, const vr::VRControllerState_t& physical,
             vr::VRControllerState_t* state, std::uint32_t stateSize)
         {
             if (s_functionBindingsIdentity.load(std::memory_order_acquire) || !state ||
                 stateSize < sizeof(vr::VRControllerState_t)) {
-                return;
-            }
-            input_remap_policy::Hand hand{};
-            if (!resolveControllerHand(deviceIndex, hand)) {
                 return;
             }
             namespace fb = function_binding_policy;
@@ -340,15 +329,10 @@ namespace rock::input_remap_runtime
             }
         }
 
-        void captureControllerState(vr::TrackedDeviceIndex_t deviceIndex, vr::VRControllerState_t* state,
+        void captureControllerState(const input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
             if (!state || stateSize < sizeof(vr::VRControllerState_t)) {
-                return;
-            }
-
-            input_remap_policy::Hand hand{};
-            if (!resolveControllerHand(deviceIndex, hand)) {
                 return;
             }
 
@@ -526,17 +510,35 @@ namespace rock::input_remap_runtime
         }
 
         // The controller layout, then the function bindings on what it presents.
-        void applyLayoutAndBindings(vr::TrackedDeviceIndex_t deviceIndex, vr::VRControllerState_t* state,
+        void applyLayoutAndBindings(const input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
             if (s_functionBindingsIdentity.load(std::memory_order_acquire) || !state ||
                 stateSize < sizeof(vr::VRControllerState_t)) {
-                applyButtonLayout(deviceIndex, state, stateSize);
+                applyButtonLayout(hand, state, stateSize);
                 return;
             }
             const vr::VRControllerState_t physical = *state;
-            applyButtonLayout(deviceIndex, state, stateSize);
-            applyFunctionBindings(deviceIndex, physical, state, stateSize);
+            applyButtonLayout(hand, state, stateSize);
+            applyFunctionBindings(hand, physical, state, stateSize);
+        }
+
+        void processControllerState(vr::TrackedDeviceIndex_t controllerDeviceIndex,
+            vr::VRControllerState_t* controllerState, std::uint32_t controllerStateSize, bool readSucceeded)
+        {
+            if (!readSucceeded) {
+                testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::Failed);
+                return;
+            }
+            input_remap_policy::Hand hand{};
+            if (!resolveControllerHand(controllerDeviceIndex, hand)) {
+                testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::NoHandRole);
+                return;
+            }
+            const auto physical = telemetryRawState(controllerState, controllerStateSize);
+            applyLayoutAndBindings(hand, controllerState, controllerStateSize);
+            captureControllerState(hand, controllerState, controllerStateSize);
+            applyGameControllerStateRemap(hand, controllerState, controllerStateSize, physical);
         }
 
         bool hookedGetControllerState(vr::IVRSystem* system, vr::TrackedDeviceIndex_t controllerDeviceIndex,
@@ -545,20 +547,7 @@ namespace rock::input_remap_runtime
             const auto original = s_originalGetControllerState.load(std::memory_order_acquire);
             const bool result =
                 original ? original(system, controllerDeviceIndex, controllerState, controllerStateSize) : false;
-            if (!result) {
-                testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::Failed);
-            }
-            if (result) {
-                const auto physical = telemetryRawState(controllerState, controllerStateSize);
-                applyLayoutAndBindings(controllerDeviceIndex, controllerState, controllerStateSize);
-                captureControllerState(controllerDeviceIndex, controllerState, controllerStateSize);
-                input_remap_policy::Hand hand{};
-                if (resolveControllerHand(controllerDeviceIndex, hand)) {
-                    applyGameControllerStateRemap(hand, controllerState, controllerStateSize, physical);
-                } else {
-                    testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::NoHandRole);
-                }
-            }
+            processControllerState(controllerDeviceIndex, controllerState, controllerStateSize, result);
             return result;
         }
 
@@ -570,20 +559,7 @@ namespace rock::input_remap_runtime
             const bool result = original ? original(system, origin, controllerDeviceIndex, controllerState,
                                                controllerStateSize, trackedDevicePose)
                                          : false;
-            if (!result) {
-                testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::Failed);
-            }
-            if (result) {
-                const auto physical = telemetryRawState(controllerState, controllerStateSize);
-                applyLayoutAndBindings(controllerDeviceIndex, controllerState, controllerStateSize);
-                captureControllerState(controllerDeviceIndex, controllerState, controllerStateSize);
-                input_remap_policy::Hand hand{};
-                if (resolveControllerHand(controllerDeviceIndex, hand)) {
-                    applyGameControllerStateRemap(hand, controllerState, controllerStateSize, physical);
-                } else {
-                    testbench_telemetry::observeUnobservedRead(testbench_telemetry::UnobservedRead::NoHandRole);
-                }
-            }
+            processControllerState(controllerDeviceIndex, controllerState, controllerStateSize, result);
             return result;
         }
 
