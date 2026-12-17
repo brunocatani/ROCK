@@ -541,6 +541,28 @@ namespace rock::input_remap_runtime
         std::array<std::atomic<bool>, kGameStoppingMenuNames.size()> s_gameStoppingMenuOpen{};
         std::array<std::atomic<bool>, kGameStoppingMenuNames.size()> s_gameStoppingMenuModeOpen{};
         std::array<std::atomic<std::uint32_t>, kGameStoppingMenuNames.size()> s_gameStoppingMenuModeDepth{};
+        // Published on the game/UI thread from RE::ControlMap::contextPriorityStack
+        // so OpenVR polling threads never traverse the unlocked BSTArray.
+        std::atomic<bool> s_blockingInputContextActive{ false };
+
+        void refreshBlockingInputContextFromControlMap()
+        {
+            bool blocked = false;
+            if (auto* controlMap = RE::ControlMap::GetSingleton()) {
+                for (const auto& activeContext : controlMap->contextPriorityStack) {
+                    for (const auto blockedContext : kRemapBlockingInputContexts) {
+                        if (activeContext == blockedContext) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if (blocked) {
+                        break;
+                    }
+                }
+            }
+            s_blockingInputContextActive.store(blocked, std::memory_order_release);
+        }
 
         void publishPipboyMenuOpen(const bool open) { s_pipboyMenuOpen.store(open, std::memory_order_release); }
 
@@ -557,6 +579,7 @@ namespace rock::input_remap_runtime
 
         void publishMenuInputActiveFromTrackedMenus()
         {
+            refreshBlockingInputContextFromControlMap();
             for (std::size_t i = 0; i < kGameStoppingMenuNames.size(); ++i) {
                 if (s_gameStoppingMenuOpen[i].load(std::memory_order_acquire) ||
                     s_gameStoppingMenuModeOpen[i].load(std::memory_order_acquire) ||
@@ -1036,24 +1059,8 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool isGameStoppingMenuInputActive()
         {
-            if (s_menuInputActive.load(std::memory_order_acquire)) {
-                return true;
-            }
-
-            auto* controlMap = RE::ControlMap::GetSingleton();
-            if (!controlMap) {
-                return false;
-            }
-
-            for (const auto& activeContext : controlMap->contextPriorityStack) {
-                for (const auto blockedContext : kRemapBlockingInputContexts) {
-                    if (activeContext == blockedContext) {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return s_menuInputActive.load(std::memory_order_acquire) ||
+                s_blockingInputContextActive.load(std::memory_order_acquire);
         }
 
         [[nodiscard]] bool isInputBlockingMenuActive()
@@ -3444,6 +3451,7 @@ namespace rock::input_remap_runtime
 
     void setGameplayInputAllowed(bool allowed)
     {
+        refreshBlockingInputContextFromControlMap();
         const bool wasAllowed = s_gameplayInputAllowed.exchange(allowed, std::memory_order_acq_rel);
         if (!allowed) {
             native_grenade_throw_runtime::cancel();
