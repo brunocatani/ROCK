@@ -1041,6 +1041,7 @@ namespace rock
         std::uint32_t observedEquippedWeaponFormID = 0;
         std::uintptr_t observedEquippedWeaponInstanceData = 0;
         bool inputBlockingMenuActive = false;
+        bool primaryWeaponRemovedThisFrame = false;
 
         // Firing hand and the shoulder gesture.
         EquippedWeaponShoulderFrameResult shoulderFrame{};
@@ -2442,14 +2443,20 @@ namespace rock
         const auto& shoulderDecision = w.shoulderFrame.decision;
 
         const bool shoulderStashSelected = shoulderDecision.action == equipped_weapon_shoulder::Action::SubmitStash;
+        bool shoulderStashCommitted = false;
         if (shoulderStashSelected) {
             if (w.shoulderFrame.sourceHand != equipped_weapon_drop_policy::SourceHand::None) {
                 const bool left = equipped_weapon_drop_policy::isLeft(w.shoulderFrame.sourceHand);
-                // The carry ends before the weapon leaves, as a drop's would.
-                equipped_weapon_toggle_grab_policy::reset(_equipped.toggleGrabState);
-                _twoHandedGrip.restoreNativeRightEquippedCarry("shoulder-weapon-stashed");
-                _equipped.transition.pendingGrip() = {};
-                (void)stashEquippedWeaponAtShoulder(frame, 0, left, w.shoulderFrame.detectorDecision);
+                RE::NiPointer<RE::NiNode> stashSourceNode(weaponNode);
+                shoulderStashCommitted =
+                    stashEquippedWeaponAtShoulder(frame, 0, left, w.shoulderFrame.detectorDecision);
+                if (shoulderStashCommitted) {
+                    equipped_weapon_toggle_grab_policy::reset(_equipped.toggleGrabState);
+                    _twoHandedGrip.restoreNativeRightEquippedCarry("shoulder-weapon-stashed");
+                    _equipped.transition.pendingGrip() = {};
+                    w.gripUpdateResult.after = _twoHandedGrip.getGripOccupancy();
+                    w.primaryWeaponRemovedThisFrame = true;
+                }
                 shoulder_stash::resetRuntime(_equipped.stashStates[left ? 1u : 0u]);
             } else {
                 ROCK_LOG_ERROR(Weapon, "Equipped shoulder coordinator selected a stash without a source hand");
@@ -2477,7 +2484,7 @@ namespace rock
                 "releaseLoc=({:.1f},{:.1f},{:.1f})",
                 equipped_weapon_drop_policy::sourceHandName(sourceHand), dropLoc.x, dropLoc.y, dropLoc.z);
         } else {
-            const bool stashCommitSelected = shoulderStashSelected || shoulderDecision.suppressEquippedDrop;
+            const bool stashCommitSelected = shoulderStashCommitted || shoulderDecision.suppressEquippedDrop;
             if (equipped_weapon_drop_policy::shouldAttemptPhysicalDrop(stashCommitSelected)) {
                 transferCommitted =
                     dropEquippedWeaponToWorld(frame, equippedWeaponDropRequest, equippedWeaponDropRequest.mode, true);
@@ -2487,6 +2494,7 @@ namespace rock
         _twoHandedGrip.completeEquippedWeaponDrop(equippedWeaponDropRequest, transferCommitted);
         w.gripUpdateResult.after = _twoHandedGrip.getGripOccupancy();
         if (transferCommitted) {
+            w.primaryWeaponRemovedThisFrame = true;
             _equipped.transition.pendingGrip() = {};
             clearEquippedWeaponFiringGripInputState();
         } else {
@@ -2540,7 +2548,8 @@ namespace rock
         // (which release the live grip). Native carry is the right hand;
         // ROCK's own ownership names its firing hand or part-carry anchor.
         // A pending equip, resume or transfer has not settled yet.
-        if (!w.inputBlockingMenuActive && runtime_state::currentFrame().weaponDrawn && w.observedEquippedWeaponFormID &&
+        if (!w.inputBlockingMenuActive && !w.primaryWeaponRemovedThisFrame &&
+            runtime_state::currentFrame().weaponDrawn && w.observedEquippedWeaponFormID &&
             !_equipped.transition.pendingGrip().pending && !_equipped.gripResumePending &&
             !_equipped.transition.heldTransfer().active() && !_twoHandedGrip.isHandsFreeRetained()) {
             const bool partCarry = _twoHandedGrip.isPartCarryActive();
