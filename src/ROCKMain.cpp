@@ -19,6 +19,8 @@
 
 #include <array>
 #include <atomic>
+#include <mutex>
+#include <vector>
 #include <cstdint>
 #include <string>
 
@@ -278,11 +280,17 @@ namespace
      * the next FrameBegin. A message handled on the frame thread first runs
      * whatever is pending, so the teardowns keep the order they arrived in.
      */
-    std::atomic<std::uint64_t> s_lifecycleArrival{ 0 };
-    // Arrival stamp of a deferred teardown, 0 when none is pending. The first
-    // arrival keeps its place; a repeat before it runs changes nothing more.
-    std::atomic<std::uint64_t> s_pendingSkeletonDestroying{ 0 };
-    std::atomic<std::uint64_t> s_pendingSessionReset{ 0 };
+    enum class PendingLifecycleEvent : std::uint8_t
+    {
+        SessionReset,
+        SkeletonDestroying,
+        SkeletonReady,
+    };
+
+    // Bounded FIFO queue of off-thread lifecycle events replayed in exact arrival
+    // order on the frame thread, preserving sequences like Destroying -> Ready -> Destroying.
+    std::mutex s_pendingLifecycleMutex;
+    std::vector<PendingLifecycleEvent> s_pendingLifecycleEvents;
 
     struct MessageThread
     {
@@ -297,12 +305,30 @@ namespace
         return { static_cast<std::uint32_t>(GetCurrentThreadId()), rock::provider::frameThread() };
     }
 
-    // Queues a teardown for the next FrameBegin, stamped with its arrival order.
-    void deferLifecycle(std::atomic<std::uint64_t>& pending) noexcept
+    void deferLifecycle(PendingLifecycleEvent event)
     {
-        std::uint64_t none = 0;
-        (void)pending.compare_exchange_strong(none, s_lifecycleArrival.fetch_add(1, std::memory_order_acq_rel) + 1,
-            std::memory_order_acq_rel);
+        std::scoped_lock lock(s_pendingLifecycleMutex);
+        if (!s_pendingLifecycleEvents.empty() && s_pendingLifecycleEvents.back() == event) {
+            return;
+        }
+        constexpr std::size_t kMaxPendingLifecycleEvents = 64;
+        if (s_pendingLifecycleEvents.size() >= kMaxPendingLifecycleEvents) {
+            s_pendingLifecycleEvents.erase(s_pendingLifecycleEvents.begin());
+        }
+        s_pendingLifecycleEvents.push_back(event);
+    }
+
+    void handleFrikSkeletonReady()
+    {
+        const auto skeletonGeneration = bumpGeneration(s_skeletonGeneration);
+        devbench::emit("skeleton.ready",
+            [&] { return nlohmann::json{ { "skeletonGeneration", skeletonGeneration } }; });
+        if (!authored_weapon_grip_capture::installHook()) {
+            logger::error("ROCK: Authored equipped-weapon grip capture hook is unavailable for this runtime build.");
+        }
+        authored_weapon_grip_capture::setEnabled(true);
+        s_physicsCreationRequested = true;
+        s_frikSkeletonAnnounced = true;
     }
 
     void handleFrikSkeletonDestroying()
@@ -345,25 +371,33 @@ namespace
         }
     }
 
-    // Frame thread only. Runs deferred teardowns in the order they arrived.
+    // Frame thread only. Runs deferred lifecycle events in the exact order they arrived.
     void runPendingLifecycle()
     {
-        const auto destroying = s_pendingSkeletonDestroying.exchange(0, std::memory_order_acq_rel);
-        auto session = s_pendingSessionReset.exchange(0, std::memory_order_acq_rel);
-        const auto runSession = [] {
-            logger::info("ROCK: Running the deferred new-session reset on the frame thread.");
-            resetForNewGameSession();
-        };
-        if (session != 0 && (destroying == 0 || session < destroying)) {
-            runSession();
-            session = 0;
+        std::vector<PendingLifecycleEvent> pending;
+        {
+            std::scoped_lock lock(s_pendingLifecycleMutex);
+            if (s_pendingLifecycleEvents.empty()) {
+                return;
+            }
+            pending.swap(s_pendingLifecycleEvents);
         }
-        if (destroying != 0) {
-            logger::info("ROCK: Running FRIK's deferred kSkeletonDestroying on the frame thread.");
-            handleFrikSkeletonDestroying();
-        }
-        if (session != 0) {
-            runSession();
+
+        for (const auto event : pending) {
+            switch (event) {
+            case PendingLifecycleEvent::SessionReset:
+                logger::info("ROCK: Running the deferred new-session reset on the frame thread.");
+                resetForNewGameSession();
+                break;
+            case PendingLifecycleEvent::SkeletonDestroying:
+                logger::info("ROCK: Running FRIK's deferred kSkeletonDestroying on the frame thread.");
+                handleFrikSkeletonDestroying();
+                break;
+            case PendingLifecycleEvent::SkeletonReady:
+                logger::info("ROCK: Running FRIK's deferred kSkeletonReady on the frame thread.");
+                handleFrikSkeletonReady();
+                break;
+            }
         }
     }
 
@@ -1233,27 +1267,23 @@ namespace
         switch (static_cast<LE>(msg->type)) {
         case LE::kSkeletonReady: {
             const auto thread = messageThread();
-            logger::info("ROCK: Received kSkeletonReady from FRIK (thread {}, frame thread {}).", thread.caller,
-                thread.frame);
-            // A teardown deferred from another thread happened before this skeleton existed.
-            if (thread.onFrameThread()) {
-                runPendingLifecycle();
-            }
             if (msg->data && msg->dataLen == sizeof(frik::api::FRIKApiV2::SkeletonLifecycleData)) {
                 const auto* lifecycle = static_cast<const frik::api::FRIKApiV2::SkeletonLifecycleData*>(msg->data);
                 logger::info("ROCK: FRIK skeleton generation {} powerArmor={}.", lifecycle->generation,
                     lifecycle->inPowerArmor ? "yes" : "no");
             }
-            const auto skeletonGeneration = bumpGeneration(s_skeletonGeneration);
-            devbench::emit("skeleton.ready",
-                [&] { return nlohmann::json{ { "skeletonGeneration", skeletonGeneration } }; });
-            if (!authored_weapon_grip_capture::installHook()) {
-                logger::error(
-                    "ROCK: Authored equipped-weapon grip capture hook is unavailable for this runtime build.");
+            if (thread.onFrameThread()) {
+                logger::info("ROCK: Received kSkeletonReady from FRIK (thread {}).", thread.caller);
+                // A teardown deferred from another thread happened before this skeleton existed.
+                runPendingLifecycle();
+                handleFrikSkeletonReady();
+            } else {
+                logger::info(
+                    "ROCK: Received kSkeletonReady from FRIK on thread {}, not the frame thread {}; setup deferred "
+                    "to the next FrameBegin.",
+                    thread.caller, thread.frame);
+                deferLifecycle(PendingLifecycleEvent::SkeletonReady);
             }
-            authored_weapon_grip_capture::setEnabled(true);
-            s_physicsCreationRequested = true;
-            s_frikSkeletonAnnounced = true;
             break;
         }
 
@@ -1269,7 +1299,7 @@ namespace
                     "ROCK: Received kSkeletonDestroying from FRIK on thread {}, not the frame thread {}; teardown "
                     "deferred to the next FrameBegin.",
                     thread.caller, thread.frame);
-                deferLifecycle(s_pendingSkeletonDestroying);
+                deferLifecycle(PendingLifecycleEvent::SkeletonDestroying);
             }
             break;
         }
@@ -1447,7 +1477,7 @@ namespace
                     "ROCK: New game session on thread {}, not the frame thread {}; reset deferred to the next "
                     "FrameBegin.",
                     thread.caller, thread.frame);
-                deferLifecycle(s_pendingSessionReset);
+                deferLifecycle(PendingLifecycleEvent::SessionReset);
             }
         }
     }
