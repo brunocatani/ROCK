@@ -501,6 +501,7 @@ if(BUILD_ROCK_TESTS)
   add_executable(ROCKGrabFingerLocalTransformPolicyTests
     "${ROOT_DIR}/tests/GrabFingerLocalTransformPolicyTests.cpp"
     "${SOURCE_DIR}/physics-interaction/grab/GeneratedGrabFingerCalibration.cpp"
+    "${SOURCE_DIR}/physics-interaction/grab/GrabFingerPoseRuntime.cpp"
   )
   target_compile_features(ROCKGrabFingerLocalTransformPolicyTests PRIVATE cxx_std_23)
   target_include_directories(ROCKGrabFingerLocalTransformPolicyTests PRIVATE ${SOURCE_DIR})
@@ -510,6 +511,7 @@ if(BUILD_ROCK_TESTS)
   add_executable(ROCKGrabPoseReplayTests
     "${ROOT_DIR}/tests/GrabPoseReplayTests.cpp"
     "${SOURCE_DIR}/physics-interaction/grab/GeneratedGrabFingerCalibration.cpp"
+    "${SOURCE_DIR}/physics-interaction/grab/GrabFingerPoseRuntime.cpp"
     "${SOURCE_DIR}/physics-interaction/grab/GrabPoseReplay.cpp"
   )
   target_compile_features(ROCKGrabPoseReplayTests PRIVATE cxx_std_23)
