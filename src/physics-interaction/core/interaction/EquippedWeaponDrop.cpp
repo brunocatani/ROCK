@@ -605,16 +605,7 @@ namespace rock
         const auto taken = [](const Hand& hand) -> const RE::TESObjectREFR* {
             if (hand.isHolding())
                 return hand.getHeldRef();
-            switch (hand.getState()) {
-            case HandState::PreGrabItem:
-            case HandState::PrePullItem:
-            case HandState::Pulled:
-            case HandState::GrabFromOtherHand:
-            case HandState::GrabExternal:
-                return hand.getSelection().refr;
-            default:
-                return nullptr;
-            }
+            return hand.getState() == HandState::Pulled ? hand.getSelection().refr : nullptr;
         };
         return { taken(_rightHand), taken(_leftHand) };
     }

@@ -90,8 +90,6 @@ namespace rock
         const char* handEventName(HandInteractionEvent event)
         {
             switch (event) {
-            case HandInteractionEvent::Initialize:
-                return "Initialize";
             case HandInteractionEvent::SelectionFoundClose:
                 return "SelectionFoundClose";
             case HandInteractionEvent::SelectionFoundFar:
@@ -104,22 +102,10 @@ namespace rock
                 return "LockFarSelection";
             case HandInteractionEvent::UnlockFarSelection:
                 return "UnlockFarSelection";
-            case HandInteractionEvent::BeginPreGrabItem:
-                return "BeginPreGrabItem";
-            case HandInteractionEvent::BeginPrePullItem:
-                return "BeginPrePullItem";
-            case HandInteractionEvent::BeginExternalGrab:
-                return "BeginExternalGrab";
-            case HandInteractionEvent::BeginLootOtherHand:
-                return "BeginLootOtherHand";
-            case HandInteractionEvent::SpawnedItemReady:
-                return "SpawnedItemReady";
             case HandInteractionEvent::BeginPull:
                 return "BeginPull";
             case HandInteractionEvent::PullArrivedClose:
                 return "PullArrivedClose";
-            case HandInteractionEvent::BeginGrabCommit:
-                return "BeginGrabCommit";
             case HandInteractionEvent::GrabCommitSucceeded:
                 return "GrabCommitSucceeded";
             case HandInteractionEvent::HeldFadeComplete:
@@ -132,26 +118,8 @@ namespace rock
                 return "CancelGameplayCandidate";
             case HandInteractionEvent::CommitStash:
                 return "CommitStash";
-            case HandInteractionEvent::CommitConsume:
-                return "CommitConsume";
-            case HandInteractionEvent::CompleteLoot:
-                return "CompleteLoot";
             case HandInteractionEvent::ReleaseRequested:
                 return "ReleaseRequested";
-            case HandInteractionEvent::ObjectInvalidated:
-                return "ObjectInvalidated";
-            case HandInteractionEvent::WorldInvalidated:
-                return "WorldInvalidated";
-            case HandInteractionEvent::BeginOtherHandTransfer:
-                return "BeginOtherHandTransfer";
-            case HandInteractionEvent::CompleteOtherHandTransfer:
-                return "CompleteOtherHandTransfer";
-            case HandInteractionEvent::BeginTwoHandSelection:
-                return "BeginTwoHandSelection";
-            case HandInteractionEvent::BeginTwoHandHold:
-                return "BeginTwoHandHold";
-            case HandInteractionEvent::EndTwoHandHold:
-                return "EndTwoHandHold";
             }
             return "Unknown";
         }
