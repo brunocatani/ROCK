@@ -1245,16 +1245,21 @@ namespace rock
             }
 
             if (active.target.kind == ::rock::api::touch::TouchGrabKind::FixedAnchor) {
-                const bool latchMissing =
-                    std::any_of(active.hands.begin(), active.hands.end(), [&](const HandAttachment& hand) {
-                        return hand.active && hand.surfaceLatch &&
-                            (!_dynamicHandCollision || !_dynamicHandCollision->isSurfaceLatchActive(hand.isLeft));
-                    });
-                if (latchMissing) {
-                    auto structuralMutation = _physicsCallbackGate ? _physicsCallbackGate->pauseForMutation()
-                                                                   : PhysicsCallbackQuiescenceGate::MutationLease{};
-                    releaseTarget(active, bhkWorld, hknpWorld,
-                        ::rock::api::touch::TouchGrabReleaseReason::TargetInvalid, collisionGeneration, true);
+                for (const bool isLeft : { false, true }) {
+                    if (!active.active) {
+                        break;
+                    }
+                    const bool latchMissing =
+                        std::any_of(active.hands.begin(), active.hands.end(), [&](const HandAttachment& hand) {
+                            return hand.active && hand.isLeft == isLeft && hand.surfaceLatch &&
+                                (!_dynamicHandCollision || !_dynamicHandCollision->isSurfaceLatchActive(isLeft));
+                        });
+                    if (latchMissing) {
+                        releaseHand(isLeft, bhkWorld, hknpWorld,
+                            ::rock::api::touch::TouchGrabReleaseReason::TargetInvalid, collisionGeneration);
+                    }
+                }
+                if (!active.active) {
                     continue;
                 }
             }
