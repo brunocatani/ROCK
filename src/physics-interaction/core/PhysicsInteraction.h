@@ -564,6 +564,22 @@ namespace rock
 
         struct GrabInputHandContext;
         struct GrabInputHandPrelude;
+        struct HeldWeaponEquipRequest;
+        enum class HeldWeaponEquipOutcome : std::uint8_t
+        {
+            ContinueHeldUpdate,
+            DeferredAfterHeldUpdate,
+            AbortedAfterHeldUpdate,
+            Equipped,
+        };
+        void dispatchHeldObjectEvent(GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
+            std::uint32_t primaryBodyId, bool eventIsLeft);
+        void dispatchHeldGestureEvent(GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
+            std::uint32_t primaryBodyId, bool eventIsLeft, std::uint32_t secondaryBodyId,
+            const RE::NiPoint3& positionGame, float speedGameUnitsPerSecond, float confidence);
+        HeldWeaponEquipOutcome tryEquipHeldWeaponFromHand(const PhysicsFrameContext& frame, Hand& hand, bool isLeft,
+            const GrabInputHandContext& context, const GrabInputHandPrelude& prelude,
+            const HeldWeaponEquipRequest& request);
         void clearShoulderStashForHand(Hand& hand, bool isLeft);
         void clearMouthConsumeForHand(Hand& hand, bool isLeft);
         void clearGameplayCandidatesForHand(Hand& hand, bool isLeft);

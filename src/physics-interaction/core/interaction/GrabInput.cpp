@@ -20,10 +20,10 @@ namespace rock
 {
     namespace
     {
-        inline shoulder_stash::Probe makeShoulderStashObjectProbe(RE::hknpWorld* world, const Hand& hand,
-            const HandFrameInput& handInput)
+        template <typename ProbeT>
+        inline ProbeT makeHeldObjectProbe(RE::hknpWorld* world, const Hand& hand, const HandFrameInput& handInput)
         {
-            shoulder_stash::Probe probe{};
+            ProbeT probe{};
             if (hand.tryGetHeldObjectGrabPivotWorld(world, probe.pointGame)) {
                 return probe;
             }
@@ -49,24 +49,6 @@ namespace rock
             config.minDwellSeconds = g_rockConfig.rockMouthConsumeMinDwellSeconds;
             config.maxSpeedGameUnitsPerSecond = g_rockConfig.rockMouthConsumeMaxSpeedGameUnitsPerSecond;
             return config;
-        }
-
-        inline mouth_consume::Probe makeMouthConsumeObjectProbe(RE::hknpWorld* world, const Hand& hand,
-            const HandFrameInput& handInput)
-        {
-            mouth_consume::Probe probe{};
-            if (hand.tryGetHeldObjectGrabPivotWorld(world, probe.pointGame)) {
-                return probe;
-            }
-
-            const auto& savedState = hand.getSavedObjectState();
-            RE::NiTransform heldBodyWorld{};
-            if (savedState.isValid() && world && tryGetBodyWorldTransform(world, savedState.bodyId, heldBodyWorld)) {
-                probe.pointGame = heldBodyWorld.translate;
-            } else {
-                probe.pointGame = handInput.grabAnchorWorld;
-            }
-            return probe;
         }
 
         inline mouth_consume::Probe makeMouthConsumeHandProbe(const HandFrameInput& handInput)
@@ -1033,6 +1015,587 @@ namespace rock
         return true;
     }
 
+    struct PhysicsInteraction::HeldWeaponEquipRequest
+    {
+        RE::TESObjectREFR* heldRefForGameplay = nullptr;
+        bool peerHoldingSameObject = false;
+        bool acceptedTransfer = false;
+        bool grabReleased = false;
+        bool triggeredByInput = false;
+        const char* requestReason = nullptr;
+        const char* logAction = nullptr;
+    };
+
+    void PhysicsInteraction::dispatchHeldObjectEvent(GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
+        std::uint32_t primaryBodyId, bool eventIsLeft)
+    {
+        GrabEventData eventData{};
+        eventData.type = type;
+        eventData.sourceKind = GrabEventSourceKind::HeldObject;
+        eventData.isLeft = eventIsLeft;
+        eventData.refr = refr;
+        eventData.formID = formID != 0 ? formID : (refr ? refr->GetFormID() : 0);
+        eventData.primaryBodyId = primaryBodyId;
+        dispatchGrabEvent(eventData);
+    }
+
+    void PhysicsInteraction::dispatchHeldGestureEvent(GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
+        std::uint32_t primaryBodyId, bool eventIsLeft, std::uint32_t secondaryBodyId, const RE::NiPoint3& positionGame,
+        float speedGameUnitsPerSecond, float confidence)
+    {
+        GrabEventData eventData{};
+        eventData.type = type;
+        eventData.sourceKind = GrabEventSourceKind::HeldObject;
+        eventData.isLeft = eventIsLeft;
+        eventData.refr = refr;
+        eventData.formID = formID != 0 ? formID : (refr ? refr->GetFormID() : 0);
+        eventData.primaryBodyId = primaryBodyId;
+        eventData.secondaryBodyId = secondaryBodyId;
+        eventData.positionGame[0] = positionGame.x;
+        eventData.positionGame[1] = positionGame.y;
+        eventData.positionGame[2] = positionGame.z;
+        eventData.flags |= ROCK_GRAB_EVENT_FLAG_POSITION_VALID;
+        if (std::isfinite(speedGameUnitsPerSecond)) {
+            eventData.speedGameUnitsPerSecond = speedGameUnitsPerSecond;
+            eventData.flags |= ROCK_GRAB_EVENT_FLAG_SPEED_VALID;
+        }
+        eventData.intensityHint = std::clamp(std::isfinite(confidence) ? confidence : 0.0f, 0.0f, 1.0f);
+        eventData.flags |= ROCK_GRAB_EVENT_FLAG_INTENSITY_VALID;
+        dispatchGrabEvent(eventData);
+    }
+
+    PhysicsInteraction::HeldWeaponEquipOutcome PhysicsInteraction::tryEquipHeldWeaponFromHand(
+        const PhysicsFrameContext& frame, Hand& hand, bool isLeft, const GrabInputHandContext& context,
+        const GrabInputHandPrelude& prelude, const HeldWeaponEquipRequest& request)
+    {
+        auto* hknp = context.hknp;
+        const bool ambidextrousHandoffAvailable = context.ambidextrousHandoffAvailable;
+        const auto& firingGripModes = context.firingGripModes;
+        const auto rawGrabInput = prelude.rawGrabInput;
+        const Hand& peer = isLeft ? _rightHand : _leftHand;
+        if (request.acceptedTransfer && request.grabReleased) {
+            _equipped.transition.cancelHeldRequest("incoming-release-before-pickup",
+                held_weapon_transfer::Outcome::Cancelled);
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+        }
+        const auto transitionReason = request.triggeredByInput
+            ? held_weapon_instant_transition::RequestReason::SameHandTrigger
+            : held_weapon_instant_transition::RequestReason::GripZoneSettle;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const std::uint32_t nativeStateBeforeEquip = f4vr::getNativeWeaponState(player);
+        if (request.grabReleased && !held_weapon_equip_state_policy::canBeginEquip(nativeStateBeforeEquip))
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+
+        const auto instantReadiness = held_weapon_instant_transition::readinessFor(player);
+        if (!instantReadiness.ready) {
+            ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
+                "{} hand {} held weapon equip blocked before release formID={:08X} instantTransition={}",
+                hand.handName(), request.logAction ? request.logAction : "requested",
+                request.heldRefForGameplay ? request.heldRefForGameplay->GetFormID() : 0u,
+                held_weapon_instant_transition::readinessReasonName(instantReadiness.reason));
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+        }
+
+        bool equipIsLeft = isLeft;
+        // A loose weapon held only at its authored support seat equips
+        // as a support carry, by trigger or by Auto Equip's settle.
+        const bool supportEquipRequested = !request.peerHoldingSameObject && hand.isHoldingAuthoredSupportGrip();
+        // Several weapons may be equipped at once. A gun or melee
+        // weapon equipped from this hand while the primary is in use
+        // and index 1 is free becomes the second weapon in this hand;
+        // the primary stays equipped, held where it is.
+        const auto* heldBase = request.heldRefForGameplay ? request.heldRefForGameplay->GetObjectReference() : nullptr;
+        const bool heldHandWeapon = heldBase && heldBase->IsWeapon() &&
+            weapon_type_policy::occupiesHandSlot(
+                static_cast<const RE::TESObjectWEAP*>(heldBase)->weaponData.type.get());
+        if (heldHandWeapon) {
+            // The other hand may have equipped slot 1 earlier this frame.
+            sampleEquippedSlotOne();
+        }
+        const auto slotRoster = equippedWeaponRoster();
+        const auto& slotZero = slotRoster.facts().slot0;
+        const auto& slotOne = slotRoster.facts().slot1;
+        const auto slotDecision = equip_slot_allocation::decide(equipped_weapon_roster::handFor(isLeft),
+            { {
+                { .worn = slotZero.holdsHand,
+                    .firingHand = slotZero.firingGripDetached ? equipped_weapon_roster::Hand::None
+                                                              : slotZero.firingHand },
+                { .worn = slotOne.equipped, .firingHand = slotOne.hand },
+            } });
+        if (supportEquipRequested && slotDecision.slot == 1) {
+            // The second weapon is presented only by its firing grip; a
+            // support carry here would evict the weapon in the other hand.
+            ROCK_LOG_SAMPLE_INFO(Hand, 2000,
+                "{} hand support equip as second weapon unavailable: stays loose ref={:08X}", hand.handName(),
+                request.heldRefForGameplay ? request.heldRefForGameplay->GetFormID() : 0u);
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+        }
+        if (!request.peerHoldingSameObject && !supportEquipRequested && heldHandWeapon && slotDecision.slot == 1) {
+            auto* heldRef = hand.getHeldRef();
+            if (!heldRef)
+                return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+            if (!held_weapon_equip_state_policy::canBeginEquip(nativeStateBeforeEquip))
+                return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+            const std::uint32_t heldFormID = heldRef->GetFormID();
+            const std::uint32_t bodyId = hand.getSavedObjectState().bodyId.value;
+            // The hand and fingers the loose grab presents now, in its
+            // model, before release clears them: the incoming bridge
+            // keeps both until the equipped model is placed.
+            weapon_grip_transfer::HandGrip incomingGrip{};
+            RE::NiTransform incomingHandWorld{};
+            auto* incomingModel = heldRef->Get3D();
+            const bool incomingPose = incomingModel && hand.captureWeaponGripTransfer(incomingGrip) &&
+                frik_hand_world_authority::tryGetPublishedHandWorld(isLeft, incomingHandWorld);
+            if (incomingPose) {
+                incomingGrip.handWeaponLocal = transform_math::composeTransforms(
+                    weapon_visual_authority_math::invertSceneTransform(incomingModel->world),
+                    incomingHandWorld);
+            }
+            hand.stopSelectionHighlight();
+            hand.captureHeldReleaseMotion(hknp, (isLeft ? frame.left : frame.right).rawHandWorld, frame.timing);
+            auto releaseContext = makeGrabReleaseContext(hand, isLeft);
+            releaseContext.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
+            releaseContext.reason = "held-weapon-second-equip";
+            auto releaseOutcome =
+                hand.releaseGrabbedObject(hknp, GrabReleaseCollisionRestoreMode::Immediate, releaseContext);
+            if (!releaseOutcome.released)
+                return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+            releaseObject(heldRef, claimOwnerForHand(isLeft));
+            const auto equipResult =
+                weapon_equip_transfer::transferHeldWeaponToPlayerAndEquip(weapon_equip_transfer::EquipInput{
+                    .heldRef = releaseOutcome.takeRetainedReference(),
+                    .transitionReason = transitionReason,
+                    .secondary = true,
+                    .secondaryLeft = isLeft,
+                });
+            auto* postEquipRef = equipResult.untransferredRef.get();
+            if (!equipResult.success && !equipResult.transferredToInventory) {
+                hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
+            }
+            if (equipResult.success)
+                armTransitionSeamTrace("second-trigger-equip");
+            if (equipResult.success && equipResult.weapon && incomingPose && incomingGrip.valid()) {
+                native_secondary_presentation::bridgeIncoming(equipResult.detachedWorldModel,
+                    equipResult.weapon->GetFormID(), isLeft, incomingGrip.handWeaponLocal,
+                    incomingGrip.fingerLocals, incomingGrip.fingerMask);
+            }
+            dispatchHeldObjectEvent(GrabEventType::Released, postEquipRef, heldFormID, bodyId, isLeft);
+            ROCK_LOG_INFO(Hand,
+                "{} hand {} held weapon equip as second weapon formID={:08X} weapon={:08X} success={} "
+                "transferred={} committed={} reason={} observedEquipped={:08X} primary={:08X}",
+                hand.handName(), request.logAction ? request.logAction : "requested", heldFormID, equipResult.formID,
+                equipResult.success, equipResult.transferredToInventory, equipResult.committed,
+                weapon_equip_transfer::equipReasonName(equipResult.reason), equipResult.observedEquippedFormID,
+                currentEquippedWeaponFormId());
+            input_remap_runtime::setHandHeldWeapon(isLeft, false);
+            clearGameplayCandidatesForHand(hand, isLeft);
+            return HeldWeaponEquipOutcome::Equipped;
+        }
+        if (supportEquipRequested &&
+            (!resolveEquippedWeaponDetachDecision(_equipped.handlingSettings).primaryDetachEnabled ||
+                !frik_visual_authority::canBlockPrimaryHandWeaponPose() ||
+                !TwoHandedGrip::canBeginPrimaryOnlyGripForHand(!isLeft))) {
+            ROCK_LOG_SAMPLE_WARN(Hand, 1000,
+                "Support held equip deferred: support-only carry unavailable hand={}", hand.handName());
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+        }
+        weapon_grip_transfer::Pair pairedGrips{};
+        if (request.peerHoldingSameObject) {
+            const bool requesterPrimary = weapon_grip_transfer::requesterIsPrimary(hand.isHoldingFiringGrip(),
+                peer.isHoldingFiringGrip(), hand.heldGrabIdentity(), peer.heldGrabIdentity());
+            equipIsLeft = requesterPrimary ? isLeft : !isLeft;
+            const auto& primary = equipIsLeft ? _leftHand : _rightHand;
+            const auto& support = equipIsLeft ? _rightHand : _leftHand;
+            const auto* base = request.heldRefForGameplay ? request.heldRefForGameplay->GetObjectReference() : nullptr;
+            pairedGrips.weaponFormID = base ? base->GetFormID() : 0;
+            pairedGrips.firingHandIsLeft = equipIsLeft;
+            pairedGrips.arrangement = primary.heldWeaponArrangement();
+            pairedGrips.gunstockAim = primary.heldWeaponGunstockAim();
+            if (!equipped_weapon_manual_ownership_policy::firingGripOwnershipEnabled(firingGripModes) ||
+                !primary.captureWeaponGripTransfer(pairedGrips.primary) ||
+                !support.captureWeaponGripTransfer(pairedGrips.support) ||
+                !vanilla_weapon_grip_frame::resolveModelTranslation(pairedGrips.weaponFormID,
+                    request.heldRefForGameplay->Get3D(), pairedGrips.sourceModelTranslation) ||
+                !pairedGrips.valid() || !TwoHandedGrip::canBeginPrimaryOnlyGripForHand(equipIsLeft)) {
+                ROCK_LOG_SAMPLE_WARN(Hand, 1000,
+                    "Paired held equip deferred: grip capture or equipped ownership unavailable ref={:08X}",
+                    request.heldRefForGameplay ? request.heldRefForGameplay->GetFormID() : 0);
+                return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+            }
+            ROCK_LOG_INFO(Hand,
+                "Paired held equip captured ref={:08X} triggerHand={} firingHand={} roles=({},{})",
+                request.heldRefForGameplay->GetFormID(), isLeft ? "left" : "right", equipIsLeft ? "left" : "right",
+                static_cast<unsigned>(pairedGrips.primary.authoredRole),
+                static_cast<unsigned>(pairedGrips.support.authoredRole));
+        }
+        Hand& equipHand = equipIsLeft ? _leftHand : _rightHand;
+        Hand& supportHand = equipIsLeft ? _rightHand : _leftHand;
+        const auto& equipHandInput = equipIsLeft ? frame.left : frame.right;
+        const bool equipOwnershipEligible =
+            equipped_weapon_manual_ownership_policy::shouldStartHeldWeaponEquipOwnership(
+                { .modes = firingGripModes,
+                    .handIsLeft = equipIsLeft,
+                    .holdingLooseWeapon = equipHand.isHoldingLooseWeapon() });
+        PendingEquippedWeaponPrimaryOnlyGripStart pendingGripStart{};
+        pendingGripStart.pending = supportEquipRequested || pairedGrips.valid() || equipOwnershipEligible;
+        pendingGripStart.pairedGrips = pairedGrips;
+        pendingGripStart.isLeft = equipIsLeft;
+        pendingGripStart.toggleAcquisitionCommitted = pendingGripStart.pending && !supportEquipRequested;
+        if (pendingGripStart.pending && !supportEquipRequested && !pairedGrips.valid()) {
+            pendingGripStart.pairedRelease[equipped_weapon_toggle_grab_policy::handIndex(equipIsLeft)].observe(
+                _equipped.handlingSettings.weaponGrabMode, true,
+                { .held = rawGrabInput.held, .pressed = false, .released = false }, true);
+        }
+        const bool handCarryAvailable = TwoHandedGrip::canBeginPrimaryOnlyGripForHand(equipIsLeft);
+        const bool capturedLooseHold = pairedGrips.valid() ||
+            (!supportEquipRequested && pendingGripStart.pending && handCarryAvailable &&
+                loose_weapon_grip_zone::tryGetFiringHandWeaponLocal(equipIsLeft,
+                    pendingGripStart.firingHandWeaponLocal, pendingGripStart.firingGripWeaponLocal));
+        if (pairedGrips.valid()) {
+            pendingGripStart.firingHandWeaponLocal = pairedGrips.primary.handWeaponLocal;
+            pendingGripStart.firingGripWeaponLocal = pairedGrips.primary.gripWeaponLocal;
+        }
+        pendingGripStart.hasFiringHandWeaponLocal = capturedLooseHold;
+        pendingGripStart.hasFiringGripWeaponLocal = capturedLooseHold;
+        if (equipIsLeft && !supportEquipRequested && !capturedLooseHold) {
+            ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
+                "left hand {} held weapon equip blocked: weapon='{}' formID={:08X} ownershipEligible={} "
+                "canonical weapon-relative left carry unavailable addonAuthority={} integratedDetach={} "
+                "ambidextrousFiring={} grabHeld={} hFRIKBlockers={} gripFrame={}",
+                request.logAction ? request.logAction : "requested",
+                request.heldRefForGameplay && request.heldRefForGameplay->GetObjectReference()
+                    ? RE::TESFullName::GetFullName(*request.heldRefForGameplay->GetObjectReference(), false)
+                    : "unknown",
+                request.heldRefForGameplay && request.heldRefForGameplay->GetObjectReference()
+                    ? request.heldRefForGameplay->GetObjectReference()->GetFormID()
+                    : 0u,
+                pendingGripStart.pending, _equipped.handlingSettings.externalAuthorityActive ? "yes" : "no",
+                firingGripModes.integratedDetachEnabled ? "yes" : "no",
+                ambidextrousHandoffAvailable ? "yes" : "no", rawGrabInput.held ? "yes" : "no",
+                handCarryAvailable ? "yes" : "no", pendingGripStart.hasFiringHandWeaponLocal ? "yes" : "no");
+            return HeldWeaponEquipOutcome::ContinueHeldUpdate;
+        }
+
+        auto* heldRef = equipHand.getHeldRef();
+        const auto refreshTransferHand = [&](bool left) {
+            Hand& carryingHand = left ? _leftHand : _rightHand;
+            const auto reference = carryingHand.getSavedObjectState().retainedRef;
+            if (!reference || !carryingHand.isHolding())
+                return false;
+            carryingHand.updateHeldObject(hknp, (left ? frame.left : frame.right).rawHandWorld,
+                frame.deltaSeconds, g_rockConfig.rockGrabForceFadeInTime, g_rockConfig.rockGrabTauMin,
+                makeGrabReleaseContext(carryingHand, left), left ? &_rightHand : &_leftHand,
+                &(left ? frame.right : frame.left).rawHandWorld);
+            if (carryingHand.isHolding() && carryingHand.getHeldRef() == reference.get())
+                return true;
+            if (!carryingHand.isHolding()) {
+                ROCK_LOG_WARN(Hand, "Held equip cancelled by current-frame hold validation: hand={} ref={:08X}",
+                    left ? "left" : "right", reference->GetFormID());
+                releaseObject(reference.get(), claimOwnerForHand(left));
+                dispatchSimpleGrabEvent(GrabEventType::Released, left, reference.get());
+                clearGameplayCandidatesForHand(carryingHand, left);
+            }
+            return false;
+        };
+        // Equip bypasses the normal held-update branch below. Advance
+        // the outgoing presentation before pickup or bridge-local capture.
+        if (request.peerHoldingSameObject) {
+            const bool leftFirst = held_scene_presentation::leftOwnsSharedAssembly();
+            const bool firstReady = refreshTransferHand(leftFirst);
+            const bool secondReady = refreshTransferHand(!leftFirst);
+            if (!firstReady || !secondReady)
+                return HeldWeaponEquipOutcome::AbortedAfterHeldUpdate;
+        } else if (!refreshTransferHand(equipIsLeft)) {
+            return HeldWeaponEquipOutcome::AbortedAfterHeldUpdate;
+        }
+        heldRef = equipHand.getHeldRef();
+        if (pairedGrips.valid()) {
+            // The final held update can change both the model and its
+            // authored wrist targets. Transfer that single presentation
+            // sample to both owners, not the earlier constraint sample.
+            const auto capturePresentedGrip = [&](Hand& source, bool left,
+                                                  weapon_grip_transfer::HandGrip& grip) {
+                RE::NiTransform handWorld{};
+                if (!source.captureWeaponGripTransfer(grip) || !heldRef || !heldRef->Get3D() ||
+                    !weapon_grip_transfer::validFrame(heldRef->Get3D()->world) ||
+                    !frik_hand_world_authority::tryGetPublishedHandWorld(left, handWorld))
+                    return false;
+                grip.handWeaponLocal = transform_math::composeTransforms(
+                    transform_math::invertTransform(heldRef->Get3D()->world), handWorld);
+                return grip.valid();
+            };
+            if (!capturePresentedGrip(equipHand, equipIsLeft, pairedGrips.primary) ||
+                !capturePresentedGrip(supportHand, !equipIsLeft, pairedGrips.support)) {
+                ROCK_LOG_SAMPLE_WARN(Hand, 1000,
+                    "Paired held equip deferred: current presented wrists unavailable");
+                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate; // Both held objects were already updated this frame.
+            }
+            pendingGripStart.pairedGrips = pairedGrips;
+            pendingGripStart.firingHandWeaponLocal = pairedGrips.primary.handWeaponLocal;
+            pendingGripStart.firingGripWeaponLocal = pairedGrips.primary.gripWeaponLocal;
+        }
+        weapon_grip_transfer::HandGrip singleGrip{};
+        RE::NiTransform looseHandWorld{};
+        if (supportEquipRequested) {
+            AuthoredWeaponGripPose authored{};
+            RE::NiTransform driverWorld{};
+            auto& support = pendingGripStart.supportGrip;
+            support.isLeft = equipIsLeft;
+            if (!frik_hand_world_authority::tryGetInputDriverWorld(equipIsLeft, driverWorld) ||
+                !weapon_grip_transfer::validFrame(driverWorld) ||
+                !loose_weapon_grip_zone::tryResolveAuthoredGrabPose(equipIsLeft, heldRef,
+                    loose_weapon_authored_grab_policy::Role::Support, authored) ||
+                !vanilla_weapon_grip_frame::resolveModelTranslation(authored.weaponFormId, heldRef->Get3D(),
+                    support.sourceModelTranslation)) {
+                ROCK_LOG_SAMPLE_WARN(Hand, 1000,
+                    "Support held equip deferred: authored support pose or physical driver unavailable hand={}",
+                    hand.handName());
+                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
+            }
+            support.weaponFormID = authored.weaponFormId;
+            support.weaponInDriver = transform_math::composeTransforms(
+                transform_math::invertTransform(driverWorld), heldRef->Get3D()->world);
+            singleGrip.handWeaponLocal = authored.handWeaponLocal;
+            singleGrip.gripWeaponLocal =
+                computeGrabPalmPointWorldFromHandBasis(authored.handWeaponLocal, equipIsLeft);
+            singleGrip.fingerLocals = authored.fingerLocals;
+            singleGrip.fingerMask = authored.fingerMask;
+            singleGrip.authoredRole = authored.role;
+            singleGrip.hasFingerPose = true;
+            support.grip = singleGrip;
+            if (!support.valid())
+                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
+            pendingGripStart.pairedRelease[equipped_weapon_toggle_grab_policy::handIndex(equipIsLeft)].observe(
+                _equipped.handlingSettings.weaponGrabMode, false,
+                { .held = rawGrabInput.held,
+                    .pressed = rawGrabInput.pressed,
+                    .released = rawGrabInput.released });
+        } else if (!pairedGrips.valid() && equipHand.captureWeaponGripTransfer(singleGrip)) {
+            // Preserve the wrist actually presented by the loose grab,
+            // including a saved/altered hold, before release clears its tag.
+            if (heldRef && heldRef->Get3D() &&
+                frik_hand_world_authority::tryGetPublishedHandWorld(equipIsLeft, looseHandWorld)) {
+                singleGrip.handWeaponLocal = transform_math::composeTransforms(
+                    transform_math::invertTransform(heldRef->Get3D()->world), looseHandWorld);
+                if (!singleGrip.valid())
+                    singleGrip = {};
+            } else {
+                singleGrip = {};
+            }
+        }
+        equipHand.captureHeldReleaseMotion(hknp, equipHandInput.rawHandWorld, frame.timing);
+        const auto previousEquippedWeaponFormID = currentEquippedWeaponFormId();
+        const auto previousNativeInstanceNode = previousEquippedWeaponFormID != 0
+            ? equipped_weapon_visual_state::observe(previousEquippedWeaponFormID).exactInstance
+            : nullptr;
+        const auto transferRole = supportEquipRequested ? held_weapon_transfer::Role::Support
+            : pairedGrips.valid()                       ? held_weapon_transfer::Role::Paired
+                                                        : held_weapon_transfer::Role::Firing;
+        auto& transition = _equipped.transition;
+        if (transition.heldTransfer().phase == held_weapon_transfer::Phase::AwaitEquip &&
+            transition.heldTransfer().request.reference == (heldRef ? heldRef->GetFormID() : 0u) &&
+            (transition.heldTransfer().request.role != transferRole ||
+                transition.heldTransfer().request.isLeft != equipIsLeft)) {
+            transition.cancelHeldRequest("incoming-grip-arrangement-changed",
+                held_weapon_transfer::Outcome::Cancelled);
+            return HeldWeaponEquipOutcome::AbortedAfterHeldUpdate;
+        }
+        if (!transition.heldTransfer().wantsEquip(equipIsLeft, heldRef ? heldRef->GetFormID() : 0u,
+                equipHand.heldGrabIdentity())) {
+            if (!transition.beginHeldRequest({
+                    .reference = heldRef ? heldRef->GetFormID() : 0u,
+                    .grab = equipHand.heldGrabIdentity(),
+                    .world = context.worldGeneration,
+                    .skeleton = context.skeletonGeneration,
+                    .isLeft = equipIsLeft,
+                    .role = transferRole,
+                    .previousForm = previousEquippedWeaponFormID,
+                    .previousInstance = reinterpret_cast<std::uintptr_t>(
+                        currentEquippedWeaponInstanceData(currentEquippedWeaponForm())),
+                }))
+                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
+        }
+        if (!held_weapon_equip_state_policy::canBeginEquip(f4vr::getNativeWeaponState(player))) {
+            ROCK_LOG_SAMPLE_INFO(Weapon, 1000,
+                "Weapon transfer seq={} waiting for native readiness hand={} state={} heldUpdate=current",
+                transition.heldTransfer().sequence, equipIsLeft ? "left" : "right",
+                f4vr::getNativeWeaponState(player));
+            // refreshTransferHand already advanced this exact held item
+            // once; do not integrate it a second time below.
+            return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
+        }
+        equipHand.stopSelectionHighlight();
+        std::uint32_t heldFormID = heldRef ? heldRef->GetFormID() : 0u;
+        const std::uint32_t primaryBodyId = equipHand.getSavedObjectState().bodyId.value;
+        const auto supportBodyId = request.peerHoldingSameObject ? supportHand.getSavedObjectState().bodyId.value : 0;
+        if (request.peerHoldingSameObject) {
+            auto supportRelease = makeGrabReleaseContext(supportHand, !equipIsLeft);
+            supportRelease.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
+            supportRelease.reason = "paired-held-weapon-equip";
+            supportHand.stopSelectionHighlight();
+            const auto supportOutcome = supportHand.releaseGrabbedObject(hknp,
+                GrabReleaseCollisionRestoreMode::Immediate, supportRelease);
+            if (!supportOutcome.released) {
+                ROCK_LOG_ERROR(Hand,
+                    "Paired held equip blocked: support hand did not release ref={:08X} hand={} state={}",
+                    heldFormID, supportHand.handName(), static_cast<unsigned>(supportHand.getState()));
+                transition.cancelHeldRequest("paired-support-release-failed");
+                return HeldWeaponEquipOutcome::AbortedAfterHeldUpdate;
+            }
+            releaseObject(heldRef, claimOwnerForHand(!equipIsLeft));
+            input_remap_runtime::setHandHeldWeapon(!equipIsLeft, false);
+            clearGameplayCandidatesForHand(supportHand, !equipIsLeft);
+        }
+        // A shared hold must release its constraint and pose before
+        // selection cleanup or native inventory transfer can retire it.
+        if (heldRef && supportHand.hasSelection() && supportHand.getSelection().refr == heldRef) {
+            supportHand.clearSelectionState(false);
+        }
+        auto releaseContext = makeGrabReleaseContext(equipHand, equipIsLeft);
+        releaseContext.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
+        releaseContext.reason = request.requestReason ? request.requestReason : "held-weapon-equip";
+        auto releaseOutcome =
+            equipHand.releaseGrabbedObject(hknp, GrabReleaseCollisionRestoreMode::Immediate, releaseContext);
+        if (!releaseOutcome.released) {
+            transition.cancelHeldRequest("incoming-constraint-release-failed");
+            return HeldWeaponEquipOutcome::AbortedAfterHeldUpdate;
+        }
+        if (heldRef) {
+            releaseObject(heldRef, claimOwnerForHand(equipIsLeft));
+        }
+
+        const auto equipResult =
+            weapon_equip_transfer::transferHeldWeaponToPlayerAndEquip(weapon_equip_transfer::EquipInput{
+                .heldRef = releaseOutcome.takeRetainedReference(),
+                .transitionReason = transitionReason,
+            });
+        if (equipResult.transferredToInventory) {
+            transition.recordInventoryCommit(equipResult.weapon ? equipResult.weapon->formID : 0u,
+                equipResult.requestedInstanceData, equipResult.success,
+                equipResult.observedEquippedInstanceData);
+        }
+        if (!equipResult.success)
+            transition.cancelHeldRequest("incoming-native-equip-failed");
+        const std::uint32_t nativeStateAfterEquip = f4vr::getNativeWeaponState(player);
+        const auto immediateVisual = equipResult.committed && equipResult.weapon
+            ? equipped_weapon_visual_state::observe(equipResult.weapon->formID,
+                  reinterpret_cast<std::uintptr_t>(previousNativeInstanceNode))
+            : equipped_weapon_visual_state::Snapshot{};
+        bool equipBridgeStarted = false;
+        if (equipResult.success) {
+            const auto transitionSource = request.triggeredByInput
+                ? EquippedWeaponTransitionCoordinator::Source::HeldTriggerEquip
+                : EquippedWeaponTransitionCoordinator::Source::HeldGripZoneEquip;
+            equipBridgeStarted = _equipped.transition.beginHeldTransition(
+                EquippedWeaponTransitionCoordinator::ExpectedIdentity{
+                    .formID =
+                        equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID,
+                    .instanceData = equipResult.requestedInstanceData,
+                    .previousFormID = equipResult.previousEquippedFormID,
+                    .previousInstanceData = equipResult.previousEquippedInstanceData,
+                    .previousNativeInstanceNode = reinterpret_cast<std::uintptr_t>(previousNativeInstanceNode),
+                },
+                transitionSource,
+                EquipVisualBridge::BeginInput{
+                    .worldModel = equipResult.detachedWorldModel,
+                    .weaponFormID =
+                        equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID,
+                    .isLeftHand = equipIsLeft,
+                    .pairedGrips = pairedGrips.valid() ? &pairedGrips : nullptr,
+                    .singleGrip = singleGrip.valid() ? &singleGrip : nullptr,
+                    .supportOnly = supportEquipRequested,
+                    .weapon = equipResult.weapon,
+                    .hasFiringHandWeaponLocal = pendingGripStart.hasFiringHandWeaponLocal,
+                    .firingHandWeaponLocal = pendingGripStart.firingHandWeaponLocal,
+                    .timeoutSeconds = _equipped.handlingSettings.equipVisualBridgeTimeoutSeconds,
+                    .blendSeconds = _equipped.handlingSettings.equipVisualBridgeBlendSeconds,
+                });
+            armTransitionSeamTrace(request.triggeredByInput ? "trigger-equip" : "grip-zone-equip");
+            if (equipBridgeStarted && _equipped.transition.hasCapturedHandPoseHandoff()) {
+                equipHand.cancelGrabVisualReturn("equip-pose-handoff");
+                if (pairedGrips.valid())
+                    supportHand.cancelGrabVisualReturn("paired-equip-pose-handoff");
+            }
+        }
+        if (heldFormID == 0 && equipResult.formID != 0) {
+            heldFormID = equipResult.formID;
+        }
+
+        auto* postEquipRef = equipResult.untransferredRef.get();
+        if (!equipResult.success && !equipResult.transferredToInventory) {
+            equipHand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
+        }
+        dispatchHeldObjectEvent(GrabEventType::Released, postEquipRef, heldFormID, primaryBodyId,
+            equipIsLeft);
+        if (request.peerHoldingSameObject) {
+            dispatchHeldObjectEvent(GrabEventType::Released, postEquipRef, heldFormID, supportBodyId,
+                !equipIsLeft);
+        }
+        const bool physicalCarryPendingArmed = equipResult.success && pendingGripStart.pending;
+        if (physicalCarryPendingArmed) {
+            pendingGripStart.targetWeaponFormID =
+                equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID;
+            pendingGripStart.targetWeaponInstanceData = equipResult.requestedInstanceData;
+            pendingGripStart.previousWeaponFormID = equipResult.previousEquippedFormID;
+            pendingGripStart.previousWeaponInstanceData = equipResult.previousEquippedInstanceData;
+            pendingGripStart.remainingSeconds = 10.0f;
+            pendingGripStart.source =
+                equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::HeldWeaponEquip;
+            // A solo left carry reacquires its canonical seat. A paired
+            // transfer retains both visual seats; its weapon aim
+            // remains separately owned by the equipped carry solver.
+            if (equipIsLeft && !pairedGrips.valid() && !supportEquipRequested) {
+                pendingGripStart.hasFiringHandWeaponLocal = false;
+                pendingGripStart.hasFiringGripWeaponLocal = false;
+            }
+            _equipped.transition.pendingGrip() = pendingGripStart;
+        } else if (equipResult.success && !equipIsLeft && !supportEquipRequested) {
+            transition.recordGripAcquired(equipResult.weapon->formID, equipResult.observedEquippedInstanceData,
+                false, held_weapon_transfer::Role::Firing);
+        }
+        const auto& actionTrace = equipResult.instantTransition.actionTrace;
+        ROCK_LOG_INFO(Hand,
+            "{} hand {} held weapon equip formID={:08X} weapon='{}' success={} managerAccepted={} committed={} "
+            "equippedStackMatch={} equipReason={} requestReason={} transition={} readiness={} count={} "
+            "stack={} stackEvidence={} stacks={}->{} mutations={} instanceMatch={} requestedInstance={:#x} "
+            "observedInstance={:#x} transferred={} observedEquipped={:08X} equipIndex={} "
+            "weaponState={}({})->{}({}) traceCount={} traceSheathe={} traceDraw={} traceFaults=0x{:02X} "
+            "nativeInstance={} nativeAncestorsVisible={} nativeLocalVisible={} immediateEquip={} "
+            "visualBridge={} physicalCarryPending={} physicalCarryHand={}",
+            equipHand.handName(), request.logAction ? request.logAction : "requested", heldFormID,
+            equipResult.weapon ? RE::TESFullName::GetFullName(*equipResult.weapon, false) : "unknown",
+            equipResult.success ? "yes" : "no", equipResult.instantTransition.managerAccepted ? "yes" : "no",
+            equipResult.committed ? "yes" : "no", equipResult.matchedEquippedStack ? "yes" : "no",
+            weapon_equip_transfer::equipReasonName(equipResult.reason),
+            held_weapon_instant_transition::requestReasonName(transitionReason),
+            held_weapon_instant_transition::immediateEquipCodeName(equipResult.instantTransition.code),
+            held_weapon_instant_transition::readinessReasonName(instantReadiness.reason), equipResult.count,
+            equipResult.stackID,
+            weapon_inventory_stack_selection_policy::evidenceName(equipResult.stackSelectionEvidence),
+            equipResult.preTransferStackCount, equipResult.postTransferStackCount,
+            equipResult.stackMutationCandidateCount, equipResult.matchedInstanceData ? "yes" : "no",
+            equipResult.requestedInstanceData, equipResult.observedEquippedInstanceData,
+            equipResult.transferredToInventory ? "yes" : "no", equipResult.observedEquippedFormID,
+            equipResult.observedEquipIndex, nativeStateBeforeEquip,
+            held_weapon_equip_state_policy::nativeWeaponStateName(nativeStateBeforeEquip),
+            nativeStateAfterEquip, held_weapon_equip_state_policy::nativeWeaponStateName(nativeStateAfterEquip),
+            actionTrace.count,
+            held_weapon_instant_transition_policy::actionCount(actionTrace,
+                held_weapon_instant_transition_policy::NativeAction::Sheathe),
+            held_weapon_instant_transition_policy::actionCount(actionTrace,
+                held_weapon_instant_transition_policy::NativeAction::Draw),
+            static_cast<unsigned int>((actionTrace.playerMismatch ? 0x01u : 0u) |
+                (actionTrace.unexpectedCaller ? 0x02u : 0u) | (actionTrace.nestedScope ? 0x04u : 0u) |
+                (actionTrace.overflow ? 0x08u : 0u)),
+            immediateVisual.exactInstance ? "yes" : "no", immediateVisual.ancestorPathVisible ? "yes" : "no",
+            immediateVisual.instanceLocallyVisible ? "yes" : "no",
+            equipResult.usedImmediateEquip ? "yes" : "no", equipBridgeStarted ? "yes" : "no",
+            physicalCarryPendingArmed ? "yes" : "no",
+            physicalCarryPendingArmed ? (equipIsLeft ? "left" : "right") : "none");
+        input_remap_runtime::setHandHeldWeapon(equipIsLeft, false);
+        clearGameplayCandidatesForHand(equipHand, equipIsLeft);
+        return HeldWeaponEquipOutcome::Equipped;
+    }
     void PhysicsInteraction::processGrabIntentAndCommit(const PhysicsFrameContext& frame, Hand& hand, bool isLeft,
         const GrabInputHandContext& context, const GrabInputHandPrelude& prelude)
     {
@@ -1367,62 +1930,6 @@ namespace rock
             }
             return grabbed;
         };
-        auto dispatchHeldObjectEventByFormID = [&](GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
-                                                   std::uint32_t primaryBodyId, bool eventIsLeft) {
-            GrabEventData eventData{};
-            eventData.type = type;
-            eventData.sourceKind = GrabEventSourceKind::HeldObject;
-            eventData.isLeft = eventIsLeft;
-            eventData.refr = refr;
-            eventData.formID = formID != 0 ? formID : (refr ? refr->GetFormID() : 0);
-            eventData.primaryBodyId = primaryBodyId;
-            dispatchGrabEvent(eventData);
-        };
-        auto dispatchShoulderStashEvent = [&](GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
-                                              std::uint32_t primaryBodyId, const shoulder_stash::Decision& decision) {
-            GrabEventData eventData{};
-            eventData.type = type;
-            eventData.sourceKind = GrabEventSourceKind::HeldObject;
-            eventData.isLeft = isLeft;
-            eventData.refr = refr;
-            eventData.formID = formID != 0 ? formID : (refr ? refr->GetFormID() : 0);
-            eventData.primaryBodyId = primaryBodyId;
-            eventData.secondaryBodyId = decision.shoulderBodyId;
-            eventData.positionGame[0] = decision.nearestPointGame.x;
-            eventData.positionGame[1] = decision.nearestPointGame.y;
-            eventData.positionGame[2] = decision.nearestPointGame.z;
-            eventData.flags |= ROCK_GRAB_EVENT_FLAG_POSITION_VALID;
-            if (std::isfinite(decision.speedGameUnitsPerSecond)) {
-                eventData.speedGameUnitsPerSecond = decision.speedGameUnitsPerSecond;
-                eventData.flags |= ROCK_GRAB_EVENT_FLAG_SPEED_VALID;
-            }
-            eventData.intensityHint =
-                std::clamp(std::isfinite(decision.confidence) ? decision.confidence : 0.0f, 0.0f, 1.0f);
-            eventData.flags |= ROCK_GRAB_EVENT_FLAG_INTENSITY_VALID;
-            dispatchGrabEvent(eventData);
-        };
-        auto dispatchMouthConsumeEvent = [&](GrabEventType type, RE::TESObjectREFR* refr, std::uint32_t formID,
-                                             std::uint32_t primaryBodyId, const mouth_consume::Decision& decision) {
-            GrabEventData eventData{};
-            eventData.type = type;
-            eventData.sourceKind = GrabEventSourceKind::HeldObject;
-            eventData.isLeft = isLeft;
-            eventData.refr = refr;
-            eventData.formID = formID != 0 ? formID : (refr ? refr->GetFormID() : 0);
-            eventData.primaryBodyId = primaryBodyId;
-            eventData.positionGame[0] = decision.mouthCenterGame.x;
-            eventData.positionGame[1] = decision.mouthCenterGame.y;
-            eventData.positionGame[2] = decision.mouthCenterGame.z;
-            eventData.flags |= ROCK_GRAB_EVENT_FLAG_POSITION_VALID;
-            if (std::isfinite(decision.speedGameUnitsPerSecond)) {
-                eventData.speedGameUnitsPerSecond = decision.speedGameUnitsPerSecond;
-                eventData.flags |= ROCK_GRAB_EVENT_FLAG_SPEED_VALID;
-            }
-            eventData.intensityHint =
-                std::clamp(std::isfinite(decision.confidence) ? decision.confidence : 0.0f, 0.0f, 1.0f);
-            eventData.flags |= ROCK_GRAB_EVENT_FLAG_INTENSITY_VALID;
-            dispatchGrabEvent(eventData);
-        };
 
         /*
          * Native idle-grip harvesting is acquisition preparation, not a
@@ -1550,532 +2057,6 @@ namespace rock
                     hand.isHoldingLooseWeapon(), input_remap_runtime::isMenuInputActive(), heldWeaponEquipRequested,
                     f4vr::getNativeWeaponState(f4vr::getPlayer()), triggerEquipIntent.remainingSeconds);
             }
-            auto equipHeldWeaponFromHand = [&](const bool triggeredByInput, const char* requestReason,
-                                               const char* logAction) {
-                if (acceptedTransfer && grabInput.released) {
-                    _equipped.transition.cancelHeldRequest("incoming-release-before-pickup",
-                        held_weapon_transfer::Outcome::Cancelled);
-                    return false;
-                }
-                const auto transitionReason = triggeredByInput
-                    ? held_weapon_instant_transition::RequestReason::SameHandTrigger
-                    : held_weapon_instant_transition::RequestReason::GripZoneSettle;
-                auto* player = RE::PlayerCharacter::GetSingleton();
-                const std::uint32_t nativeStateBeforeEquip = f4vr::getNativeWeaponState(player);
-                if (grabInput.released && !held_weapon_equip_state_policy::canBeginEquip(nativeStateBeforeEquip))
-                    return false;
-
-                const auto instantReadiness = held_weapon_instant_transition::readinessFor(player);
-                if (!instantReadiness.ready) {
-                    ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
-                        "{} hand {} held weapon equip blocked before release formID={:08X} instantTransition={}",
-                        hand.handName(), logAction ? logAction : "requested",
-                        heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0u,
-                        held_weapon_instant_transition::readinessReasonName(instantReadiness.reason));
-                    return false;
-                }
-
-                bool equipIsLeft = isLeft;
-                // A loose weapon held only at its authored support seat equips
-                // as a support carry, by trigger or by Auto Equip's settle.
-                const bool supportEquipRequested = !peerHoldingSameObject && hand.isHoldingAuthoredSupportGrip();
-                // Several weapons may be equipped at once. A gun or melee
-                // weapon equipped from this hand while the primary is in use
-                // and index 1 is free becomes the second weapon in this hand;
-                // the primary stays equipped, held where it is.
-                const auto* heldBase = heldRefForGameplay ? heldRefForGameplay->GetObjectReference() : nullptr;
-                const bool heldHandWeapon = heldBase && heldBase->IsWeapon() &&
-                    weapon_type_policy::occupiesHandSlot(
-                        static_cast<const RE::TESObjectWEAP*>(heldBase)->weaponData.type.get());
-                if (heldHandWeapon) {
-                    // The other hand may have equipped slot 1 earlier this frame.
-                    sampleEquippedSlotOne();
-                }
-                const auto slotRoster = equippedWeaponRoster();
-                const auto& slotZero = slotRoster.facts().slot0;
-                const auto& slotOne = slotRoster.facts().slot1;
-                const auto slotDecision = equip_slot_allocation::decide(equipped_weapon_roster::handFor(isLeft),
-                    { {
-                        { .worn = slotZero.holdsHand,
-                            .firingHand = slotZero.firingGripDetached ? equipped_weapon_roster::Hand::None
-                                                                      : slotZero.firingHand },
-                        { .worn = slotOne.equipped, .firingHand = slotOne.hand },
-                    } });
-                if (supportEquipRequested && slotDecision.slot == 1) {
-                    // The second weapon is presented only by its firing grip; a
-                    // support carry here would evict the weapon in the other hand.
-                    ROCK_LOG_SAMPLE_INFO(Hand, 2000,
-                        "{} hand support equip as second weapon unavailable: stays loose ref={:08X}", hand.handName(),
-                        heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0u);
-                    return false;
-                }
-                if (!peerHoldingSameObject && !supportEquipRequested && heldHandWeapon && slotDecision.slot == 1) {
-                    auto* heldRef = hand.getHeldRef();
-                    if (!heldRef)
-                        return false;
-                    if (!held_weapon_equip_state_policy::canBeginEquip(nativeStateBeforeEquip))
-                        return false;
-                    const std::uint32_t heldFormID = heldRef->GetFormID();
-                    const std::uint32_t bodyId = hand.getSavedObjectState().bodyId.value;
-                    // The hand and fingers the loose grab presents now, in its
-                    // model, before release clears them: the incoming bridge
-                    // keeps both until the equipped model is placed.
-                    weapon_grip_transfer::HandGrip incomingGrip{};
-                    RE::NiTransform incomingHandWorld{};
-                    auto* incomingModel = heldRef->Get3D();
-                    const bool incomingPose = incomingModel && hand.captureWeaponGripTransfer(incomingGrip) &&
-                        frik_hand_world_authority::tryGetPublishedHandWorld(isLeft, incomingHandWorld);
-                    if (incomingPose) {
-                        incomingGrip.handWeaponLocal = transform_math::composeTransforms(
-                            weapon_visual_authority_math::invertSceneTransform(incomingModel->world),
-                            incomingHandWorld);
-                    }
-                    hand.stopSelectionHighlight();
-                    hand.captureHeldReleaseMotion(hknp, (isLeft ? frame.left : frame.right).rawHandWorld, frame.timing);
-                    auto releaseContext = makeGrabReleaseContext(hand, isLeft);
-                    releaseContext.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
-                    releaseContext.reason = "held-weapon-second-equip";
-                    auto releaseOutcome =
-                        hand.releaseGrabbedObject(hknp, GrabReleaseCollisionRestoreMode::Immediate, releaseContext);
-                    if (!releaseOutcome.released)
-                        return false;
-                    releaseObject(heldRef, claimOwnerForHand(isLeft));
-                    const auto equipResult =
-                        weapon_equip_transfer::transferHeldWeaponToPlayerAndEquip(weapon_equip_transfer::EquipInput{
-                            .heldRef = releaseOutcome.takeRetainedReference(),
-                            .transitionReason = transitionReason,
-                            .secondary = true,
-                            .secondaryLeft = isLeft,
-                        });
-                    auto* postEquipRef = equipResult.untransferredRef.get();
-                    if (!equipResult.success && !equipResult.transferredToInventory) {
-                        hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
-                    }
-                    if (equipResult.success)
-                        armTransitionSeamTrace("second-trigger-equip");
-                    if (equipResult.success && equipResult.weapon && incomingPose && incomingGrip.valid()) {
-                        native_secondary_presentation::bridgeIncoming(equipResult.detachedWorldModel,
-                            equipResult.weapon->GetFormID(), isLeft, incomingGrip.handWeaponLocal,
-                            incomingGrip.fingerLocals, incomingGrip.fingerMask);
-                    }
-                    dispatchHeldObjectEventByFormID(GrabEventType::Released, postEquipRef, heldFormID, bodyId, isLeft);
-                    ROCK_LOG_INFO(Hand,
-                        "{} hand {} held weapon equip as second weapon formID={:08X} weapon={:08X} success={} "
-                        "transferred={} committed={} reason={} observedEquipped={:08X} primary={:08X}",
-                        hand.handName(), logAction ? logAction : "requested", heldFormID, equipResult.formID,
-                        equipResult.success, equipResult.transferredToInventory, equipResult.committed,
-                        weapon_equip_transfer::equipReasonName(equipResult.reason), equipResult.observedEquippedFormID,
-                        currentEquippedWeaponFormId());
-                    input_remap_runtime::setHandHeldWeapon(isLeft, false);
-                    clearGameplayCandidatesForHand(hand, isLeft);
-                    return true;
-                }
-                if (supportEquipRequested &&
-                    (!resolveEquippedWeaponDetachDecision(_equipped.handlingSettings).primaryDetachEnabled ||
-                        !frik_visual_authority::canBlockPrimaryHandWeaponPose() ||
-                        !TwoHandedGrip::canBeginPrimaryOnlyGripForHand(!isLeft))) {
-                    ROCK_LOG_SAMPLE_WARN(Hand, 1000,
-                        "Support held equip deferred: support-only carry unavailable hand={}", hand.handName());
-                    return false;
-                }
-                weapon_grip_transfer::Pair pairedGrips{};
-                if (peerHoldingSameObject) {
-                    const bool requesterPrimary = weapon_grip_transfer::requesterIsPrimary(hand.isHoldingFiringGrip(),
-                        peer.isHoldingFiringGrip(), hand.heldGrabIdentity(), peer.heldGrabIdentity());
-                    equipIsLeft = requesterPrimary ? isLeft : !isLeft;
-                    const auto& primary = equipIsLeft ? _leftHand : _rightHand;
-                    const auto& support = equipIsLeft ? _rightHand : _leftHand;
-                    const auto* base = heldRefForGameplay ? heldRefForGameplay->GetObjectReference() : nullptr;
-                    pairedGrips.weaponFormID = base ? base->GetFormID() : 0;
-                    pairedGrips.firingHandIsLeft = equipIsLeft;
-                    pairedGrips.arrangement = primary.heldWeaponArrangement();
-                    pairedGrips.gunstockAim = primary.heldWeaponGunstockAim();
-                    if (!equipped_weapon_manual_ownership_policy::firingGripOwnershipEnabled(firingGripModes) ||
-                        !primary.captureWeaponGripTransfer(pairedGrips.primary) ||
-                        !support.captureWeaponGripTransfer(pairedGrips.support) ||
-                        !vanilla_weapon_grip_frame::resolveModelTranslation(pairedGrips.weaponFormID,
-                            heldRefForGameplay->Get3D(), pairedGrips.sourceModelTranslation) ||
-                        !pairedGrips.valid() || !TwoHandedGrip::canBeginPrimaryOnlyGripForHand(equipIsLeft)) {
-                        ROCK_LOG_SAMPLE_WARN(Hand, 1000,
-                            "Paired held equip deferred: grip capture or equipped ownership unavailable ref={:08X}",
-                            heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0);
-                        return false;
-                    }
-                    ROCK_LOG_INFO(Hand,
-                        "Paired held equip captured ref={:08X} triggerHand={} firingHand={} roles=({},{})",
-                        heldRefForGameplay->GetFormID(), isLeft ? "left" : "right", equipIsLeft ? "left" : "right",
-                        static_cast<unsigned>(pairedGrips.primary.authoredRole),
-                        static_cast<unsigned>(pairedGrips.support.authoredRole));
-                }
-                Hand& equipHand = equipIsLeft ? _leftHand : _rightHand;
-                Hand& supportHand = equipIsLeft ? _rightHand : _leftHand;
-                const auto& equipHandInput = equipIsLeft ? frame.left : frame.right;
-                const bool equipOwnershipEligible =
-                    equipped_weapon_manual_ownership_policy::shouldStartHeldWeaponEquipOwnership(
-                        { .modes = firingGripModes,
-                            .handIsLeft = equipIsLeft,
-                            .holdingLooseWeapon = equipHand.isHoldingLooseWeapon() });
-                PendingEquippedWeaponPrimaryOnlyGripStart pendingGripStart{};
-                pendingGripStart.pending = supportEquipRequested || pairedGrips.valid() || equipOwnershipEligible;
-                pendingGripStart.pairedGrips = pairedGrips;
-                pendingGripStart.isLeft = equipIsLeft;
-                pendingGripStart.toggleAcquisitionCommitted = pendingGripStart.pending && !supportEquipRequested;
-                if (pendingGripStart.pending && !supportEquipRequested && !pairedGrips.valid()) {
-                    pendingGripStart.pairedRelease[equipped_weapon_toggle_grab_policy::handIndex(equipIsLeft)].observe(
-                        _equipped.handlingSettings.weaponGrabMode, true,
-                        { .held = rawGrabInput.held, .pressed = false, .released = false }, true);
-                }
-                const bool handCarryAvailable = TwoHandedGrip::canBeginPrimaryOnlyGripForHand(equipIsLeft);
-                const bool capturedLooseHold = pairedGrips.valid() ||
-                    (!supportEquipRequested && pendingGripStart.pending && handCarryAvailable &&
-                        loose_weapon_grip_zone::tryGetFiringHandWeaponLocal(equipIsLeft,
-                            pendingGripStart.firingHandWeaponLocal, pendingGripStart.firingGripWeaponLocal));
-                if (pairedGrips.valid()) {
-                    pendingGripStart.firingHandWeaponLocal = pairedGrips.primary.handWeaponLocal;
-                    pendingGripStart.firingGripWeaponLocal = pairedGrips.primary.gripWeaponLocal;
-                }
-                pendingGripStart.hasFiringHandWeaponLocal = capturedLooseHold;
-                pendingGripStart.hasFiringGripWeaponLocal = capturedLooseHold;
-                if (equipIsLeft && !supportEquipRequested && !capturedLooseHold) {
-                    ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
-                        "left hand {} held weapon equip blocked: weapon='{}' formID={:08X} ownershipEligible={} "
-                        "canonical weapon-relative left carry unavailable addonAuthority={} integratedDetach={} "
-                        "ambidextrousFiring={} grabHeld={} hFRIKBlockers={} gripFrame={}",
-                        logAction ? logAction : "requested",
-                        heldRefForGameplay && heldRefForGameplay->GetObjectReference()
-                            ? RE::TESFullName::GetFullName(*heldRefForGameplay->GetObjectReference(), false)
-                            : "unknown",
-                        heldRefForGameplay && heldRefForGameplay->GetObjectReference()
-                            ? heldRefForGameplay->GetObjectReference()->GetFormID()
-                            : 0u,
-                        pendingGripStart.pending, _equipped.handlingSettings.externalAuthorityActive ? "yes" : "no",
-                        firingGripModes.integratedDetachEnabled ? "yes" : "no",
-                        ambidextrousHandoffAvailable ? "yes" : "no", rawGrabInput.held ? "yes" : "no",
-                        handCarryAvailable ? "yes" : "no", pendingGripStart.hasFiringHandWeaponLocal ? "yes" : "no");
-                    return false;
-                }
-
-                auto* heldRef = equipHand.getHeldRef();
-                const auto refreshTransferHand = [&](bool left) {
-                    Hand& carryingHand = left ? _leftHand : _rightHand;
-                    const auto reference = carryingHand.getSavedObjectState().retainedRef;
-                    if (!reference || !carryingHand.isHolding())
-                        return false;
-                    carryingHand.updateHeldObject(hknp, (left ? frame.left : frame.right).rawHandWorld,
-                        frame.deltaSeconds, g_rockConfig.rockGrabForceFadeInTime, g_rockConfig.rockGrabTauMin,
-                        makeGrabReleaseContext(carryingHand, left), left ? &_rightHand : &_leftHand,
-                        &(left ? frame.right : frame.left).rawHandWorld);
-                    if (carryingHand.isHolding() && carryingHand.getHeldRef() == reference.get())
-                        return true;
-                    if (!carryingHand.isHolding()) {
-                        ROCK_LOG_WARN(Hand, "Held equip cancelled by current-frame hold validation: hand={} ref={:08X}",
-                            left ? "left" : "right", reference->GetFormID());
-                        releaseObject(reference.get(), claimOwnerForHand(left));
-                        dispatchSimpleGrabEvent(GrabEventType::Released, left, reference.get());
-                        clearGameplayCandidatesForHand(carryingHand, left);
-                    }
-                    return false;
-                };
-                // Equip bypasses the normal held-update branch below. Advance
-                // the outgoing presentation before pickup or bridge-local capture.
-                if (peerHoldingSameObject) {
-                    const bool leftFirst = held_scene_presentation::leftOwnsSharedAssembly();
-                    const bool firstReady = refreshTransferHand(leftFirst);
-                    const bool secondReady = refreshTransferHand(!leftFirst);
-                    if (!firstReady || !secondReady)
-                        return true;
-                } else if (!refreshTransferHand(equipIsLeft)) {
-                    return true;
-                }
-                heldRef = equipHand.getHeldRef();
-                if (pairedGrips.valid()) {
-                    // The final held update can change both the model and its
-                    // authored wrist targets. Transfer that single presentation
-                    // sample to both owners, not the earlier constraint sample.
-                    const auto capturePresentedGrip = [&](Hand& source, bool left,
-                                                          weapon_grip_transfer::HandGrip& grip) {
-                        RE::NiTransform handWorld{};
-                        if (!source.captureWeaponGripTransfer(grip) || !heldRef || !heldRef->Get3D() ||
-                            !weapon_grip_transfer::validFrame(heldRef->Get3D()->world) ||
-                            !frik_hand_world_authority::tryGetPublishedHandWorld(left, handWorld))
-                            return false;
-                        grip.handWeaponLocal = transform_math::composeTransforms(
-                            transform_math::invertTransform(heldRef->Get3D()->world), handWorld);
-                        return grip.valid();
-                    };
-                    if (!capturePresentedGrip(equipHand, equipIsLeft, pairedGrips.primary) ||
-                        !capturePresentedGrip(supportHand, !equipIsLeft, pairedGrips.support)) {
-                        ROCK_LOG_SAMPLE_WARN(Hand, 1000,
-                            "Paired held equip deferred: current presented wrists unavailable");
-                        return true; // Both held objects were already updated this frame.
-                    }
-                    pendingGripStart.pairedGrips = pairedGrips;
-                    pendingGripStart.firingHandWeaponLocal = pairedGrips.primary.handWeaponLocal;
-                    pendingGripStart.firingGripWeaponLocal = pairedGrips.primary.gripWeaponLocal;
-                }
-                weapon_grip_transfer::HandGrip singleGrip{};
-                RE::NiTransform looseHandWorld{};
-                if (supportEquipRequested) {
-                    AuthoredWeaponGripPose authored{};
-                    RE::NiTransform driverWorld{};
-                    auto& support = pendingGripStart.supportGrip;
-                    support.isLeft = equipIsLeft;
-                    if (!frik_hand_world_authority::tryGetInputDriverWorld(equipIsLeft, driverWorld) ||
-                        !weapon_grip_transfer::validFrame(driverWorld) ||
-                        !loose_weapon_grip_zone::tryResolveAuthoredGrabPose(equipIsLeft, heldRef,
-                            loose_weapon_authored_grab_policy::Role::Support, authored) ||
-                        !vanilla_weapon_grip_frame::resolveModelTranslation(authored.weaponFormId, heldRef->Get3D(),
-                            support.sourceModelTranslation)) {
-                        ROCK_LOG_SAMPLE_WARN(Hand, 1000,
-                            "Support held equip deferred: authored support pose or physical driver unavailable hand={}",
-                            hand.handName());
-                        return false;
-                    }
-                    support.weaponFormID = authored.weaponFormId;
-                    support.weaponInDriver = transform_math::composeTransforms(
-                        transform_math::invertTransform(driverWorld), heldRef->Get3D()->world);
-                    singleGrip.handWeaponLocal = authored.handWeaponLocal;
-                    singleGrip.gripWeaponLocal =
-                        computeGrabPalmPointWorldFromHandBasis(authored.handWeaponLocal, equipIsLeft);
-                    singleGrip.fingerLocals = authored.fingerLocals;
-                    singleGrip.fingerMask = authored.fingerMask;
-                    singleGrip.authoredRole = authored.role;
-                    singleGrip.hasFingerPose = true;
-                    support.grip = singleGrip;
-                    if (!support.valid())
-                        return false;
-                    pendingGripStart.pairedRelease[equipped_weapon_toggle_grab_policy::handIndex(equipIsLeft)].observe(
-                        _equipped.handlingSettings.weaponGrabMode, false,
-                        { .held = rawGrabInput.held,
-                            .pressed = rawGrabInput.pressed,
-                            .released = rawGrabInput.released });
-                } else if (!pairedGrips.valid() && equipHand.captureWeaponGripTransfer(singleGrip)) {
-                    // Preserve the wrist actually presented by the loose grab,
-                    // including a saved/altered hold, before release clears its tag.
-                    if (heldRef && heldRef->Get3D() &&
-                        frik_hand_world_authority::tryGetPublishedHandWorld(equipIsLeft, looseHandWorld)) {
-                        singleGrip.handWeaponLocal = transform_math::composeTransforms(
-                            transform_math::invertTransform(heldRef->Get3D()->world), looseHandWorld);
-                        if (!singleGrip.valid())
-                            singleGrip = {};
-                    } else {
-                        singleGrip = {};
-                    }
-                }
-                equipHand.captureHeldReleaseMotion(hknp, equipHandInput.rawHandWorld, frame.timing);
-                const auto previousEquippedWeaponFormID = currentEquippedWeaponFormId();
-                const auto previousNativeInstanceNode = previousEquippedWeaponFormID != 0
-                    ? equipped_weapon_visual_state::observe(previousEquippedWeaponFormID).exactInstance
-                    : nullptr;
-                const auto transferRole = supportEquipRequested ? held_weapon_transfer::Role::Support
-                    : pairedGrips.valid()                       ? held_weapon_transfer::Role::Paired
-                                                                : held_weapon_transfer::Role::Firing;
-                auto& transition = _equipped.transition;
-                if (transition.heldTransfer().phase == held_weapon_transfer::Phase::AwaitEquip &&
-                    transition.heldTransfer().request.reference == (heldRef ? heldRef->GetFormID() : 0u) &&
-                    (transition.heldTransfer().request.role != transferRole ||
-                        transition.heldTransfer().request.isLeft != equipIsLeft)) {
-                    transition.cancelHeldRequest("incoming-grip-arrangement-changed",
-                        held_weapon_transfer::Outcome::Cancelled);
-                    return true;
-                }
-                if (!transition.heldTransfer().wantsEquip(equipIsLeft, heldRef ? heldRef->GetFormID() : 0u,
-                        equipHand.heldGrabIdentity())) {
-                    if (!transition.beginHeldRequest({
-                            .reference = heldRef ? heldRef->GetFormID() : 0u,
-                            .grab = equipHand.heldGrabIdentity(),
-                            .world = context.worldGeneration,
-                            .skeleton = context.skeletonGeneration,
-                            .isLeft = equipIsLeft,
-                            .role = transferRole,
-                            .previousForm = previousEquippedWeaponFormID,
-                            .previousInstance = reinterpret_cast<std::uintptr_t>(
-                                currentEquippedWeaponInstanceData(currentEquippedWeaponForm())),
-                        }))
-                        return false;
-                }
-                if (!held_weapon_equip_state_policy::canBeginEquip(f4vr::getNativeWeaponState(player))) {
-                    ROCK_LOG_SAMPLE_INFO(Weapon, 1000,
-                        "Weapon transfer seq={} waiting for native readiness hand={} state={} heldUpdate=current",
-                        transition.heldTransfer().sequence, equipIsLeft ? "left" : "right",
-                        f4vr::getNativeWeaponState(player));
-                    // refreshTransferHand already advanced this exact held item
-                    // once; do not integrate it a second time below.
-                    return true;
-                }
-                equipHand.stopSelectionHighlight();
-                std::uint32_t heldFormID = heldRef ? heldRef->GetFormID() : 0u;
-                const std::uint32_t primaryBodyId = equipHand.getSavedObjectState().bodyId.value;
-                const auto supportBodyId = peerHoldingSameObject ? supportHand.getSavedObjectState().bodyId.value : 0;
-                if (peerHoldingSameObject) {
-                    auto supportRelease = makeGrabReleaseContext(supportHand, !equipIsLeft);
-                    supportRelease.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
-                    supportRelease.reason = "paired-held-weapon-equip";
-                    supportHand.stopSelectionHighlight();
-                    const auto supportOutcome = supportHand.releaseGrabbedObject(hknp,
-                        GrabReleaseCollisionRestoreMode::Immediate, supportRelease);
-                    if (!supportOutcome.released) {
-                        ROCK_LOG_ERROR(Hand,
-                            "Paired held equip blocked: support hand did not release ref={:08X} hand={} state={}",
-                            heldFormID, supportHand.handName(), static_cast<unsigned>(supportHand.getState()));
-                        transition.cancelHeldRequest("paired-support-release-failed");
-                        return true;
-                    }
-                    releaseObject(heldRef, claimOwnerForHand(!equipIsLeft));
-                    input_remap_runtime::setHandHeldWeapon(!equipIsLeft, false);
-                    clearGameplayCandidatesForHand(supportHand, !equipIsLeft);
-                }
-                // A shared hold must release its constraint and pose before
-                // selection cleanup or native inventory transfer can retire it.
-                if (heldRef && supportHand.hasSelection() && supportHand.getSelection().refr == heldRef) {
-                    supportHand.clearSelectionState(false);
-                }
-                auto releaseContext = makeGrabReleaseContext(equipHand, equipIsLeft);
-                releaseContext.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
-                releaseContext.reason = requestReason ? requestReason : "held-weapon-equip";
-                auto releaseOutcome =
-                    equipHand.releaseGrabbedObject(hknp, GrabReleaseCollisionRestoreMode::Immediate, releaseContext);
-                if (!releaseOutcome.released) {
-                    transition.cancelHeldRequest("incoming-constraint-release-failed");
-                    return true;
-                }
-                if (heldRef) {
-                    releaseObject(heldRef, claimOwnerForHand(equipIsLeft));
-                }
-
-                const auto equipResult =
-                    weapon_equip_transfer::transferHeldWeaponToPlayerAndEquip(weapon_equip_transfer::EquipInput{
-                        .heldRef = releaseOutcome.takeRetainedReference(),
-                        .transitionReason = transitionReason,
-                    });
-                if (equipResult.transferredToInventory) {
-                    transition.recordInventoryCommit(equipResult.weapon ? equipResult.weapon->formID : 0u,
-                        equipResult.requestedInstanceData, equipResult.success,
-                        equipResult.observedEquippedInstanceData);
-                }
-                if (!equipResult.success)
-                    transition.cancelHeldRequest("incoming-native-equip-failed");
-                const std::uint32_t nativeStateAfterEquip = f4vr::getNativeWeaponState(player);
-                const auto immediateVisual = equipResult.committed && equipResult.weapon
-                    ? equipped_weapon_visual_state::observe(equipResult.weapon->formID,
-                          reinterpret_cast<std::uintptr_t>(previousNativeInstanceNode))
-                    : equipped_weapon_visual_state::Snapshot{};
-                bool equipBridgeStarted = false;
-                if (equipResult.success) {
-                    const auto transitionSource = triggeredByInput
-                        ? EquippedWeaponTransitionCoordinator::Source::HeldTriggerEquip
-                        : EquippedWeaponTransitionCoordinator::Source::HeldGripZoneEquip;
-                    equipBridgeStarted = _equipped.transition.beginHeldTransition(
-                        EquippedWeaponTransitionCoordinator::ExpectedIdentity{
-                            .formID =
-                                equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID,
-                            .instanceData = equipResult.requestedInstanceData,
-                            .previousFormID = equipResult.previousEquippedFormID,
-                            .previousInstanceData = equipResult.previousEquippedInstanceData,
-                            .previousNativeInstanceNode = reinterpret_cast<std::uintptr_t>(previousNativeInstanceNode),
-                        },
-                        transitionSource,
-                        EquipVisualBridge::BeginInput{
-                            .worldModel = equipResult.detachedWorldModel,
-                            .weaponFormID =
-                                equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID,
-                            .isLeftHand = equipIsLeft,
-                            .pairedGrips = pairedGrips.valid() ? &pairedGrips : nullptr,
-                            .singleGrip = singleGrip.valid() ? &singleGrip : nullptr,
-                            .supportOnly = supportEquipRequested,
-                            .weapon = equipResult.weapon,
-                            .hasFiringHandWeaponLocal = pendingGripStart.hasFiringHandWeaponLocal,
-                            .firingHandWeaponLocal = pendingGripStart.firingHandWeaponLocal,
-                            .timeoutSeconds = _equipped.handlingSettings.equipVisualBridgeTimeoutSeconds,
-                            .blendSeconds = _equipped.handlingSettings.equipVisualBridgeBlendSeconds,
-                        });
-                    armTransitionSeamTrace(triggeredByInput ? "trigger-equip" : "grip-zone-equip");
-                    if (equipBridgeStarted && _equipped.transition.hasCapturedHandPoseHandoff()) {
-                        equipHand.cancelGrabVisualReturn("equip-pose-handoff");
-                        if (pairedGrips.valid())
-                            supportHand.cancelGrabVisualReturn("paired-equip-pose-handoff");
-                    }
-                }
-                if (heldFormID == 0 && equipResult.formID != 0) {
-                    heldFormID = equipResult.formID;
-                }
-
-                auto* postEquipRef = equipResult.untransferredRef.get();
-                if (!equipResult.success && !equipResult.transferredToInventory) {
-                    equipHand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
-                }
-                dispatchHeldObjectEventByFormID(GrabEventType::Released, postEquipRef, heldFormID, primaryBodyId,
-                    equipIsLeft);
-                if (peerHoldingSameObject) {
-                    dispatchHeldObjectEventByFormID(GrabEventType::Released, postEquipRef, heldFormID, supportBodyId,
-                        !equipIsLeft);
-                }
-                const bool physicalCarryPendingArmed = equipResult.success && pendingGripStart.pending;
-                if (physicalCarryPendingArmed) {
-                    pendingGripStart.targetWeaponFormID =
-                        equipResult.weapon ? equipResult.weapon->formID : equipResult.observedEquippedFormID;
-                    pendingGripStart.targetWeaponInstanceData = equipResult.requestedInstanceData;
-                    pendingGripStart.previousWeaponFormID = equipResult.previousEquippedFormID;
-                    pendingGripStart.previousWeaponInstanceData = equipResult.previousEquippedInstanceData;
-                    pendingGripStart.remainingSeconds = 10.0f;
-                    pendingGripStart.source =
-                        equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::HeldWeaponEquip;
-                    // A solo left carry reacquires its canonical seat. A paired
-                    // transfer retains both visual seats; its weapon aim
-                    // remains separately owned by the equipped carry solver.
-                    if (equipIsLeft && !pairedGrips.valid() && !supportEquipRequested) {
-                        pendingGripStart.hasFiringHandWeaponLocal = false;
-                        pendingGripStart.hasFiringGripWeaponLocal = false;
-                    }
-                    _equipped.transition.pendingGrip() = pendingGripStart;
-                } else if (equipResult.success && !equipIsLeft && !supportEquipRequested) {
-                    transition.recordGripAcquired(equipResult.weapon->formID, equipResult.observedEquippedInstanceData,
-                        false, held_weapon_transfer::Role::Firing);
-                }
-                const auto& actionTrace = equipResult.instantTransition.actionTrace;
-                ROCK_LOG_INFO(Hand,
-                    "{} hand {} held weapon equip formID={:08X} weapon='{}' success={} managerAccepted={} committed={} "
-                    "equippedStackMatch={} equipReason={} requestReason={} transition={} readiness={} count={} "
-                    "stack={} stackEvidence={} stacks={}->{} mutations={} instanceMatch={} requestedInstance={:#x} "
-                    "observedInstance={:#x} transferred={} observedEquipped={:08X} equipIndex={} "
-                    "weaponState={}({})->{}({}) traceCount={} traceSheathe={} traceDraw={} traceFaults=0x{:02X} "
-                    "nativeInstance={} nativeAncestorsVisible={} nativeLocalVisible={} immediateEquip={} "
-                    "visualBridge={} physicalCarryPending={} physicalCarryHand={}",
-                    equipHand.handName(), logAction ? logAction : "requested", heldFormID,
-                    equipResult.weapon ? RE::TESFullName::GetFullName(*equipResult.weapon, false) : "unknown",
-                    equipResult.success ? "yes" : "no", equipResult.instantTransition.managerAccepted ? "yes" : "no",
-                    equipResult.committed ? "yes" : "no", equipResult.matchedEquippedStack ? "yes" : "no",
-                    weapon_equip_transfer::equipReasonName(equipResult.reason),
-                    held_weapon_instant_transition::requestReasonName(transitionReason),
-                    held_weapon_instant_transition::immediateEquipCodeName(equipResult.instantTransition.code),
-                    held_weapon_instant_transition::readinessReasonName(instantReadiness.reason), equipResult.count,
-                    equipResult.stackID,
-                    weapon_inventory_stack_selection_policy::evidenceName(equipResult.stackSelectionEvidence),
-                    equipResult.preTransferStackCount, equipResult.postTransferStackCount,
-                    equipResult.stackMutationCandidateCount, equipResult.matchedInstanceData ? "yes" : "no",
-                    equipResult.requestedInstanceData, equipResult.observedEquippedInstanceData,
-                    equipResult.transferredToInventory ? "yes" : "no", equipResult.observedEquippedFormID,
-                    equipResult.observedEquipIndex, nativeStateBeforeEquip,
-                    held_weapon_equip_state_policy::nativeWeaponStateName(nativeStateBeforeEquip),
-                    nativeStateAfterEquip, held_weapon_equip_state_policy::nativeWeaponStateName(nativeStateAfterEquip),
-                    actionTrace.count,
-                    held_weapon_instant_transition_policy::actionCount(actionTrace,
-                        held_weapon_instant_transition_policy::NativeAction::Sheathe),
-                    held_weapon_instant_transition_policy::actionCount(actionTrace,
-                        held_weapon_instant_transition_policy::NativeAction::Draw),
-                    static_cast<unsigned int>((actionTrace.playerMismatch ? 0x01u : 0u) |
-                        (actionTrace.unexpectedCaller ? 0x02u : 0u) | (actionTrace.nestedScope ? 0x04u : 0u) |
-                        (actionTrace.overflow ? 0x08u : 0u)),
-                    immediateVisual.exactInstance ? "yes" : "no", immediateVisual.ancestorPathVisible ? "yes" : "no",
-                    immediateVisual.instanceLocallyVisible ? "yes" : "no",
-                    equipResult.usedImmediateEquip ? "yes" : "no", equipBridgeStarted ? "yes" : "no",
-                    physicalCarryPendingArmed ? "yes" : "no",
-                    physicalCarryPendingArmed ? (equipIsLeft ? "left" : "right") : "none");
-                input_remap_runtime::setHandHeldWeapon(equipIsLeft, false);
-                clearGameplayCandidatesForHand(equipHand, equipIsLeft);
-                return true;
-            };
-
             if (heldLooseGrenade) {
                 if (heldWeaponEquipTriggerPressed) {
                     static_cast<void>(armHeldLooseGrenade(hand, frame));
@@ -2085,8 +2066,20 @@ namespace rock
                 const char* requestReason =
                     triggeredByInput ? "same-hand-trigger-held-weapon-equip" : "grip-zone-held-weapon-equip";
                 const char* logAction = triggeredByInput ? "trigger" : "grip-zone";
-                if (equipHeldWeaponFromHand(triggeredByInput, requestReason, logAction)) {
-                    triggerEquipIntent = {};
+                const auto equipOutcome = tryEquipHeldWeaponFromHand(frame, hand, isLeft, context, prelude,
+                    HeldWeaponEquipRequest{
+                        .heldRefForGameplay = heldRefForGameplay,
+                        .peerHoldingSameObject = peerHoldingSameObject,
+                        .acceptedTransfer = acceptedTransfer,
+                        .grabReleased = grabInput.released,
+                        .triggeredByInput = triggeredByInput,
+                        .requestReason = requestReason,
+                        .logAction = logAction,
+                    });
+                if (equipOutcome != HeldWeaponEquipOutcome::ContinueHeldUpdate) {
+                    if (equipOutcome != HeldWeaponEquipOutcome::DeferredAfterHeldUpdate || !hand.isHolding()) {
+                        triggerEquipIntent = {};
+                    }
                     return;
                 }
             }
@@ -2129,13 +2122,13 @@ namespace rock
                         }
                         auto playResult = native_holotape_playback::PlayResult::Unavailable;
                         if (transferResult.success) {
-                            dispatchHeldObjectEventByFormID(GrabEventType::Stashed, nullptr, heldFormID, primaryBodyId,
+                            dispatchHeldObjectEvent(GrabEventType::Stashed, nullptr, heldFormID, primaryBodyId,
                                 isLeft);
                             showShoulderStashCollectedNotification(transferResult, heldFormID);
                             playResult = native_holotape_playback::play(transferResult.baseForm);
                         } else {
                             hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
-                            dispatchHeldObjectEventByFormID(GrabEventType::Released,
+                            dispatchHeldObjectEvent(GrabEventType::Released,
                                 transferResult.untransferredRef.get(), heldFormID, primaryBodyId, isLeft);
                         }
                         ROCK_LOG_INFO(Hand,
@@ -2174,7 +2167,7 @@ namespace rock
                         .hasHmdFrame = frame.hasHmdFrame,
                         .hmdPositionWorld = frame.hmdPositionWorld,
                         .hmdForwardWorld = frame.hmdForwardWorld,
-                        .objectProbe = makeMouthConsumeObjectProbe(hknp, hand, handInput),
+                        .objectProbe = makeHeldObjectProbe<mouth_consume::Probe>(hknp, hand, handInput),
                         .hasObjectProbe = true,
                         .handProbe = makeMouthConsumeHandProbe(handInput),
                         .hasHandProbe = true,
@@ -2199,9 +2192,11 @@ namespace rock
                     const bool pulseDue =
                         _contacts.hapticClockSeconds >= mouthConsumeState.nextCandidatePulseTimeSeconds;
                     if (consumeDecision.enteredCandidate || consumeDecision.changedCandidate || pulseDue) {
-                        dispatchMouthConsumeEvent(GrabEventType::ConsumeCandidate, heldRefForGameplay,
+                        dispatchHeldGestureEvent(GrabEventType::ConsumeCandidate, heldRefForGameplay,
                             heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0,
-                            hand.getSavedObjectState().bodyId.value, consumeDecision);
+                            hand.getSavedObjectState().bodyId.value, isLeft, 0u,
+                            consumeDecision.mouthCenterGame, consumeDecision.speedGameUnitsPerSecond,
+                            consumeDecision.confidence);
                         mouthConsumeState.nextCandidatePulseTimeSeconds = _contacts.hapticClockSeconds +
                             (std::max)(0.02f, g_rockConfig.rockMouthConsumeCandidateHapticIntervalSeconds);
                     }
@@ -2238,7 +2233,7 @@ namespace rock
                         .heldBodyIds = &hand.getHeldBodyIds(),
                         .contactElapsedSeconds = _contacts.clock.seconds(),
                         .isLeftHand = isLeft,
-                        .probe = makeShoulderStashObjectProbe(hknp, hand, handInput),
+                        .probe = makeHeldObjectProbe<shoulder_stash::Probe>(hknp, hand, handInput),
                         .hmdProbe = makeShoulderStashHmdProbe(handInput),
                         .hasHmdProbe = true,
                         .hasHmdFrame = frame.hasHmdFrame,
@@ -2260,9 +2255,11 @@ namespace rock
                     const bool pulseDue =
                         _contacts.hapticClockSeconds >= shoulderStashState.nextCandidatePulseTimeSeconds;
                     if (stashDecision.enteredCandidate || stashDecision.changedCandidate || pulseDue) {
-                        dispatchShoulderStashEvent(GrabEventType::StashCandidate, heldRefForGameplay,
+                        dispatchHeldGestureEvent(GrabEventType::StashCandidate, heldRefForGameplay,
                             heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0,
-                            hand.getSavedObjectState().bodyId.value, stashDecision);
+                            hand.getSavedObjectState().bodyId.value, isLeft,
+                            stashDecision.shoulderBodyId, stashDecision.nearestPointGame,
+                            stashDecision.speedGameUnitsPerSecond, stashDecision.confidence);
                         shoulderStashState.nextCandidatePulseTimeSeconds = _contacts.hapticClockSeconds +
                             (std::max)(0.02f, g_rockConfig.rockShoulderStashCandidateHapticIntervalSeconds);
                     }
@@ -2312,13 +2309,14 @@ namespace rock
                         consumeResult.reason == mouth_consume::ConsumeReason::ActivateRefFailed;
                     auto* postConsumeRef = consumeResult.untransferredRef.get();
                     if (consumeResult.success) {
-                        dispatchMouthConsumeEvent(GrabEventType::Consumed, nullptr, heldFormID, primaryBodyId,
-                            consumeDecision);
+                        dispatchHeldGestureEvent(GrabEventType::Consumed, nullptr, heldFormID, primaryBodyId, isLeft, 0u,
+                            consumeDecision.mouthCenterGame, consumeDecision.speedGameUnitsPerSecond,
+                            consumeDecision.confidence);
                     } else {
                         if (failedBeforeOwnershipTransfer) {
                             hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
                         }
-                        dispatchHeldObjectEventByFormID(GrabEventType::Released, postConsumeRef, heldFormID,
+                        dispatchHeldObjectEvent(GrabEventType::Released, postConsumeRef, heldFormID,
                             primaryBodyId, isLeft);
                     }
                     ROCK_LOG_INFO(Hand,
@@ -2360,12 +2358,13 @@ namespace rock
 
                     auto* postTransferRef = transferResult.untransferredRef.get();
                     if (transferResult.success) {
-                        dispatchShoulderStashEvent(GrabEventType::Stashed, nullptr, heldFormID, primaryBodyId,
-                            stashDecision);
+                        dispatchHeldGestureEvent(GrabEventType::Stashed, nullptr, heldFormID, primaryBodyId, isLeft,
+                            stashDecision.shoulderBodyId, stashDecision.nearestPointGame,
+                            stashDecision.speedGameUnitsPerSecond, stashDecision.confidence);
                         showShoulderStashCollectedNotification(transferResult, heldFormID);
                     } else {
                         hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
-                        dispatchHeldObjectEventByFormID(GrabEventType::Released, postTransferRef, heldFormID,
+                        dispatchHeldObjectEvent(GrabEventType::Released, postTransferRef, heldFormID,
                             primaryBodyId, isLeft);
                     }
                     ROCK_LOG_INFO(Hand,
