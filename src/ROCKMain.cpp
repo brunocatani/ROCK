@@ -162,6 +162,7 @@ namespace
             return;
         }
 
+        setProcessConstraintsPhysicsInteraction(s_physicsInteraction);
         PhysicsInteraction::s_hooksEnabled.store(true, std::memory_order_release);
         rock::provider::setPhysicsInteractionInstance(s_physicsInteraction);
         s_physicsPublished = true;
@@ -226,6 +227,7 @@ namespace
             : EquippedWeaponTransitionCoordinator::PendingGrip{};
 
         PhysicsInteraction::s_hooksEnabled.store(false, std::memory_order_release);
+        setProcessConstraintsPhysicsInteraction(nullptr);
         s_physicsInteraction->noteProviderLifecycle(s_providerGeneration.load(std::memory_order_acquire), reason);
         s_physicsInteraction->shutdown(reason);
         rock::provider::dispatchFrameCallbacks(*s_physicsInteraction);

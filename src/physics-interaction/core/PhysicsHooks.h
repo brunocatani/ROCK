@@ -8,6 +8,8 @@
 
 namespace rock
 {
+    class PhysicsInteraction;
+
     bool installHavokTimingFixHook();
     void installNativeGrabHook();
     bool validateNativeMeleeSuppressionHookTargets();
@@ -15,6 +17,7 @@ namespace rock
     void enforceNativeMeleeVelocityGate(bool forceCheck = false);
     void enforceNativeGrabHapticRuntimeSuppression(bool forceCheck = false);
     void installRefreshManifoldHook();
+    void setProcessConstraintsPhysicsInteraction(PhysicsInteraction* instance);
 
     void advanceNativeRuntimeSettingFrameClock();
 }

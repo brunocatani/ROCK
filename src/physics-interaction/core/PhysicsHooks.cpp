@@ -27,6 +27,7 @@
 #include "physics-interaction/native/havok/HavokPhysicsTiming.h"
 #include "physics-interaction/native/havok/HavokRuntime.h"
 #include "physics-interaction/native/havok/HavokTimingFixPolicy.h"
+#include "physics-interaction/native/havok/PhysicsCallbackQuiescenceGate.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
 #include "physics-interaction/native/player/CharacterControllerRuntime.h"
 #include "physics-interaction/native/player/NativeGrabHapticSuppressionPolicy.h"
@@ -1783,17 +1784,15 @@ namespace rock
 
     using ProcessConstraints_t = void (*)(void*, void*, void*, void*);
     static ProcessConstraints_t g_originalProcessConstraints = nullptr;
+    // Guards physics-thread PhysicsInteraction reads inside ProcessConstraintsCallback;
+    // teardown drains all in-flight callbacks before deleting PhysicsInteraction.
+    PhysicsCallbackQuiescenceGate g_processConstraintsGate{};
+    std::atomic<PhysicsInteraction*> g_processConstraintsInstance{ nullptr };
 
-    void hookedProcessConstraintsCallback(void* listener, void* charProxy, void* manifold, void* simplexInput)
+    void hookedProcessConstraintsCallbackSEH(void* listener, void* charProxy, void* manifold, void* simplexInput,
+        PhysicsInteraction* pi)
     {
         bool originalAttempted = false;
-        if (!PhysicsInteraction::s_hooksEnabled.load(std::memory_order_acquire)) {
-            if (g_originalProcessConstraints) {
-                originalAttempted = true;
-                g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
-            }
-            return;
-        }
 
         __try {
             void* playerControllerPointer = resolvePlayerCharacterController();
@@ -1802,8 +1801,6 @@ namespace rock
             RE::hknpWorld* playerHknpWorld =
                 playerBhkWorld ? havok_runtime::getHknpWorldFromBhk(playerBhkWorld) : nullptr;
             const bool playerControllerFilterActive = playerController && playerHknpWorld;
-
-            auto* pi = PhysicsInteraction::s_instance.load(std::memory_order_acquire);
             const bool piReady = pi && pi->isInitialized();
             const bool rightHolding = piReady && pi->getRightHand().isHoldingAtomic();
             const bool leftHolding = piReady && pi->getLeftHand().isHoldingAtomic();
@@ -1942,9 +1939,10 @@ namespace rock
                 g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            static int sehCount = 0;
-            if (sehCount++ % 100 == 0) {
-                logger::error("[ROCK::CC] SEH exception in hookedProcessConstraintsCallback (count={})", sehCount);
+            static std::atomic<int> sehCount{ 0 };
+            const int count = sehCount.fetch_add(1, std::memory_order_relaxed);
+            if (count % 100 == 0) {
+                logger::error("[ROCK::CC] SEH exception in hookedProcessConstraintsCallback (count={})", count + 1);
             }
             if (!originalAttempted && g_originalProcessConstraints) {
                 __try {
@@ -1952,6 +1950,32 @@ namespace rock
                     g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
                 } __except (EXCEPTION_EXECUTE_HANDLER) {}
             }
+        }
+    }
+
+    void hookedProcessConstraintsCallback(void* listener, void* charProxy, void* manifold, void* simplexInput)
+    {
+        if (!PhysicsInteraction::s_hooksEnabled.load(std::memory_order_acquire)) {
+            if (g_originalProcessConstraints) {
+                g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+            }
+            return;
+        }
+
+        const auto callbackLease = g_processConstraintsGate.tryEnterCallback();
+        PhysicsInteraction* pi =
+            callbackLease ? g_processConstraintsInstance.load(std::memory_order_acquire) : nullptr;
+        hookedProcessConstraintsCallbackSEH(listener, charProxy, manifold, simplexInput, pi);
+    }
+
+    void setProcessConstraintsPhysicsInteraction(PhysicsInteraction* instance)
+    {
+        if (instance) {
+            g_processConstraintsInstance.store(instance, std::memory_order_release);
+            g_processConstraintsGate.resumeCallbacks();
+        } else {
+            g_processConstraintsGate.pauseAndWait();
+            g_processConstraintsInstance.store(nullptr, std::memory_order_release);
         }
     }
 

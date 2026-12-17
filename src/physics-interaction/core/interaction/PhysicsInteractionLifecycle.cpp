@@ -77,6 +77,7 @@ namespace rock
 
     PhysicsInteraction::~PhysicsInteraction()
     {
+        setProcessConstraintsPhysicsInteraction(nullptr);
         s_instance.store(nullptr, std::memory_order_release);
         native_secondary_presentation::setCollisionResolver(nullptr, nullptr);
 
