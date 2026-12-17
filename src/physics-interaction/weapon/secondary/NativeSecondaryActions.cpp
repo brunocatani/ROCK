@@ -1868,6 +1868,7 @@ namespace rock::native_secondary_actions
         auto* s = partState();
         if (s && s->driveOwner == owner) {
             s->driveOwner = 0;
+            s->driveOwnerExpiresAfterFrame = 0;
             s->bindings.endDrives();
         }
     }

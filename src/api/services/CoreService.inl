@@ -59,16 +59,12 @@
 
     api::Status unregisterOwner(std::uint64_t ownerToken)
     {
-        if(const auto status=native_interaction_service::canUnregisterOwner(ownerToken);status!=rock::api::Status::Ok)
-            return static_cast<api::Status>(status);
-        native_interaction_service::clearOwner(ownerToken);
-        native_idle_grip_preharvest::clearConsumerWarmSet(ownerToken);
-        loose_weapon_state::clear(ownerToken);
-        loose_item_model::clear(ownerToken);
-        physical_reload_input::clearOwner(ownerToken);
-        support_trigger_input::clearOwner(ownerToken);
         if (ownerToken == 0) {
             return api::Status::InvalidArgument;
+        }
+        if (const auto status = native_interaction_service::canUnregisterOwner(ownerToken);
+            status != rock::api::Status::Ok) {
+            return static_cast<api::Status>(status);
         }
 
         {
@@ -84,10 +80,11 @@
                 return api::Status::OwnerNotRegistered;
             }
             // Registration can run concurrently. Retire the Grab event callback
-            // before this owner slot becomes available to another registration.
+            // and weapon overrides before this owner slot becomes reusable.
             grab_callbacks::clear(ownerToken);
             clearAutomaticReloadBlockForOwner(ownerToken);
             clearChamberMarkersForOwner(ownerToken);
+            clearCounterPresentationsForOwner(ownerToken);
             *slot = {};
             clearInteractionCommandsForOwnerLocked(ownerToken, api::grab::InteractionFailure::OwnerNotRegistered);
             clearHandInputSuppressionsForOwnerLocked(
@@ -100,39 +97,8 @@
             clearEquippedWeaponHandlingAuthorityForOwnerLocked(ownerToken);
         }
 
-        {
-            std::scoped_lock lock(s_touchGrabMutex);
-            s_touchGrabTargets.clearOwner(ownerToken);
-        }
-
-        {
-            std::scoped_lock lock(s_offhandReservationMutex);
-            if (s_offhandReservationSlot.ownerToken == ownerToken) {
-                clearOffhandReservationLocked();
-            }
-        }
-
-        {
-            std::scoped_lock lock(s_callbackMutex);
-            for (auto& callback : s_callbacks) {
-                if (callback.ownerToken == ownerToken) {
-                    callback = {};
-                }
-            }
-        }
-
-        {
-            std::scoped_lock lock(s_animationPhaseCallbackMutex);
-            clearAnimationPhaseCallbacksForOwnerLocked(ownerToken);
-        }
-        (void)clearHandVisualAuthorityForOwner(
-            ownerToken,
-            api::Hand::None,
-            true);
-        clearNativeAnimationRuntimePublicationForOwner(ownerToken);
-        saved_grab_offset::clearDefaultGrabPosesForOwner(ownerToken);
-
-        { const auto access=s_physicsInteraction.borrow(); if (auto* pi=access.get()) pi->releaseProviderPowerArmorGrabs(ownerToken); }
+        clearOwnerOwnedSubsystems(ownerToken, api::grab::InteractionFailure::OwnerNotRegistered,
+            ::rock::api::input::SuppressionInvalidationReason::OwnerUnregistered, true);
         return api::Status::Ok;
     }
 

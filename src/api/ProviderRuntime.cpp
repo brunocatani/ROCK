@@ -1,5 +1,7 @@
 #include "ProviderRuntime.h"
+#include "AuthoredInteractionService.h"
 #include "BorrowedCallbackContext.h"
+#include "WeaponPartCollisionService.h"
 #include "GrabEventCallbacks.h"
 #include "LooseItemModelService.h"
 #include "LooseWeaponStateService.h"
@@ -43,6 +45,7 @@
 #include "physics-interaction/weapon/handling/EquippedWeaponHandlingSettings.h"
 #include "physics-interaction/weapon/parts/WeaponPartGripReportPolicy.h"
 #include "physics-interaction/weapon/parts/WeaponPartRuntime.h"
+#include "physics-interaction/weapon/secondary/NativeSecondaryActions.h"
 #include "rock_support/Fo4VrRuntime.h"
 
 #ifdef DrawText
@@ -1356,31 +1359,32 @@ namespace rock::provider::runtime
         s_forceGrabReservations.clearOwner(ownerToken);
     }
 
-    void clearOwnerStateAfterCallbackFault(const std::uint64_t ownerToken)
+    // Shared owner teardown for unregisterOwner() and callback-fault revocation.
+    // Caller must hold no provider mutexes and must have already cleared/revoked
+    // the consumer slot (so off-thread frame-only services drop stale leases on
+    // their next authorize() check even when invoked off the frame thread).
+    void clearOwnerOwnedSubsystems(const std::uint64_t ownerToken,
+        const api::grab::InteractionFailure interactionFailure,
+        const ::rock::api::input::SuppressionInvalidationReason suppressionReason, const bool clearCoreLockedAlready)
     {
-        native_interaction_service::clearOwner(ownerToken);
-        loose_weapon_state::clear(ownerToken);
-        physical_reload_input::clearOwner(ownerToken);
-        support_trigger_input::clearOwner(ownerToken);
-        {
-            std::scoped_lock lock(s_consumerMutex);
-            if (auto* slot = findConsumerSlotLocked(ownerToken))
-                slot->revoked = true;
-        }
         if (ownerToken == 0) {
             return;
         }
-        saved_grab_offset::clearDefaultGrabPosesForOwner(ownerToken);
-        grab_callbacks::clear(ownerToken);
-        clearAutomaticReloadBlockForOwner(ownerToken);
-        clearChamberMarkersForOwner(ownerToken);
-        clearCounterPresentationsForOwner(ownerToken);
-        {
+        native_interaction_service::clearOwner(ownerToken);
+        native_idle_grip_preharvest::clearConsumerWarmSet(ownerToken);
+        loose_weapon_state::clear(ownerToken);
+        loose_item_model::clear(ownerToken);
+        physical_reload_input::clearOwner(ownerToken);
+        support_trigger_input::clearOwner(ownerToken);
+        if (!clearCoreLockedAlready) {
+            grab_callbacks::clear(ownerToken);
+            clearAutomaticReloadBlockForOwner(ownerToken);
+            clearChamberMarkersForOwner(ownerToken);
+            clearCounterPresentationsForOwner(ownerToken);
             std::scoped_lock lock(s_interactionCommandMutex, s_handInputSuppressionMutex, s_weaponPartMutex,
                 s_nativeAnimationAuthorityMutex, s_equippedWeaponHandlingAuthorityMutex);
-            clearInteractionCommandsForOwnerLocked(ownerToken, api::grab::InteractionFailure::InvalidRequest);
-            clearHandInputSuppressionsForOwnerLocked(ownerToken, api::Hand::None,
-                ::rock::api::input::SuppressionInvalidationReason::CallbackFault);
+            clearInteractionCommandsForOwnerLocked(ownerToken, interactionFailure);
+            clearHandInputSuppressionsForOwnerLocked(ownerToken, api::Hand::None, suppressionReason);
             clearWeaponPartTargetsForOwnerLocked(ownerToken);
             clearWeaponPartDrivesForOwnerLocked(ownerToken);
             clearNativeAnimationAuthorityForOwnerLocked(ownerToken);
@@ -1410,6 +1414,15 @@ namespace rock::provider::runtime
         }
         (void)clearHandVisualAuthorityForOwner(ownerToken, api::Hand::None, true);
         clearNativeAnimationRuntimePublicationForOwner(ownerToken);
+        saved_grab_offset::clearDefaultGrabPosesForOwner(ownerToken);
+        // Frame-owner-only services: clear immediately on the frame thread; off
+        // the frame thread, their next frame tick drops leases via authorize().
+        if (s_frameThreadOwner.allows(static_cast<std::uint32_t>(GetCurrentThreadId()))) {
+            native_secondary_actions::clearPartDrives(ownerToken);
+            (void)weapon_part_collision::clear(ownerToken);
+            (void)authored_interaction::clear(ownerToken, api::Hand::Left);
+            (void)authored_interaction::clear(ownerToken, api::Hand::Right);
+        }
         // Completed PA commands have already left the queue and scope registry.
         // Retire their hand attachments too, preserving the consumer's event
         // access and any manually attached peer hand.
@@ -1419,6 +1432,20 @@ namespace rock::provider::runtime
                 pi->releaseProviderPowerArmorGrabs(ownerToken);
             }
         }
+    }
+
+    void clearOwnerStateAfterCallbackFault(const std::uint64_t ownerToken)
+    {
+        if (ownerToken == 0) {
+            return;
+        }
+        {
+            std::scoped_lock lock(s_consumerMutex);
+            if (auto* slot = findConsumerSlotLocked(ownerToken))
+                slot->revoked = true;
+        }
+        clearOwnerOwnedSubsystems(ownerToken, api::grab::InteractionFailure::InvalidRequest,
+            ::rock::api::input::SuppressionInvalidationReason::CallbackFault, false);
     }
 
     api::Status validateRegisteredOwner(const std::uint64_t ownerToken)
@@ -2215,6 +2242,15 @@ namespace rock::provider
         {
             std::scoped_lock lock(s_offhandReservationMutex);
             clearOffhandReservationLocked();
+        }
+        s_automaticReloadBlockOwner.store(0, std::memory_order_release);
+        {
+            std::scoped_lock lock(s_chamberMarkerMutex);
+            s_chamberMarkers = {};
+        }
+        {
+            std::scoped_lock lock(s_counterPresentationMutex);
+            s_counterPresentations = {};
         }
 
         s_generationStateAvailable.store(false, std::memory_order_release);
