@@ -1766,12 +1766,10 @@ namespace rock
         auto& rightPhysicalGripState = w.rightPhysicalGripState;
         leftPhysicalGripState = peekGrabButtonState(true, input_remap_policy::kGrabButtonId);
         rightPhysicalGripState = peekGrabButtonState(false, input_remap_policy::kGrabButtonId);
-        if (_equipped.transition.pendingGrip().menuResume) {
-            leftPhysicalGripState.held =
-                input_remap_runtime::isRawButtonPhysicallyHeld(true, input_remap_policy::kGrabButtonId);
-            rightPhysicalGripState.held =
-                input_remap_runtime::isRawButtonPhysicallyHeld(false, input_remap_policy::kGrabButtonId);
-        }
+        leftPhysicalGripState.held =
+            input_remap_runtime::isRawButtonPhysicallyHeld(true, input_remap_policy::kGrabButtonId);
+        rightPhysicalGripState.held =
+            input_remap_runtime::isRawButtonPhysicallyHeld(false, input_remap_policy::kGrabButtonId);
         rearmResumedGripHold(true, leftPhysicalGripState);
         rearmResumedGripHold(false, rightPhysicalGripState);
         w.providerGripOccupancy = equippedWeaponRoster().slotZeroGrips();
@@ -1875,7 +1873,11 @@ namespace rock
         primaryGrabState.held =
             input_remap_runtime::isRawButtonPhysicallyHeld(firingHandIsLeft, input_remap_policy::kGrabButtonId);
         const auto physicalPrimaryGrabState = primaryGrabState;
-        rearmResumedGripHold(firingHandIsLeft, primaryGrabState);
+        // readEquippedWeaponGripButtons already advanced _equipped.resumeAwaitingHold once
+        // for this frame; mirror that state here without mutating it a second time.
+        if (_equipped.resumeAwaitingHold[equipped_weapon_toggle_grab_policy::handIndex(firingHandIsLeft)]) {
+            primaryGrabState = GrabButtonState{ .held = true };
+        }
         maskProviderWeaponGrabInput(firingHandIsLeft,
             (firingHandIsLeft ? w.providerGripOccupancy.left : w.providerGripOccupancy.right).weaponEngaged(),
             primaryGrabState);
@@ -1966,16 +1968,8 @@ namespace rock
             .menuInputActive = inputBlockingMenuActive,
         };
         if (input_remap_policy::shouldConsumeEquippedWeaponFiringGripInput(firingGripInputGate)) {
-            const auto& primaryState = readPrimaryGrabState(w);
-            if (input_remap_policy::shouldUseEquippedWeaponFiringGripInput(firingGripInputGate)) {
-                w.primaryGripInput = EquippedWeaponPrimaryGripInput{
-                    .held = primaryState.held,
-                    .pressed = primaryState.pressed,
-                    .released = primaryState.released,
-                };
-            }
+            (void)readPrimaryGrabState(w);
         }
-        (void)readPrimaryGrabState(w);
 
         w.toggleOccupancyBefore = _twoHandedGrip.getGrabInputOccupancy();
         w.transferredSupportIsLeft = pendingPrimaryStart.isLeft;
@@ -2125,11 +2119,6 @@ namespace rock
             (firingHandIsLeft ? w.toggleOccupancyBefore.left : w.toggleOccupancyBefore.right).firingGripActive = true;
         }
         pendingPrimaryStart = {};
-        w.primaryGripInput = EquippedWeaponPrimaryGripInput{
-            .held = primaryState.held,
-            .pressed = primaryState.pressed,
-            .released = primaryState.released,
-        };
     }
 
     // Provider part drives, the toggle-grab decision, the two-handed grip
