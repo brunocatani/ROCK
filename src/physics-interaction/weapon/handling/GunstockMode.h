@@ -108,8 +108,11 @@ namespace rock::gunstock_mode
         const WeaponTwoHandedSolverInput<RE::NiTransform, RE::NiPoint3>& input,
         const RE::NiTransform& primaryController, const RE::NiTransform& supportController,
         const RE::NiPoint3& primaryRecoilDisplacement, float acquisitionAlpha, const Centering centering,
-        const bool firingLeft)
+        const bool firingLeft, bool* outBaselineConfigured = nullptr)
     {
+        if (outBaselineConfigured) {
+            *outBaselineConfigured = false;
+        }
         // Captures at world positions near 60,000/73,000 lose small recoil
         // offsets when two world-space aiming endpoints are subtracted. Solve
         // orientation around a zero pivot, then restore translation once.
@@ -124,6 +127,9 @@ namespace rock::gunstock_mode
         if (!configureVirtualAim(local, primaryLocalController, supportLocalController, primaryRecoilDisplacement,
                 acquisitionAlpha, centering, firingLeft))
             return {};
+        if (outBaselineConfigured) {
+            *outBaselineConfigured = true;
+        }
         local.weaponWorldTransform.translate = {};
         auto result = solveTwoHandedWeaponTransformFrikPivot(local);
         if (result.solved)

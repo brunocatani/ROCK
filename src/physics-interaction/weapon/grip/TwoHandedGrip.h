@@ -1531,6 +1531,8 @@ namespace rock
         std::array<std::uint64_t, 2> _partGripVisualTraceLastSequence{};
         RE::NiTransform _holdingNativeRight{}, _holdingLeft{};
         bool _holdingHasNative{ false }, _holdingHasLeft{ false };
+        bool resolveLeftFiringSeatLocal(RE::NiTransform& outHandWeaponLocal,
+            bool* outUsedAuthoredCanonical = nullptr) const;
         bool tryComputeMirroredLeftFiringHandWeaponLocal(RE::NiTransform& outHandWeaponLocal,
             bool* outUsedAuthoredCanonical = nullptr, bool logDiagnostic = true) const;
 

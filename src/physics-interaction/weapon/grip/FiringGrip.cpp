@@ -48,14 +48,7 @@ namespace rock
             return reject("right-weapon-aim-unavailable");
         }
 
-        if (_holdingHasLeft) {
-            outFiringHandWeaponLocal = _holdingLeft;
-            outFiringGripWeaponLocal = computeGrabPalmPointWorldFromHandBasis(_holdingLeft, true);
-            return true;
-        }
-        if (!weapon_grip_seat::leftFiringSeat(_holdingHasNative ? _holdingNativeRight
-                                                                : _firing.rightCanonicalHandWeaponLocal,
-                _holdingMirrorPlane, outFiringHandWeaponLocal)) {
+        if (!resolveLeftFiringSeatLocal(outFiringHandWeaponLocal)) {
             return reject("mirrored-firing-frame-unavailable");
         }
         outFiringGripWeaponLocal = computeGrabPalmPointWorldFromHandBasis(outFiringHandWeaponLocal, true);
@@ -1233,6 +1226,30 @@ namespace rock
             _firing.hasLeftNaturalBoneInWand);
     }
 
+    bool TwoHandedGrip::resolveLeftFiringSeatLocal(RE::NiTransform& outHandWeaponLocal,
+        bool* outUsedAuthoredCanonical) const
+    {
+        if (outUsedAuthoredCanonical) {
+            *outUsedAuthoredCanonical = false;
+        }
+        if (_holdingHasLeft) {
+            outHandWeaponLocal = _holdingLeft;
+            if (outUsedAuthoredCanonical) {
+                *outUsedAuthoredCanonical = true;
+            }
+            return true;
+        }
+        if (!weapon_grip_seat::leftFiringSeat(
+                _holdingHasNative ? _holdingNativeRight : _firing.rightCanonicalHandWeaponLocal, _holdingMirrorPlane,
+                outHandWeaponLocal)) {
+            return false;
+        }
+        if (outUsedAuthoredCanonical) {
+            *outUsedAuthoredCanonical = _firing.rightCanonicalSource == RightFiringCanonicalSource::AuthoredAnimation;
+        }
+        return true;
+    }
+
     bool TwoHandedGrip::tryComputeMirroredLeftFiringHandWeaponLocal(RE::NiTransform& outHandWeaponLocal,
         bool* outUsedAuthoredCanonical, const bool logDiagnostic) const
     {
@@ -1247,25 +1264,14 @@ namespace rock
             return false;
         }
 
-        if (_holdingHasLeft) {
-            outHandWeaponLocal = _holdingLeft;
-            if (outUsedAuthoredCanonical)
-                *outUsedAuthoredCanonical = true;
-            return true;
-        }
-        const bool mirrored = weapon_grip_seat::leftFiringSeat(
-            _holdingHasNative ? _holdingNativeRight : _firing.rightCanonicalHandWeaponLocal, _holdingMirrorPlane,
-            outHandWeaponLocal);
-        if (!mirrored) {
+        bool usedAuthoredCanonical = false;
+        if (!resolveLeftFiringSeatLocal(outHandWeaponLocal, &usedAuthoredCanonical)) {
             return false;
         }
-
-        const bool usedAuthoredCanonical =
-            _firing.rightCanonicalSource == RightFiringCanonicalSource::AuthoredAnimation;
         if (outUsedAuthoredCanonical) {
             *outUsedAuthoredCanonical = usedAuthoredCanonical;
         }
-        if (logDiagnostic) {
+        if (logDiagnostic && !_holdingHasLeft) {
             // Resolved on every frame of a left firing grip start, so it is debug detail.
             ROCK_LOG_DEBUG(Weapon,
                 "TwoHandedGrip: authored left firing seat resolved source={} generation={:016X} ownership={:016X} "

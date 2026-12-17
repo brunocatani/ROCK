@@ -1886,24 +1886,26 @@ namespace rock
         WeaponTwoHandedSolverResult<RE::NiTransform> solved{};
         RE::NiTransform appliedWeaponWorld{};
         if (gunstockAim) {
-            // The solve starts again from the authored seat: configuring the
-            // already-centred seat would ease its lateral shift in twice.
-            const auto authoredSolverInput = solverInput;
             const auto centering = g_rockConfig.gunstockCentering();
+            const auto recoilDisplacement = sub(primaryController, primaryBeforeRecoil);
+            const float acquisitionAlpha = dynamicAcquisition ? 1.0f : _support.rotationBlend;
             RE::NiTransform primaryWand{}, supportWand{};
-            if (!frik_hand_world_authority::tryGetWeaponWandWorld(primaryHandIsLeft, primaryWand) ||
-                !frik_hand_world_authority::tryGetWeaponWandWorld(supportHandIsLeft, supportWand) ||
-                !gunstock_mode::configureVirtualAim(solverInput, primaryWand, supportWand,
-                    sub(primaryController, primaryBeforeRecoil), dynamicAcquisition ? 1.0f : _support.rotationBlend,
-                    centering, primaryHandIsLeft)) {
+            bool baselineConfigured = false;
+            if (frik_hand_world_authority::tryGetWeaponWandWorld(primaryHandIsLeft, primaryWand) &&
+                frik_hand_world_authority::tryGetWeaponWandWorld(supportHandIsLeft, supportWand)) {
+                solved = gunstock_mode::solveVirtualAim(solverInput, primaryWand, supportWand, recoilDisplacement,
+                    acquisitionAlpha, centering, primaryHandIsLeft, &baselineConfigured);
+            }
+            if (!baselineConfigured) {
                 _hasSolvedWeaponTransform = false;
                 ROCK_LOG_SAMPLE_WARN(Weapon, 2000,
                     "Gunstock aim retaining grip while controller baseline is unavailable or degenerate");
                 return;
             }
-            solved = gunstock_mode::solveVirtualAim(authoredSolverInput, primaryWand, supportWand,
-                sub(primaryController, primaryBeforeRecoil), dynamicAcquisition ? 1.0f : _support.rotationBlend,
-                centering, primaryHandIsLeft);
+            if (dynamicAcquisition && !_support.dynamicAcquisition.durationInitialized) {
+                (void)gunstock_mode::configureVirtualAim(solverInput, primaryWand, supportWand, recoilDisplacement,
+                    acquisitionAlpha, centering, primaryHandIsLeft);
+            }
         } else {
             solved = solveTwoHandedWeaponTransformFrikPivot(solverInput);
         }
