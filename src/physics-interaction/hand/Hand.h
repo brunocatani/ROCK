@@ -1586,8 +1586,8 @@ namespace rock
         struct PullPrep
         {
             RE::hknpWorld* hknpWorld = nullptr;
-            RE::NiAVObject* rootNode = nullptr;
-            RE::TESObjectREFR* refr = nullptr;
+            RE::NiPointer<RE::NiAVObject> rootNode{};
+            RE::NiPointer<RE::TESObjectREFR> refr{};
             grab_target::Kind targetKind = grab_target::Kind::LooseObject;
             std::uint16_t originalMotionPropsId = 1;
             bool restoreArmed = false;

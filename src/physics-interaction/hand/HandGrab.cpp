@@ -523,23 +523,24 @@ namespace rock
 
         auto restoreFailedGrabPrep = [&]() {
             if (!joiningPeerHeldObject) {
+                RE::NiAVObject* liveRoot = liveObjectRootForRestore(sel.refr);
                 if (consumedPullPrepLifecycle) {
                     const auto releaseRestorePolicy =
                         active_grab_body_lifecycle::releaseRestorePolicyForTargetKind(sel.targetKind);
                     const auto releasePlan = activeLifecycle.restorePlanForRelease(releaseRestorePolicy, sel.targetKind,
                         active_grab_body_lifecycle::BodyReleaseIntent::PhysicalDrop);
-                    restoreActiveGrabLifecycle(world, activeLifecycle, releasePlan, objectBodyId.value, handName(),
-                        "failed-pull-catch-setup-physical-drop");
-                    if (activeLifecycle.hasIncompleteNativeScan()) {
+                    restoreActiveGrabLifecycle(world, liveRoot, activeLifecycle, releasePlan, objectBodyId.value,
+                        handName(), "failed-pull-catch-setup-physical-drop");
+                    if (liveRoot && activeLifecycle.hasIncompleteNativeScan()) {
                         if (active_grab_body_lifecycle::shouldSkipIncompleteScanRootRestore(releasePlan,
                                 selectedOriginalMotionPropsId)) {
                             ROCK_LOG_DEBUG(Hand,
                                 "{} hand failed pull-catch setup: skipped recursive root restore for converted "
                                 "loose-object physical drop root='{}' motionProps={} preservedMotion={}",
-                                handName(), nodeDebugName(rootNode), selectedOriginalMotionPropsId,
+                                handName(), nodeDebugName(liveRoot), selectedOriginalMotionPropsId,
                                 releasePlan.preservedConvertedMotionCount);
                         } else {
-                            restoreIncompleteActivePrepRoot(rootNode, selectedOriginalMotionPropsId, handName(),
+                            restoreIncompleteActivePrepRoot(liveRoot, selectedOriginalMotionPropsId, handName(),
                                 "failed-pull-catch-setup-incomplete-scan");
                         }
                     }
@@ -555,10 +556,10 @@ namespace rock
                         }
                     }
                 } else {
-                    restoreActiveGrabLifecycle(world, activeLifecycle, activeLifecycle.restorePlanForFailure(),
+                    restoreActiveGrabLifecycle(world, liveRoot, activeLifecycle, activeLifecycle.restorePlanForFailure(),
                         objectBodyId.value, handName(), "failed-setup");
-                    if (activeLifecycle.hasIncompleteNativeScan()) {
-                        restoreIncompleteActivePrepRoot(rootNode, selectedOriginalMotionPropsId, handName(),
+                    if (liveRoot && activeLifecycle.hasIncompleteNativeScan()) {
+                        restoreIncompleteActivePrepRoot(liveRoot, selectedOriginalMotionPropsId, handName(),
                             "failed-setup-incomplete-scan");
                     }
                 }

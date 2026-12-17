@@ -163,8 +163,8 @@ namespace rock
     {
         _pullActiveLifecycle.clear();
         _pullPrep.hknpWorld = nullptr;
-        _pullPrep.rootNode = nullptr;
-        _pullPrep.refr = nullptr;
+        _pullPrep.rootNode.reset();
+        _pullPrep.refr.reset();
         _pullPrep.targetKind = grab_target::Kind::LooseObject;
         _pullPrep.originalMotionPropsId = 1;
         _pullPrep.restoreArmed = false;
@@ -178,12 +178,13 @@ namespace rock
 
         const std::uint32_t primaryBodyId =
             _pulledPrimaryBodyId != INVALID_BODY_ID ? _pulledPrimaryBodyId : active_grab_body_lifecycle::kInvalidBodyId;
+        RE::NiAVObject* liveRoot = liveObjectRootForRestore(_pullPrep.refr.get());
 
-        restoreActiveGrabLifecycle(_pullPrep.hknpWorld, _pullActiveLifecycle,
+        restoreActiveGrabLifecycle(_pullPrep.hknpWorld, liveRoot, _pullActiveLifecycle,
             _pullActiveLifecycle.restorePlanForFailure(), primaryBodyId, handName(),
             context ? context : "pull-prep-abandoned");
-        if (_pullActiveLifecycle.hasIncompleteNativeScan()) {
-            restoreIncompleteActivePrepRoot(_pullPrep.rootNode, _pullPrep.originalMotionPropsId, handName(),
+        if (liveRoot && _pullActiveLifecycle.hasIncompleteNativeScan()) {
+            restoreIncompleteActivePrepRoot(liveRoot, _pullPrep.originalMotionPropsId, handName(),
                 context ? context : "pull-prep-abandoned-incomplete-scan");
         }
 
@@ -203,19 +204,20 @@ namespace rock
         const auto releasePlan = _pullActiveLifecycle.restorePlanForRelease(releaseRestorePolicy, _pullPrep.targetKind,
             active_grab_body_lifecycle::BodyReleaseIntent::PhysicalDrop);
 
-        restoreActiveGrabLifecycle(_pullPrep.hknpWorld, _pullActiveLifecycle, releasePlan, primaryBodyId, handName(),
-            context ? context : "pull-physical-drop");
+        RE::NiAVObject* liveRoot = liveObjectRootForRestore(_pullPrep.refr.get());
+        restoreActiveGrabLifecycle(_pullPrep.hknpWorld, liveRoot, _pullActiveLifecycle, releasePlan, primaryBodyId,
+            handName(), context ? context : "pull-physical-drop");
 
-        if (_pullActiveLifecycle.hasIncompleteNativeScan()) {
+        if (liveRoot && _pullActiveLifecycle.hasIncompleteNativeScan()) {
             if (active_grab_body_lifecycle::shouldSkipIncompleteScanRootRestore(releasePlan,
                     _pullPrep.originalMotionPropsId)) {
                 ROCK_LOG_DEBUG(Hand,
                     "{} hand {}: skipped recursive root restore for converted loose-object physical pull drop "
                     "root='{}' motionProps={} preservedMotion={}",
-                    handName(), context ? context : "pull-physical-drop", nodeDebugName(_pullPrep.rootNode),
+                    handName(), context ? context : "pull-physical-drop", nodeDebugName(liveRoot),
                     _pullPrep.originalMotionPropsId, releasePlan.preservedConvertedMotionCount);
             } else {
-                restoreIncompleteActivePrepRoot(_pullPrep.rootNode, _pullPrep.originalMotionPropsId, handName(),
+                restoreIncompleteActivePrepRoot(liveRoot, _pullPrep.originalMotionPropsId, handName(),
                     context ? context : "pull-physical-drop-incomplete-scan");
             }
         }
@@ -236,7 +238,7 @@ namespace rock
     bool Hand::consumePullPrepLifecycleForActiveGrab(RE::TESObjectREFR* refr,
         active_grab_body_lifecycle::BodyLifecycleSnapshot& outLifecycle)
     {
-        if (!_pullPrep.restoreArmed || !refr || refr != _pullPrep.refr) {
+        if (!_pullPrep.restoreArmed || !refr || refr != _pullPrep.refr.get()) {
             return false;
         }
 
@@ -397,15 +399,17 @@ namespace rock
             collisionEnabled = physics_recursive_wrappers::enableCollisionRecursive(rootNode, true, true, true);
         }
         auto restoreFailedPullPrep = [&]() {
-            restoreActiveGrabLifecycle(world, pullLifecycle, pullLifecycle.restorePlanForFailure(),
+            RE::NiAVObject* liveRoot = liveObjectRootForRestore(selectedRef);
+            restoreActiveGrabLifecycle(world, liveRoot, pullLifecycle, pullLifecycle.restorePlanForFailure(),
                 _pulledPrimaryBodyId != INVALID_BODY_ID ? _pulledPrimaryBodyId : _currentSelection.bodyId.value,
                 handName(), "failed-pull-setup");
-            if (pullLifecycle.hasIncompleteNativeScan()) {
-                restoreIncompleteActivePrepRoot(rootNode, selectedOriginalMotionPropsId, handName(),
+            if (liveRoot && pullLifecycle.hasIncompleteNativeScan()) {
+                restoreIncompleteActivePrepRoot(liveRoot, selectedOriginalMotionPropsId, handName(),
                     "failed-pull-setup-incomplete-scan");
-            } else if (active_object_prep_policy::shouldRestoreMotionAfterFailedActivePrep(motionConverted,
-                           selectedOriginalMotionPropsId)) {
-                physics_recursive_wrappers::setMotionRecursive(rootNode,
+            } else if (liveRoot &&
+                active_object_prep_policy::shouldRestoreMotionAfterFailedActivePrep(motionConverted,
+                    selectedOriginalMotionPropsId)) {
+                physics_recursive_wrappers::setMotionRecursive(liveRoot,
                     motionPresetFromMotionType(selectedOriginalMotionType, selectedOriginalMotionPropsId), true, true,
                     false);
             }
@@ -613,8 +617,8 @@ namespace rock
         }
         _pullActiveLifecycle = pullLifecycle;
         _pullPrep.hknpWorld = world;
-        _pullPrep.rootNode = rootNode;
-        _pullPrep.refr = selectedRef;
+        _pullPrep.rootNode.reset(rootNode);
+        _pullPrep.refr.reset(selectedRef);
         _pullPrep.targetKind = _currentSelection.targetKind;
         _pullPrep.originalMotionPropsId = selectedOriginalMotionPropsId;
         _pullPrep.restoreArmed = true;

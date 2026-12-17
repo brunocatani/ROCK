@@ -245,19 +245,19 @@ namespace rock
             const auto releaseIntent = releaseIntentFromDisposition(releaseContext.disposition);
             const auto releasePlan = _activeGrabLifecycle.restorePlanForRelease(releaseRestorePolicy,
                 _savedObjectState.targetKind, releaseIntent);
-            restoreActiveGrabLifecycle(world, _activeGrabLifecycle, releasePlan, _savedObjectState.bodyId.value,
-                handName(), "release");
-            if (_activeGrabLifecycle.hasIncompleteNativeScan()) {
-                auto* rootNode = _savedObjectState.refr ? _savedObjectState.refr->Get3D() : nullptr;
+            RE::NiAVObject* liveRoot = liveObjectRootForRestore(_savedObjectState.refr);
+            restoreActiveGrabLifecycle(world, liveRoot, _activeGrabLifecycle, releasePlan,
+                _savedObjectState.bodyId.value, handName(), "release");
+            if (liveRoot && _activeGrabLifecycle.hasIncompleteNativeScan()) {
                 if (active_grab_body_lifecycle::shouldSkipIncompleteScanRootRestore(releasePlan,
                         _savedObjectState.originalMotionPropsId)) {
                     ROCK_LOG_DEBUG(Hand,
                         "{} hand release: skipped recursive root restore for converted loose-object physical drop "
                         "root='{}' motionProps={} preservedMotion={}",
-                        handName(), nodeDebugName(rootNode), _savedObjectState.originalMotionPropsId,
+                        handName(), nodeDebugName(liveRoot), _savedObjectState.originalMotionPropsId,
                         releasePlan.preservedConvertedMotionCount);
                 } else {
-                    restoreIncompleteActivePrepRoot(rootNode, _savedObjectState.originalMotionPropsId, handName(),
+                    restoreIncompleteActivePrepRoot(liveRoot, _savedObjectState.originalMotionPropsId, handName(),
                         "release-incomplete-scan");
                 }
             }

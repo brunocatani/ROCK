@@ -31,8 +31,49 @@ namespace rock::hand_grab_internal
         }
     }
 
+    inline RE::NiAVObject* liveObjectRootForRestore(RE::TESObjectREFR* refr)
+    {
+        if (!refr || refr->IsDeleted() || refr->IsDisabled()) {
+            return nullptr;
+        }
+        return refr->Get3D();
+    }
+
+    // Walk down from the live 3D root without dereferencing candidate so a
+    // captured ownerKey from an unloaded or rebuilt scene graph cannot UAF.
+    inline bool isNodeInLiveSubtree(RE::NiAVObject* liveRoot, const RE::NiAVObject* candidate)
+    {
+        if (!liveRoot || !candidate) {
+            return false;
+        }
+        constexpr std::size_t kMaxVisitedNodes = 2048;
+        std::vector<RE::NiAVObject*> stack;
+        stack.reserve(32);
+        stack.push_back(liveRoot);
+        std::size_t visited = 0;
+        while (!stack.empty() && visited < kMaxVisitedNodes) {
+            auto* current = stack.back();
+            stack.pop_back();
+            if (!current) {
+                continue;
+            }
+            ++visited;
+            if (current == candidate) {
+                return true;
+            }
+            if (auto* node = current->IsNode()) {
+                for (std::uint32_t i = 0; i < node->children.size(); ++i) {
+                    if (auto* child = node->children[i].get()) {
+                        stack.push_back(child);
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     inline active_grab_body_lifecycle::BodyLifecycleAudit restoreActiveGrabLifecycle(RE::hknpWorld* world,
-        const active_grab_body_lifecycle::BodyLifecycleSnapshot& snapshot,
+        RE::NiAVObject* liveRootNode, const active_grab_body_lifecycle::BodyLifecycleSnapshot& snapshot,
         const active_grab_body_lifecycle::BodyRestorePlan& plan, std::uint32_t primaryBodyId, const char* handName,
         const char* context)
     {
@@ -52,14 +93,16 @@ namespace rock::hand_grab_internal
             }
         }
 
-        for (const auto& command : snapshot.makeMotionRestoreCommands(plan)) {
-            auto* ownerNode = reinterpret_cast<RE::NiAVObject*>(command.ownerKey);
-            if (!ownerNode) {
-                continue;
+        if (liveRootNode) {
+            for (const auto& command : snapshot.makeMotionRestoreCommands(plan)) {
+                auto* ownerNode = reinterpret_cast<RE::NiAVObject*>(command.ownerKey);
+                if (!ownerNode || !isNodeInLiveSubtree(liveRootNode, ownerNode)) {
+                    continue;
+                }
+                physics_recursive_wrappers::setMotionRecursive(ownerNode,
+                    motionPresetFromMotionType(command.motionType, command.motionPropertiesId), command.recursive,
+                    command.force, command.activate);
             }
-            physics_recursive_wrappers::setMotionRecursive(ownerNode,
-                motionPresetFromMotionType(command.motionType, command.motionPropertiesId), command.recursive,
-                command.force, command.activate);
         }
 
         ROCK_LOG_DEBUG(Hand,
