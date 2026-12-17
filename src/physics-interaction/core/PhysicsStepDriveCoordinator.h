@@ -25,6 +25,11 @@ namespace rock
             const havok_physics_timing::PhysicsTimingSample& timing);
 
         PhysicsStepDriveCoordinator();
+        ~PhysicsStepDriveCoordinator();
+        PhysicsStepDriveCoordinator(const PhysicsStepDriveCoordinator&) = delete;
+        PhysicsStepDriveCoordinator& operator=(const PhysicsStepDriveCoordinator&) = delete;
+        PhysicsStepDriveCoordinator(PhysicsStepDriveCoordinator&&) = delete;
+        PhysicsStepDriveCoordinator& operator=(PhysicsStepDriveCoordinator&&) = delete;
 
         void setDriveCallbacks(DriveCallback wholePreStepCallback, DriveCallback substepPreCollideCallback,
             DriveCallback betweenCollideAndSolveCallback, DriveCallback substepPostSolveCallback, void* userData);

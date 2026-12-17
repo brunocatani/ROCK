@@ -66,9 +66,9 @@ namespace rock
                 return;
             }
             auto& callbackState = *listener->callbackState;
-            callbackState.profile.reset();
             callbackState.wholeUpdateLease = callbackState.gate.tryEnterCallback();
             if (callbackState.wholeUpdateLease) {
+                callbackState.profile.reset();
                 callbackState.profile.beginUpdate();
                 if (auto* owner = listener->owner.load(std::memory_order_acquire)) {
                     owner->onBeforeWholePhysicsUpdate();
@@ -115,7 +115,7 @@ namespace rock
 
         void afterWhole(PhysicsStepDriveCoordinator::NativeStepListener* listener, std::uint32_t, void*)
         {
-            if (listener && listener->callbackState) {
+            if (listener && listener->callbackState && listener->callbackState->wholeUpdateLease) {
                 listener->callbackState->profile.endUpdate();
                 listener->callbackState->wholeUpdateLease = {};
             }
@@ -135,27 +135,40 @@ namespace rock
             &noop,
         };
 
-        PhysicsStepDriveCoordinator::NativeStepListener* allocateProcessLifetimeListener(
+        PhysicsStepDriveCoordinator::NativeStepListener* acquireProcessLifetimeListener(
             PhysicsStepDriveCoordinator* owner)
         {
             /*
              * bhkWorld owns listener arrays until its next update clears them. ROCK
              * can destroy/recreate PhysicsInteraction during FRIK skeleton resets,
              * so the native callback target must outlive the coordinator object.
-             * The owner pointer is disabled on reset, while the vtable/object
-             * storage remains valid for the process lifetime.
+             * Reuse one static process-lifetime listener/state pair instead of
+             * leaking new allocations on every PhysicsInteraction rebuild; the
+             * gate stays paused until registerForNextStep opens it.
              */
-            auto* listener = new PhysicsStepDriveCoordinator::NativeStepListener();
-            listener->vtable = &kStepListenerVTable;
-            listener->callbackState = new PhysicsStepDriveCoordinatorCallbackState();
-            listener->owner.store(owner, std::memory_order_release);
-            return listener;
+            static PhysicsStepDriveCoordinatorCallbackState s_callbackState{};
+            static PhysicsStepDriveCoordinator::NativeStepListener s_listener{
+                &kStepListenerVTable,
+                nullptr,
+                nullptr,
+                &s_callbackState,
+            };
+            s_callbackState.gate.pauseAndWait();
+            s_callbackState.profile.reset();
+            s_listener.vtable = &kStepListenerVTable;
+            s_listener.owner.store(owner, std::memory_order_release);
+            return &s_listener;
         }
     }
 
     PhysicsStepDriveCoordinator::PhysicsStepDriveCoordinator()
     {
-        _nativeListener = allocateProcessLifetimeListener(this);
+        _nativeListener = acquireProcessLifetimeListener(this);
+    }
+
+    PhysicsStepDriveCoordinator::~PhysicsStepDriveCoordinator()
+    {
+        reset();
     }
 
     void PhysicsStepDriveCoordinator::setDriveCallbacks(DriveCallback wholePreStepCallback,
@@ -198,8 +211,10 @@ namespace rock
         auto& gate = callbackGate();
         gate.pauseAndWait();
         if (_nativeListener) {
-            _nativeListener->owner.store(nullptr, std::memory_order_release);
-            _nativeListener->callbackState->profile.reset();
+            auto* expected = this;
+            if (_nativeListener->owner.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel)) {
+                _nativeListener->callbackState->profile.reset();
+            }
         }
         shell_casing_grace::abandon();
         _registeredWorld = nullptr;
