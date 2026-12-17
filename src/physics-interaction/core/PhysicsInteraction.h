@@ -102,7 +102,6 @@
 #include "physics-interaction/weapon/collision/LooseWeaponCollision.h"
 #include "physics-interaction/weapon/equip/LodgedWeapons.h"
 #include "physics-interaction/weapon/collision/WeaponCollision.h"
-#include "physics-interaction/weapon/equip/BareFistGuardPolicy.h"
 #include "physics-interaction/weapon/equip/EquippedWeaponDropMomentum.h"
 #include "physics-interaction/weapon/equip/EquippedWeaponDropPolicy.h"
 #include "physics-interaction/weapon/equip/EquippedWeaponDropVisual.h"
@@ -1121,7 +1120,13 @@ namespace rock
             std::array<grab_input_intent_policy::RuntimeState, 2> intentStates{};
             std::array<HeldWeaponTriggerEquipIntent, 2> heldWeaponTriggerEquipIntents{};
             SharedGrabButtonFrameState firingHandButtonFrame{};
-            bare_fist_guard_policy::RecheckState bareFistGuardState{};
+            struct BareFistGuardState
+            {
+                bool initialized{ false };
+                bool weaponDrawn{ false };
+                std::uint32_t equippedWeaponFormId{ 0 };
+                bool actorUsingMelee{ false };
+            } bareFistGuardState{};
             std::array<ProviderHandInputSuppressionRuntimeState, 2> providerHandInputSuppressionStates{};
             std::array<peer_held_join_retry_policy::RuntimeState, 2> peerHeldJoinRetryStates{};
             std::array<mouth_consume::RuntimeState, 2> mouthConsumeStates{};

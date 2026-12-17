@@ -8,9 +8,10 @@
 #include "physics-interaction/hand/HandFingerMirrorMath.h"
 #include "physics-interaction/weapon/authored/HoldingGripAdapter.h"
 #include "physics-interaction/weapon/authored/VanillaWeaponGripFrame.h"
-#include "physics-interaction/weapon/grip/MinigunFiringGripPolicy.h"
+#include "physics-interaction/weapon/classification/WeaponTypes.h"
 #include "physics-interaction/weapon/grip/WeaponGripCalibration.h"
 
+#include <array>
 #include <cmath>
 #include <span>
 
@@ -18,20 +19,38 @@ namespace rock::weapon_grip_seat
 {
     namespace
     {
-        // hFRIK authored Weapon-in-Hand; the seat is the inverse
-        // Hand-in-Weapon relation.
-        [[nodiscard]] bool compiledMinigunSeat(bool inPowerArmor, RE::NiTransform& outHandInWeapon)
+        // User-approved Avenger Minigun hFRIK Weapon-in-primary-hand offset
+        // (power armor uses the same calibration); inverted below to Hand-in-Weapon.
+        constexpr std::array<float, 9> kMinigunWeaponInFiringHandRotation{
+            -0.12200000137090683f,
+            0.9900000095367432f,
+            0.0689999982714653f,
+            0.9869999885559082f,
+            0.11400000005960464f,
+            0.10899999737739563f,
+            0.10000000149011612f,
+            0.08100000023841858f,
+            -0.9919999837875366f,
+        };
+        constexpr std::array<float, 3> kMinigunWeaponInFiringHandTranslation{
+            6.887054443359375f,
+            5.837783336639404f,
+            8.01791000366211f,
+        };
+        constexpr float kMinigunWeaponInFiringHandScale = 0.9999999403953552f;
+
+        [[nodiscard]] bool compiledMinigunSeat(RE::NiTransform& outHandInWeapon)
         {
-            const auto& source = minigun_firing_grip_policy::weaponInFiringHand(inPowerArmor);
             RE::NiTransform weaponInHand{};
             for (int row = 0; row < 3; ++row) {
                 for (int column = 0; column < 3; ++column) {
                     weaponInHand.rotate.entry[row][column] =
-                        source.rotation[static_cast<std::size_t>(row * 3 + column)];
+                        kMinigunWeaponInFiringHandRotation[static_cast<std::size_t>(row * 3 + column)];
                 }
             }
-            weaponInHand.translate = { source.translation[0], source.translation[1], source.translation[2] };
-            weaponInHand.scale = source.scale;
+            weaponInHand.translate = { kMinigunWeaponInFiringHandTranslation[0],
+                kMinigunWeaponInFiringHandTranslation[1], kMinigunWeaponInFiringHandTranslation[2] };
+            weaponInHand.scale = kMinigunWeaponInFiringHandScale;
             if (!transform_math::isNonCollapsedTransform(weaponInHand)) {
                 outHandInWeapon = {};
                 return false;
@@ -63,8 +82,8 @@ namespace rock::weapon_grip_seat
             }
         }
         RE::NiTransform minigun{};
-        seat.compiledMinigun = minigun_firing_grip_policy::usesCompiledFiringSeat(request.keywordFlags) &&
-            compiledMinigunSeat(request.inPowerArmor, minigun);
+        seat.compiledMinigun = hasWeaponKeywordFlag(request.keywordFlags, WeaponKeywordFlag::Minigun) &&
+            compiledMinigunSeat(minigun);
         seat.rightHandWeaponLocal = seat.compiledMinigun ? minigun : seat.lookup.rightHandWeaponLocal;
         // FRIK's Weapon offset is in the live Weapon node frame, like the
         // compiled minigun seat, so it takes no model registration shift.

@@ -3,7 +3,6 @@
 #include "RE/Bethesda/BSPointerHandle.h"
 #include "RE/Bethesda/BSTSmartPointer.h"
 
-#include "physics-interaction/grenade/LooseThrowablePolicy.h"
 
 #include <cstdint>
 

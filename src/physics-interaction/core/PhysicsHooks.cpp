@@ -30,7 +30,6 @@
 #include "physics-interaction/native/havok/PhysicsCallbackQuiescenceGate.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
 #include "physics-interaction/native/player/CharacterControllerRuntime.h"
-#include "physics-interaction/native/player/NativeGrabHapticSuppressionPolicy.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
 #include "physics-interaction/object/ObjectDetection.h"
 #include "physics-interaction/object/PhysicsBodyClassifier.h"
@@ -1279,15 +1278,15 @@ namespace rock
         g_nativeGrabHapticRuntimeSettingNextCheckFrame.store(
             currentFrame + kNativeGrabHapticRuntimeSettingCheckIntervalFrames, std::memory_order_release);
 
-        enforceNativeGrabHapticBinarySetting(g_nativeGrabHapticRolloverState,
-            native_grab_haptic_suppression::kRolloverRumbleEnabledSetting,
-            native_grab_haptic_suppression::kSuppressedRolloverRumbleEnabled, "rollover rumble");
-        enforceNativeGrabHapticFloatSetting(g_nativeGrabHapticHoverIntensityState,
-            native_grab_haptic_suppression::kHoverRumbleIntensitySetting,
-            native_grab_haptic_suppression::kSuppressedHoverRumbleFloat, "hover intensity");
-        enforceNativeGrabHapticFloatSetting(g_nativeGrabHapticHoverDurationState,
-            native_grab_haptic_suppression::kHoverRumbleDurationSetting,
-            native_grab_haptic_suppression::kSuppressedHoverRumbleFloat, "hover duration");
+        constexpr char kRolloverRumbleEnabledSetting[] = "bRumbleOnRollover:VRInterface";
+        constexpr char kHoverRumbleIntensitySetting[] = "fVRInputHoverRumbleIntensity:VRWand";
+        constexpr char kHoverRumbleDurationSetting[] = "fVRInputHoverRumbleDuration:VRWand";
+        enforceNativeGrabHapticBinarySetting(g_nativeGrabHapticRolloverState, kRolloverRumbleEnabledSetting, false,
+            "rollover rumble");
+        enforceNativeGrabHapticFloatSetting(g_nativeGrabHapticHoverIntensityState, kHoverRumbleIntensitySetting, 0.0f,
+            "hover intensity");
+        enforceNativeGrabHapticFloatSetting(g_nativeGrabHapticHoverDurationState, kHoverRumbleDurationSetting, 0.0f,
+            "hover duration");
     }
 
     // The bytes at a hooked entry before ROCK patched it: the native prologue,

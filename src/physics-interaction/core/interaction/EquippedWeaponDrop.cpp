@@ -10,15 +10,32 @@
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/hand/HandFrame.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
-#include "physics-interaction/weapon/handling/BipodRetentionPolicy.h"
 #include "physics-interaction/weapon/native/BipodFrozenRetirement.h"
 #include "physics-interaction/weapon/native/HeldWeaponInstantTransition.h"
 #include "physics-interaction/weapon/native/NativeHandEquipment.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryActions.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryPresentation.h"
 
+#include <cmath>
+
 namespace rock
 {
+    namespace
+    {
+        [[nodiscard]] bool isOutsideHandsFreeRadius(const RE::NiPoint3& observer, const RE::NiPoint3& anchor,
+            double gameToMeters, double radiusMeters) noexcept
+        {
+            if (!std::isfinite(gameToMeters) || gameToMeters <= 0 || !std::isfinite(radiusMeters) ||
+                radiusMeters <= 0)
+                return false;
+            const double x = (static_cast<double>(observer.x) - anchor.x) * gameToMeters;
+            const double y = (static_cast<double>(observer.y) - anchor.y) * gameToMeters;
+            const double z = (static_cast<double>(observer.z) - anchor.z) * gameToMeters;
+            const double distance = std::hypot(x, y, z);
+            return std::isfinite(distance) && distance > radiusMeters;
+        }
+    }
+
     bool PhysicsInteraction::retireHandsFreeWeapon(const PhysicsFrameContext& frame, RE::NiNode* weaponNode)
     {
         if (!_twoHandedGrip.isHandsFreeRetained() || !weaponNode || frame.menuBlocked || !frame.worldReady ||
@@ -27,7 +44,7 @@ namespace rock
         RE::NiPoint3 anchor{};
         const bool hasAnchor = _dynamicWeaponCollision.tryGetSurfaceAnchor(anchor);
         const bool outside = frame.hasHmdFrame && hasAnchor &&
-            bipod_retention_policy::outsideRadius(frame.hmdPositionWorld, anchor, physics_scale::gameToHavok(),
+            isOutsideHandsFreeRadius(frame.hmdPositionWorld, anchor, physics_scale::gameToHavok(),
                 g_rockConfig.rockBipodHandsFreeRadiusMeters);
         const bool supportLost = !_dynamicWeaponCollision.hasLatchedSurfaceSupport(
             reinterpret_cast<std::uintptr_t>(weaponNode), _weaponCollision.getCurrentWeaponGenerationKey());

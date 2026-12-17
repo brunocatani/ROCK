@@ -21,7 +21,6 @@
 #include "physics-interaction/native/scene/NativeNiNodeFactory.h"
 #include "physics-interaction/native/scene/SceneRelation.h"
 #include "physics-interaction/performance/PerformanceProfiler.h"
-#include "physics-interaction/weapon/classification/WeaponAccessoryPartKindPolicy.h"
 #include "physics-interaction/weapon/classification/WeaponEffectGeometry.h"
 #include "physics-interaction/weapon/classification/WeaponEmitterPolicy.h"
 #include "physics-interaction/weapon/classification/WeaponInstanceClassification.h"

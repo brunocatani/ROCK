@@ -7,7 +7,6 @@
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/weapon/authored/NativeIdleGripPreharvest.h"
 #include "physics-interaction/weapon/equip/EquipSlotAllocationPolicy.h"
-#include "physics-interaction/weapon/equip/InventoryWeaponEquipPolicy.h"
 #include "physics-interaction/weapon/native/NativeEquippedModelLifetime.h"
 #include "physics-interaction/weapon/native/NativeHandEquipment.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryActions.h"
@@ -22,6 +21,21 @@ namespace rock
         using Failure = equip_api::EquipFailure;
         using State = equip_api::EquipState;
         using Flag = equip_api::EquipResultFlag;
+
+        [[nodiscard]] constexpr api::Status validateInventoryWeaponCapture(
+            const equip_api::InventoryWeapon& requested, const equip_api::InventoryWeapon& current) noexcept
+        {
+            if (!requested.worldGeneration || !requested.skeletonGeneration || !requested.providerGeneration ||
+                requested.frameIndex != current.frameIndex || requested.worldGeneration != current.worldGeneration ||
+                requested.skeletonGeneration != current.skeletonGeneration ||
+                requested.providerGeneration != current.providerGeneration)
+                return api::Status::GenerationMismatch;
+            if (!requested.stackKey || !requested.count || requested.baseFormId != current.baseFormId ||
+                requested.stackIndex != current.stackIndex || requested.stackKey != current.stackKey ||
+                requested.instanceKey != current.instanceKey || requested.count != current.count)
+                return api::Status::TargetUnavailable;
+            return api::Status::Ok;
+        }
 
         constexpr std::uint32_t bit(Flag flag) { return static_cast<std::uint32_t>(flag); }
     }
@@ -92,7 +106,7 @@ namespace rock
         const auto status = captureProviderInventoryWeapon(request.item.baseFormId, request.item.stackIndex, current);
         if (status != api::Status::Ok)
             return status;
-        if (const auto captured = inventory_weapon_equip_policy::validateCapture(request.item, current);
+        if (const auto captured = validateInventoryWeaponCapture(request.item, current);
             captured != api::Status::Ok)
             return captured;
         if (runtime_state::isPhysicsMenuBlocked() || runtime_state::isCompatibilityConfigBlocked())

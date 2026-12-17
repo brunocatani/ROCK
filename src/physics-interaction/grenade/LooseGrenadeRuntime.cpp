@@ -25,6 +25,35 @@ namespace rock::loose_grenade_runtime
     namespace
     {
         constexpr std::uint32_t kInvalidStackId = 0xFFFF'FFFFu;
+        // PROJ DATA flag 0x40 is the authored "Can Be Picked Up" contract.
+        constexpr std::uint32_t kProjectileCanBePickedUp = 0x40u;
+
+        [[nodiscard]] constexpr bool isSupportedThrowableType(RE::WEAPON_TYPE type) noexcept
+        {
+            return type == RE::WEAPON_TYPE::kGrenade || type == RE::WEAPON_TYPE::kMine;
+        }
+
+        [[nodiscard]] GrenadeDetonationMode classifyDetonationMode(RE::WEAPON_TYPE type, bool molotov,
+            float projectileProximity) noexcept
+        {
+            if (!isSupportedThrowableType(type)) {
+                return GrenadeDetonationMode::Unsupported;
+            }
+            if (type == RE::WEAPON_TYPE::kMine) {
+                if (!std::isfinite(projectileProximity)) {
+                    return GrenadeDetonationMode::Unsupported;
+                }
+                return projectileProximity > 0.0f ? GrenadeDetonationMode::Proximity : GrenadeDetonationMode::Impact;
+            }
+            return molotov ? GrenadeDetonationMode::Impact : GrenadeDetonationMode::TimedFuse;
+        }
+
+        [[nodiscard]] constexpr bool preservesReferenceAfterDetonation(GrenadeDetonationMode mode,
+            std::uint32_t projectileFlags, bool explosionSpawnsPlacedObject) noexcept
+        {
+            return mode == GrenadeDetonationMode::Impact && (projectileFlags & kProjectileCanBePickedUp) != 0 &&
+                !explosionSpawnsPlacedObject;
+        }
 
         enum class GrenadeKind : std::uint8_t
         {
@@ -215,22 +244,8 @@ namespace rock::loose_grenade_runtime
 
             const auto weaponType = weapon->weaponData.type.get();
             const GrenadeKind kind = classifyGrenadeSources(weapon, instanceData, projectile, objectInstanceExtra);
-            const auto policyMode =
-                loose_throwable_policy::classifyDetonationMode(weaponType, RE::WEAPON_TYPE::kGrenade,
-                    RE::WEAPON_TYPE::kMine, kind == GrenadeKind::Molotov, true, projectile->data.explosionProximity);
-            const GrenadeDetonationMode mode = [&]() {
-                switch (policyMode) {
-                case loose_throwable_policy::DetonationMode::TimedFuse:
-                    return GrenadeDetonationMode::TimedFuse;
-                case loose_throwable_policy::DetonationMode::Impact:
-                    return GrenadeDetonationMode::Impact;
-                case loose_throwable_policy::DetonationMode::Proximity:
-                    return GrenadeDetonationMode::Proximity;
-                case loose_throwable_policy::DetonationMode::Unsupported:
-                default:
-                    return GrenadeDetonationMode::Unsupported;
-                }
-            }();
+            const GrenadeDetonationMode mode =
+                classifyDetonationMode(weaponType, kind == GrenadeKind::Molotov, projectile->data.explosionProximity);
             if (mode == GrenadeDetonationMode::Unsupported) {
                 return false;
             }
@@ -260,9 +275,8 @@ namespace rock::loose_grenade_runtime
                 .directImpactDamage = mode == GrenadeDetonationMode::Impact && weaponType == RE::WEAPON_TYPE::kMine
                     ? static_cast<float>(weaponInstanceData(weapon, instanceData)->attackDamage)
                     : 0.0f,
-                .preserveReferenceAfterDetonation =
-                    loose_throwable_policy::preservesReferenceAfterDetonation(policyMode, projectile->data.flags,
-                        projectile->data.explosionType->data.impactPlacedObject != nullptr),
+                .preserveReferenceAfterDetonation = preservesReferenceAfterDetonation(mode, projectile->data.flags,
+                    projectile->data.explosionType->data.impactPlacedObject != nullptr),
                 .molotov = kind == GrenadeKind::Molotov,
                 .detonationMode = mode,
             };
@@ -294,8 +308,7 @@ namespace rock::loose_grenade_runtime
             return false;
         }
         // WEAPON_TYPE is single-valued. Explicit equality keeps guns from aliasing thrown types.
-        return loose_throwable_policy::isSupportedWeaponType(weapon->weaponData.type.get(), RE::WEAPON_TYPE::kGrenade,
-            RE::WEAPON_TYPE::kMine);
+        return isSupportedThrowableType(weapon->weaponData.type.get());
     }
 
     bool isThrowableRef(RE::TESObjectREFR* ref) noexcept

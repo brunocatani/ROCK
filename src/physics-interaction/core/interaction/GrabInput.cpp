@@ -151,8 +151,9 @@ namespace rock
         const bool weaponDrawn = f4vr::IsWeaponDrawn();
         const std::uint32_t equippedWeaponFormId = currentEquippedWeaponFormId();
         const bool actorUsingMelee = weaponDrawn && f4vr::CombatUtilities_IsActorUsingMelee(legacyPlayer);
-        if (!bare_fist_guard_policy::shouldRefreshWitness(_grabInput.bareFistGuardState, forceRecheck, weaponDrawn,
-                equippedWeaponFormId, actorUsingMelee)) {
+        const auto& guard = _grabInput.bareFistGuardState;
+        if (!forceRecheck && guard.initialized && guard.weaponDrawn == weaponDrawn &&
+            guard.equippedWeaponFormId == equippedWeaponFormId && guard.actorUsingMelee == actorUsingMelee) {
             return;
         }
 
@@ -160,23 +161,13 @@ namespace rock
         // frame while a legitimate melee weapon remains drawn.
         const bool realMeleeWeaponEquipped = actorUsingMelee && isMeleeWeaponEquipped();
 
-        _grabInput.bareFistGuardState = bare_fist_guard_policy::RecheckState{
+        _grabInput.bareFistGuardState = {
             .initialized = true,
             .weaponDrawn = weaponDrawn,
             .equippedWeaponFormId = equippedWeaponFormId,
             .actorUsingMelee = actorUsingMelee,
-            .realMeleeWeaponEquipped = realMeleeWeaponEquipped,
         };
-        if (!weaponDrawn) {
-            return;
-        }
-
-        if (!bare_fist_guard_policy::shouldHolster(bare_fist_guard_policy::Witness{
-                .rockEnabled = true,
-                .weaponDrawn = weaponDrawn,
-                .actorUsingMelee = actorUsingMelee,
-                .realMeleeWeaponEquipped = realMeleeWeaponEquipped,
-            })) {
+        if (!weaponDrawn || !actorUsingMelee || realMeleeWeaponEquipped) {
             return;
         }
 

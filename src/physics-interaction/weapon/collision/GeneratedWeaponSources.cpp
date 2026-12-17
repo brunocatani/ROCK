@@ -11,6 +11,30 @@ namespace rock
 {
     namespace
     {
+        struct AccessoryPartEvidence
+        {
+            bool installedOptic{ false };
+            bool laserEmitter{ false };
+            bool flashlightEmitter{ false };
+        };
+
+        [[nodiscard]] WeaponPartClassification applyAttachmentEvidence(const WeaponPartClassification& base,
+            const AccessoryPartEvidence& evidence)
+        {
+            const WeaponPartKind resolvedKind = evidence.installedOptic ? WeaponPartKind::Scope
+                : (evidence.laserEmitter && evidence.flashlightEmitter) ? WeaponPartKind::LaserFlashlightCombo
+                : evidence.laserEmitter                                 ? WeaponPartKind::LaserSight
+                : evidence.flashlightEmitter                            ? WeaponPartKind::Flashlight
+                                                                        : base.partKind;
+            if (resolvedKind == base.partKind) {
+                return base;
+            }
+            auto result = classifyWeaponPartKind(resolvedKind);
+            result.classificationSource = WeaponPartClassificationSource::AttachmentEvidence;
+            result.attachPointFormId = base.attachPointFormId;
+            return result;
+        }
+
         weapon_geometry_work::Task dedupeWeaponPointsDeferred(const std::vector<RE::NiPoint3>& points, float grid,
             std::vector<RE::NiPoint3>& unique)
         {
@@ -739,7 +763,7 @@ namespace rock
                     sourceOmodFormId = opticOmodFormId;
                 }
 
-                weapon_accessory_part_kind_policy::Evidence evidence{};
+                AccessoryPartEvidence evidence{};
                 evidence.installedOptic = opticOmodFormId != 0 ||
                     (sourceOmodFormId != 0 && nativeScopeOverlayOmods.contains(sourceOmodFormId)) ||
                     (sourceOmodFormId == 0 && source.semantic.partKind == WeaponPartKind::Sight &&
@@ -777,7 +801,7 @@ namespace rock
                 }
 
                 const auto baseKind = source.semantic.partKind;
-                source.semantic = weapon_accessory_part_kind_policy::applyAttachmentEvidence(source.semantic, evidence);
+                source.semantic = applyAttachmentEvidence(source.semantic, evidence);
                 if (source.semantic.partKind != baseKind) {
                     ROCK_LOG_DEBUG(Weapon,
                         "Generated weapon part refined by attachment evidence: source='{}' base={} resolved={} "
