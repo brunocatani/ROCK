@@ -15,7 +15,8 @@
 // so it runs only while debug logging is on, like the equip-readiness trace.
 #include "physics-interaction/VectorMath.h"
 #include "RockUtils.h"
-#include "physics-interaction/core/PhysicsInteraction.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/native/NativeMemory.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
@@ -251,7 +252,7 @@ namespace rock
         }
     }
 
-    void PhysicsInteraction::armTransitionSeamTrace(const char* event) noexcept
+    void interaction_observers::armTransitionSeamTrace(const char* event) noexcept
     {
         if (!logger::isDebugEnabled())
             return;
@@ -271,7 +272,7 @@ namespace rock
         }
     }
 
-    void PhysicsInteraction::sampleTransitionSeam() noexcept
+    void interaction_observers::sampleTransitionSeam(const PhysicsInteraction& interaction) noexcept
     {
         if (!logger::isDebugEnabled()) {
             // Drop the window and baseline so re-enabling starts clean.
@@ -280,8 +281,10 @@ namespace rock
             return;
         }
         try {
+            const auto& transition = interaction_observers::Access::transition(interaction);
+            const auto& twoHandedGrip = interaction_observers::Access::twoHandedGrip(interaction);
             const auto hands =
-                observeSeamHands(_equipped.transition.bridgeForTrace(), _twoHandedGrip.isFiringHandLeft());
+                observeSeamHands(transition.bridgeForTrace(), twoHandedGrip.isFiringHandLeft());
             std::array<RE::NiTransform, 2> handInWand{};
             std::array<bool, 2> handInWandValid{};
             for (std::size_t h = 0; h < hands.size(); ++h) {
@@ -303,8 +306,8 @@ namespace rock
             // pose against its own controller, how FRIK solved it, and the
             // grip/bridge state that could own it this frame.
             {
-                const auto& pending = _equipped.transition.pendingGrip();
-                const auto& bridge = _equipped.transition.bridgeForTrace();
+                const auto& pending = transition.pendingGrip();
+                const auto& bridge = transition.bridgeForTrace();
                 for (std::size_t h = 0; h < hands.size(); ++h) {
                     const bool left = h == 1;
                     float move = -1.0f, turn = -1.0f;
@@ -322,7 +325,7 @@ namespace rock
                     const auto& p = handInWand[h].translate;
                     hand_world_claim_registry_policy::Claim claim{};
                     const bool hasClaim = frik_hand_world_authority::tryGetPublishedHandClaim(left, claim);
-                    const auto& part = _twoHandedGrip.partGripVisualTrace(left);
+                    const auto& part = twoHandedGrip.partGripVisualTrace(left);
                     const bool partCurrent = part.frameIndex == runtime_state::currentFrame().frameIndex;
                     ROCK_LOG_INFO(Weapon,
                         "SEAM ik-owner frame={} hand={} claim={} priority={} partGrip={} seq={} branch={} "
@@ -339,12 +342,12 @@ namespace rock
                         "firingLeft={} manual={} gripping={} primaryOnly={} partCarry={} firingOccupied={} "
                         "pending={}/{} handoff={}/{} paired={} supportOnly={}",
                         s_seam.frame + 1, left ? "left" : "right", move, turn, p.x, p.y, p.z, solveName(solve), claimed,
-                        _twoHandedGrip.isFiringHandLeft(), _twoHandedGrip.isManualOwnershipActive(),
-                        _twoHandedGrip.isGripping(), _twoHandedGrip.isPrimaryOnlyActive(),
-                        _twoHandedGrip.isPartCarryActive(), _twoHandedGrip.isFiringGripOccupied(), pending.pending,
+                        twoHandedGrip.isFiringHandLeft(), twoHandedGrip.isManualOwnershipActive(),
+                        twoHandedGrip.isGripping(), twoHandedGrip.isPrimaryOnlyActive(),
+                        twoHandedGrip.isPartCarryActive(), twoHandedGrip.isFiringGripOccupied(), pending.pending,
                         pending.pending ? (pending.isLeft ? "left" : "right") : "-", bridge.isHandPoseHandoffActive(),
                         bridge.isHandPoseHandoffActive()
-                            ? (_equipped.transition.handPoseHandoffIsLeft() ? "left" : "right")
+                            ? (transition.handPoseHandoffIsLeft() ? "left" : "right")
                             : "-",
                         bridge.hasPairedHandPoseHandoff(), bridge.hasSupportOnlyHandPoseHandoff());
                 }
@@ -419,7 +422,7 @@ namespace rock
                 const auto c0 = firstCulled(views[0].root);
                 const auto c1 = firstCulled(views[1].root);
                 const auto* weaponNode = f4vr::getWeaponNode();
-                const auto* pending = _equipped.transition.pendingNativeCullForTrace();
+                const auto* pending = transition.pendingNativeCullForTrace();
                 ROCK_LOG_INFO(Weapon,
                     "SEAM cull frame={} slot0Root={:#x} slot0Culled='{}'@{} slot1Root={:#x} slot1Culled='{}'@{} "
                     "frikWeaponNodeCulled={} rockPendingCull={:#x} pendingIsSlot0={} heldPhase={} "
@@ -428,7 +431,7 @@ namespace rock
                     reinterpret_cast<std::uintptr_t>(views[1].root), c1.name, c1.depth,
                     weaponNode ? (weaponNode->GetAppCulled() ? "yes" : "no") : "missing",
                     reinterpret_cast<std::uintptr_t>(pending), pending && pending == views[0].root,
-                    _equipped.transition.heldTransferPhaseForTrace(),
+                    transition.heldTransferPhaseForTrace(),
                     native_equipped_model_lifetime::playerWeaponHideOwnerFlags());
             }
             s_seam.hands = hands;

@@ -4,6 +4,7 @@
 #include "api/StorageService.h"
 #include "physics-interaction/consume/ImmersiveAid.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/grab/GlobalSurfaceGrabPolicy.h"
 #include "physics-interaction/native/player/NativeHolotapePlayback.h"
 #include "physics-interaction/grab/HeldScenePresentation.h"
@@ -1173,7 +1174,7 @@ namespace rock
                 hand.applyReleaseVelocitySnapshot(hknp, releaseOutcome.velocity);
             }
             if (equipResult.success)
-                armTransitionSeamTrace("second-trigger-equip");
+                interaction_observers::armTransitionSeamTrace("second-trigger-equip");
             if (equipResult.success && equipResult.weapon && incomingPose && incomingGrip.valid()) {
                 native_secondary_presentation::bridgeIncoming(equipResult.detachedWorldModel,
                     equipResult.weapon->GetFormID(), isLeft, incomingGrip.handWeaponLocal,
@@ -1510,7 +1511,7 @@ namespace rock
                     .timeoutSeconds = _equipped.handlingSettings.equipVisualBridgeTimeoutSeconds,
                     .blendSeconds = _equipped.handlingSettings.equipVisualBridgeBlendSeconds,
                 });
-            armTransitionSeamTrace(request.triggeredByInput ? "trigger-equip" : "grip-zone-equip");
+            interaction_observers::armTransitionSeamTrace(request.triggeredByInput ? "trigger-equip" : "grip-zone-equip");
             if (equipBridgeStarted && _equipped.transition.hasCapturedHandPoseHandoff()) {
                 equipHand.cancelGrabVisualReturn("equip-pose-handoff");
                 if (pairedGrips.valid())

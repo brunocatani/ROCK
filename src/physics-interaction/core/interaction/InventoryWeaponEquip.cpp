@@ -4,6 +4,7 @@
 // unequip by slot and the client's list of weapons to pre-warm.
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/weapon/authored/NativeIdleGripPreharvest.h"
 #include "physics-interaction/weapon/equip/EquipSlotAllocationPolicy.h"
 #include "physics-interaction/weapon/equip/InventoryWeaponEquipPolicy.h"
@@ -380,7 +381,7 @@ namespace rock
                 }
                 result.flags |= bit(Flag::IncomingEquipAccepted);
                 result.weaponSlot = 1;
-                armTransitionSeamTrace("inventory-equip-slot1");
+                interaction_observers::armTransitionSeamTrace("inventory-equip-slot1");
                 pending.selection = {};
                 sampleEquippedSlotOne();
                 finish(State::Succeeded, Failure::None);
@@ -434,7 +435,7 @@ namespace rock
             .remainingSeconds = _equipped.handlingSettings.equipVisualBridgeTimeoutSeconds,
             .source = equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::InventoryEquip,
         };
-        armTransitionSeamTrace("inventory-equip");
+        interaction_observers::armTransitionSeamTrace("inventory-equip");
         coordinator.beginHeldTransition(
             {
                 .formID = equipped.weapon->GetFormID(),

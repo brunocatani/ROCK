@@ -3,6 +3,8 @@
 // and its hand action, one hand in detail, read and formatted at FrameEnd.
 #include "devbench/RockDevBenchState.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 #include "physics-interaction/hand/HandLifecycle.h"
 #include "physics-interaction/object/GrabTargetKind.h"
 #include "physics-interaction/weapon/equip/HeldWeaponEquipStatePolicy.h"
@@ -120,7 +122,7 @@ namespace rock
      * each hand fires. The held kinds follow the test-bench telemetry's: ROCK's own grab wins over the equipped
      * weapon's grips.
      */
-    void PhysicsInteraction::captureDevBenchState(devbench::RockState& state) const
+    void interaction_observers::captureDevBenchState(const PhysicsInteraction& interaction, devbench::RockState& state)
     {
         const auto& runtime = runtime_state::currentFrame();
         state.interaction = true;
@@ -130,9 +132,10 @@ namespace rock
         state.inputMenuBlocking = runtime.inputMenuBlocking;
         state.loading = runtime.localLoadingMenuOpen;
 
-        const auto roster = equippedWeaponRoster();
+        const auto roster = interaction_observers::Access::equippedWeaponRoster(interaction);
         for (const bool isLeft : { true, false }) {
-            const Hand& hand = isLeft ? _leftHand : _rightHand;
+            const Hand& hand =
+                isLeft ? interaction_observers::Access::leftHand(interaction) : interaction_observers::Access::rightHand(interaction);
             auto& out = state.hands[isLeft ? 0 : 1];
             out.state = handStateName(hand.getState());
             const auto grips = roster.slotZeroGrips(isLeft);
@@ -158,7 +161,7 @@ namespace rock
             }
         }
 
-        state.twoHandedGrip = twoHandedStateName(_twoHandedGrip.getState());
+        state.twoHandedGrip = twoHandedStateName(interaction_observers::Access::twoHandedGrip(interaction).getState());
         const auto& facts = roster.facts();
         captureWeapon(0, state.weapons[0]);
         if (state.weapons[0].formId && facts.slot0.holdsHand && !facts.slot0.firingGripDetached)
@@ -175,22 +178,23 @@ namespace rock
      * frame context the debug overlay draws from, its selection, and while it holds, the held object, constraint,
      * pivot and force solve, palm authority, finger curls and grab clock. Positions are world, in game units.
      */
-    json PhysicsInteraction::describeHandForDevBench(bool isLeft)
+    json interaction_observers::describeHandForDevBench(PhysicsInteraction& interaction, bool isLeft)
     {
-        const Hand& hand = isLeft ? _leftHand : _rightHand;
+        const Hand& hand =
+            isLeft ? interaction_observers::Access::leftHand(interaction) : interaction_observers::Access::rightHand(interaction);
         json out = {
             { "hand", isLeft ? "left" : "right" },
             { "state", handStateName(hand.getState()) },
             { "holding", hand.isHolding() },
         };
 
-        auto* bhk = getPlayerBhkWorld();
-        auto* hknp = bhk ? getHknpWorld(bhk) : nullptr;
-        const bool worldReady =
-            bhk && hknp && bhk == _lifecycle.cachedBhkWorld && hknp == _lifecycle.cachedHknpWorld;
+        auto* bhk = interaction_observers::Access::getPlayerBhkWorld(interaction);
+        auto* hknp = bhk ? interaction_observers::Access::getHknpWorld(bhk) : nullptr;
+        const bool worldReady = bhk && hknp && bhk == interaction_observers::Access::cachedBhkWorld(interaction) &&
+            hknp == interaction_observers::Access::cachedHknpWorld(interaction);
         out["worldReady"] = worldReady;
         if (worldReady) {
-            const auto context = buildFrameContext(bhk, hknp);
+            const auto context = interaction_observers::Access::buildFrameContext(interaction, bhk, hknp);
             const auto& input = isLeft ? context.left : context.right;
             out["poses"] = {
                 { "disabled", input.disabled },
@@ -327,15 +331,15 @@ namespace rock
      * generated collision and scope eligibility, the two-handed grip session, and the equip transition's hand-pose
      * handoff.
      */
-    json PhysicsInteraction::describeWeaponsForDevBench() const
+    json interaction_observers::describeWeaponsForDevBench(const PhysicsInteraction& interaction)
     {
         const auto& runtime = runtime_state::currentFrame();
-        const auto roster = equippedWeaponRoster();
+        const auto roster = interaction_observers::Access::equippedWeaponRoster(interaction);
         const auto& facts = roster.facts();
         const auto partGripJson = [](const equipped_weapon_roster::PartGripFacts& grip) {
             return json{ { "active", grip.active }, { "attachOnly", grip.attachOnly } };
         };
-        const auto weaponJson = [this](std::uint32_t index, const WeaponCollision& collision) {
+        const auto weaponJson = [&interaction](std::uint32_t index, const WeaponCollision& collision) {
             devbench::WeaponState weapon;
             captureWeapon(index, weapon);
             if (!weapon.formId)
@@ -343,7 +347,7 @@ namespace rock
             return json{
                 { "formId", std::format("{:08X}", weapon.formId) },
                 { "name", weapon.name },
-                { "scopeEligible", isScopeEligible(static_cast<std::int32_t>(index)) },
+                { "scopeEligible", interaction.isScopeEligible(static_cast<std::int32_t>(index)) },
                 { "collision",
                     { { "bodies", collision.getWeaponBodyCount() },
                         { "observedFormId", std::format("{:08X}", collision.getCurrentObservedEquippedWeaponFormID()) },
@@ -351,17 +355,18 @@ namespace rock
             };
         };
 
-        const auto& grip = _twoHandedGrip;
-        const auto& transition = _equipped.transition;
+        const auto& grip = interaction_observers::Access::twoHandedGrip(interaction);
+        const auto& transition = interaction_observers::Access::transition(interaction);
+        const auto tracedNativeWeaponState = interaction_observers::Access::tracedNativeWeaponState(interaction);
         return {
             { "weaponDrawn", runtime.weaponDrawn },
             { "nativeWeaponState",
-                _equipped.tracedNativeWeaponState == 0xFFFFFFFFu
+                tracedNativeWeaponState == 0xFFFFFFFFu
                     ? json(nullptr)
-                    : json(held_weapon_equip_state_policy::nativeWeaponStateName(_equipped.tracedNativeWeaponState)) },
-            { "inventoryEquipPending", _inventoryEquip.active() },
-            { "primary", weaponJson(0, _weaponCollision) },
-            { "secondary", weaponJson(1, _secondaryWeaponCollision) },
+                    : json(held_weapon_equip_state_policy::nativeWeaponStateName(tracedNativeWeaponState)) },
+            { "inventoryEquipPending", interaction_observers::Access::inventoryEquipActive(interaction) },
+            { "primary", weaponJson(0, interaction_observers::Access::weaponCollision(interaction)) },
+            { "secondary", weaponJson(1, interaction_observers::Access::secondaryWeaponCollision(interaction)) },
             { "roster",
                 {
                     { "slot0",
@@ -426,7 +431,7 @@ namespace rock
      * parent bone, and whether the tree drives this very node), so a part posed from the wrong data shows as a
      * local that differs from its bone's. Bounded by object count and depth; "truncated" says a bound was hit.
      */
-    json PhysicsInteraction::describeWeaponModelForDevBench() const
+    json interaction_observers::describeWeaponModelForDevBench(const PhysicsInteraction&)
     {
         constexpr std::size_t kMaxObjects = 4096;
         constexpr std::uint32_t kMaxDepth = 64;

@@ -34,6 +34,7 @@
 #include "physics-interaction/animation/AuthoredWeaponGripCapture.h"
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/debug/DebugBodyOverlay.h"
 #include "physics-interaction/grab/SavedGrabOffsetStore.h"
@@ -1054,7 +1055,7 @@ namespace
         state.configRevision = g_rockConfig.configRevision();
         state.configFileRevision = g_rockConfig.configFileRevision();
         if (s_physicsInteraction)
-            s_physicsInteraction->captureDevBenchState(state);
+            interaction_observers::captureDevBenchState(*s_physicsInteraction, state);
         devbench::publishState(std::move(state));
     }
 
@@ -1070,7 +1071,7 @@ namespace
             runFrameTick(false);
         }
         if (s_physicsInteraction)
-            s_physicsInteraction->publishTestbenchFrame();
+            interaction_observers::publishTestbenchFrame(*s_physicsInteraction);
         if (devbench::isArmed())
             publishDevBenchState();
         devbench::onFrameEnd(s_physicsInteraction);
@@ -1151,7 +1152,7 @@ namespace
             {
                 performance_profiler::ScopedTimer stage(Scope::PresentedHandPoseCapture);
                 s_physicsInteraction->captureProviderPresentedHandPoses();
-                s_physicsInteraction->publishTestbenchSkeleton();
+                interaction_observers::publishTestbenchSkeleton(*s_physicsInteraction);
             }
             {
                 performance_profiler::ScopedTimer stage(Scope::FinalPoseCommit);
@@ -1164,8 +1165,8 @@ namespace
             performance_profiler::ScopedTimer publishStage(Scope::PresentationPublish);
             s_physicsInteraction->finalizeEquipVisualBridgePresentation();
             s_physicsInteraction->refreshEquippedWeaponWorldBounds();
-            s_physicsInteraction->sampleTransitionSeam();
-            s_physicsInteraction->sampleWeaponVisibility();
+            interaction_observers::sampleTransitionSeam(*s_physicsInteraction);
+            interaction_observers::sampleWeaponVisibility(*s_physicsInteraction);
             s_physicsInteraction->publishGripZoneIndicatorRenderFrame(runtime_state::currentFrame().frameIndex);
             s_physicsInteraction->publishAmmoCounters();
             s_physicsInteraction->publishDebugRenderFrame();

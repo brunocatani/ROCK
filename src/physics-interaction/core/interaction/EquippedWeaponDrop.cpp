@@ -7,6 +7,7 @@
 // The bipod's hands-free weapon is retired here too.
 #include "api/LooseWeaponStateService.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/hand/HandFrame.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
 #include "physics-interaction/weapon/handling/BipodRetentionPolicy.h"
@@ -285,7 +286,7 @@ namespace rock
                 // Read while the weapon is still equipped: the drop retires its nodes.
                 const auto drivenParts = captureDrivenWeaponPartState(resolveEquippedWeaponInteractionNode());
                 _twoHandedGrip.prepareEquippedWeaponDropCommit();
-                armTransitionSeamTrace("first-drop");
+                interaction_observers::armTransitionSeamTrace("first-drop");
                 const auto dropResult =
                     weapon_equip_transfer::dropEquippedWeaponFromPlayer(weapon_equip_transfer::EquippedDropInput{
                         .dropLoc = releaseLoc,
@@ -416,7 +417,7 @@ namespace rock
             ROCK_LOG_WARN(Weapon, "AKIMBO promotion without outgoing model form={:08X}: {}", weapon->GetFormID(),
                 unpresented);
         }
-        armTransitionSeamTrace("promotion");
+        interaction_observers::armTransitionSeamTrace("promotion");
         native_secondary_actions::handOffModelPose();
         native_secondary_actions::suspend();
         const auto formID = weapon->GetFormID();
@@ -509,7 +510,7 @@ namespace rock
                       .leverGameUnits)
             : Hand::CarriedWeaponThrow{};
         // The second graph retires with its model; stop its actions first.
-        armTransitionSeamTrace("second-drop");
+        interaction_observers::armTransitionSeamTrace("second-drop");
         native_secondary_actions::suspend();
         const auto dropResult =
             weapon_equip_transfer::dropEquippedWeaponFromPlayer(weapon_equip_transfer::EquippedDropInput{

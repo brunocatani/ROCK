@@ -20,6 +20,7 @@
 #include "devbench/vendor/DevBenchAPI.h"
 #include "api/ProviderRuntime.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/input/InputRemapRuntime.h"
 #include "physics-interaction/performance/PerformanceProfiler.h"
 #include "rock_support/TestbenchTelemetry.h"
@@ -313,9 +314,9 @@ namespace rock::devbench
                 return { { "interaction", nullptr }, { "note", "FRIK's skeleton is not ready, so ROCK has no hands" } };
             json out = json::object();
             if (side != "right")
-                out["left"] = interaction->describeHandForDevBench(true);
+                out["left"] = interaction_observers::describeHandForDevBench(*interaction, true);
             if (side != "left")
-                out["right"] = interaction->describeHandForDevBench(false);
+                out["right"] = interaction_observers::describeHandForDevBench(*interaction, false);
             return out;
         }
 
@@ -463,7 +464,7 @@ namespace rock::devbench
             auto* interaction = s_frameEndInteraction;
             if (!interaction)
                 return { { "interaction", nullptr }, { "note", "FRIK's skeleton is not ready, so ROCK has no hands" } };
-            return interaction->describeWeaponsForDevBench();
+            return interaction_observers::describeWeaponsForDevBench(*interaction);
         }
 
         /**
@@ -474,7 +475,7 @@ namespace rock::devbench
             auto* interaction = s_frameEndInteraction;
             if (!interaction)
                 return { { "interaction", nullptr }, { "note", "FRIK's skeleton is not ready, so ROCK has no hands" } };
-            return interaction->describeWeaponModelForDevBench();
+            return interaction_observers::describeWeaponModelForDevBench(*interaction);
         }
 
         std::span<const Action> actions();

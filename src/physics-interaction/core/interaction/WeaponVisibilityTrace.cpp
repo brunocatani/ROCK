@@ -21,7 +21,8 @@
 // setting is on.
 #include "physics-interaction/VectorMath.h"
 #include "RockConfig.h"
-#include "physics-interaction/core/PhysicsInteraction.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 #include "physics-interaction/weapon/equip/EquippedWeaponVisualState.h"
@@ -275,7 +276,7 @@ namespace rock
         }
     }
 
-    void PhysicsInteraction::sampleWeaponVisibility() noexcept
+    void interaction_observers::sampleWeaponVisibility(const PhysicsInteraction& interaction) noexcept
     {
         if (!g_rockConfig.rockWeaponVisibilityTrace) {
             if (s_trace.hasPrevious)
@@ -286,9 +287,9 @@ namespace rock
             const auto* nodes = f4vr::getPlayerNodes();
             const RE::NiAVObject* hmd = nodes ? nodes->HmdNode : nullptr;
             const auto views = native_hand_equipment::equippedViews();
-            const auto& bridge = _equipped.transition.bridgeForTrace();
+            const auto& bridge = interaction_observers::Access::transition(interaction).bridgeForTrace();
             const bool bridgePresented = bridge.isModelPresented();
-            const bool slot0Left = _twoHandedGrip.isFiringHandLeft();
+            const bool slot0Left = interaction_observers::Access::twoHandedGrip(interaction).isFiringHandLeft();
             const bool slot1Left = views[1].weapon && native_hand_equipment::secondaryHandIsLeft();
             const std::array<SlotState, 2> slots{
                 observeSlot(views[0], slot0Left, bridgePresented && bridge.isLeftHandForTrace() == slot0Left, hmd),

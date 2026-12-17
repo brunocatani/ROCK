@@ -5,6 +5,7 @@
 #include "mods-config/ModsConfigClient.h"
 #include "physics-interaction/animation/AuthoredWeaponGripCapture.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "RockUtils.h"
 #include "physics-interaction/weapon/native/NativeEquippedWeaponDraw.h"
 #include "physics-interaction/input/PhysicalReloadInput.h"
@@ -1000,7 +1001,7 @@ namespace rock
         // same transition) and every native equip the coordinator observes.
         // Held and inventory equips arm it at their own call sites.
         if (_equipped.seamMenuBlocking && !runtime.localMenuBlocking) {
-            armTransitionSeamTrace("menu-exit");
+            interaction_observers::armTransitionSeamTrace("menu-exit");
             // Fire readiness after a menu exit: the native draw/attack gates
             // per frame and each trigger edge, for 5 s.
             trigger_equip_readiness_trace::begin(currentEquippedWeaponFormId(), 0);
@@ -1010,7 +1011,7 @@ namespace rock
         if (transition.transitionSequence != _equipped.seamTransitionSequence) {
             _equipped.seamTransitionSequence = transition.transitionSequence;
             if (transition.source == EquippedWeaponTransitionCoordinator::Source::ObservedEquip)
-                armTransitionSeamTrace("observed-equip");
+                interaction_observers::armTransitionSeamTrace("observed-equip");
         }
     }
 
@@ -2501,7 +2502,7 @@ namespace rock
                 (static_cast<std::uint8_t>(_equipped.transition.pendingGrip().pending) << 4);
             if (gripState != _equipped.seamGripState) {
                 _equipped.seamGripState = gripState;
-                armTransitionSeamTrace("primary-grip-change");
+                interaction_observers::armTransitionSeamTrace("primary-grip-change");
             }
         }
         // The settled hand of the drawn primary, for readers inside menus

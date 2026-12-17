@@ -41,7 +41,6 @@
 //
 // Shared helpers for those files are in PhysicsInteractionInternal.h.
 #pragma once
-#include <nlohmann/json_fwd.hpp>
 
 #include "api/EjectionContactRequests.h"
 #include "api/HandInteractionPublication.h"
@@ -51,7 +50,6 @@
 #include "physics-interaction/grenade/LooseMolotovVisual.h"
 
 #include "physics-interaction/collision/CollisionSuppressionRegistry.h"
-#include "rock_support/TestbenchTelemetry.h"
 
 #include <ROCK/Hands.h>
 #include <array>
@@ -126,9 +124,9 @@ namespace RE
     class TESObjectREFR;
 }
 
-namespace rock::devbench
+namespace rock::interaction_observers
 {
-    struct RockState;
+    struct Access;
 }
 
 namespace rock::provider_state_policy
@@ -189,13 +187,6 @@ namespace rock
         void finalizeEquipVisualBridgePresentation();
         // AfterWorldFinal, after the last weapon placement (EquippedWeaponWorldBounds.cpp).
         void refreshEquippedWeaponWorldBounds() noexcept;
-        // Equip/drop seamlessness diagnostic (TransitionSeamTrace.cpp): a
-        // transition arms it; AfterWorldFinal samples the rendered frame.
-        void armTransitionSeamTrace(const char* event) noexcept;
-        void sampleTransitionSeam() noexcept;
-        // Developer weapon visibility trace (WeaponVisibilityTrace.cpp), sampled
-        // at AfterWorldFinal on the presented frame.
-        void sampleWeaponVisibility() noexcept;
 
         [[nodiscard]] bool tryGetManualScopePresentationTarget(std::uint64_t& outWeaponGenerationKey,
             std::uint32_t& outNativeOverlayIndex, bool& outDirectTransitionRequired,
@@ -429,23 +420,11 @@ namespace rock
         void finalizeFramePose();
         void discardUnfinishedFramePose();
         void captureProviderPresentedHandPoses();
-        // Developer test-bench telemetry: the skeleton captured just above, when enabled.
-        void publishTestbenchSkeleton() const;
-        // Developer test-bench telemetry: one frame record per game frame, from FRIK's
-        // FrameEnd, so menus (where the physics update does not run) are recorded too.
-        void publishTestbenchFrame();
-        // The devbench tool's state of hands and weapons, from FRIK's FrameEnd while the tool is armed.
-        void captureDevBenchState(devbench::RockState& state) const;
-        // The devbench tool's hand action: one hand's poses, selection and grab in detail, from FRIK's FrameEnd.
-        nlohmann::json describeHandForDevBench(bool isLeft);
-        // The devbench tool's weapon action: the equipped weapons, their grips and transitions, from FRIK's FrameEnd.
-        nlohmann::json describeWeaponsForDevBench() const;
-        // The devbench tool's weaponModel action: every node and mesh under the first-person Weapon bone, with the
-        // skeleton bone each bone-named node answers to, from FRIK's FrameEnd.
-        nlohmann::json describeWeaponModelForDevBench() const;
         void publishDebugRenderFrame();
 
     private:
+        friend struct interaction_observers::Access;
+
         provider::WeaponSourceCatalog _providerSources{};
         struct EquippedWeaponNativeHandoff;
 
@@ -558,7 +537,6 @@ namespace rock
         void consumeToggleAcquisitionPress(bool isLeft, bool acquired);
         void finalizeInteractionFrame(const PhysicsFrameContext& frame, RE::hknpWorld* hknp,
             const EquippedWeaponFrameResult& equippedWeaponFrame);
-        void captureTestbenchFrame(const PhysicsFrameContext& frame);
         GrabReleaseContext makeGrabReleaseContext(const Hand& hand, bool isLeft) const;
         GrabSharedObjectContext makeGrabSharedObjectContext(const Hand& hand, bool isLeft) const;
 
@@ -691,7 +669,6 @@ namespace rock
 
         void resolveContacts(const PhysicsFrameContext& frame);
 
-        void publishDebugBodyOverlay(const PhysicsFrameContext& frame);
 
         void clearLeftWeaponContact();
         void clearRightWeaponContact();
@@ -1301,8 +1278,6 @@ namespace rock
         // stable. API readback and both collider owners share this final copy.
         DirectSkeletonBoneReader _finalPoseBoneReader;
         DirectSkeletonBoneSnapshot _finalPoseBoneSnapshot;
-        // This frame's physics fields for publishTestbenchFrame(); frame thread only.
-        testbench_telemetry::FrameSample _testbenchPhysicsSample{};
         HandFrameResolver _handFrameResolver;
         // Last native recoil kick the FRIK recoil controller saw; a change
         // marks a frame whose rendered hand carries a composed kick.

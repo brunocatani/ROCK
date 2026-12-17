@@ -2,6 +2,8 @@
 // skeleton bones selected by the debug settings and publishes one overlay frame
 // for drawing. Diagnostic only; nothing here changes interaction state.
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 #include "physics-interaction/debug/ControllerModelOverlay.h"
 
 namespace rock
@@ -75,8 +77,19 @@ namespace rock
         }
     }
 
-    void PhysicsInteraction::publishDebugBodyOverlay(const PhysicsFrameContext& context)
+    void interaction_observers::publishDebugBodyOverlay(const PhysicsInteraction& interaction,
+        const PhysicsFrameContext& context)
     {
+        const auto& _leftHand = interaction_observers::Access::leftHand(interaction);
+        const auto& _rightHand = interaction_observers::Access::rightHand(interaction);
+        const auto& _twoHandedGrip = interaction_observers::Access::twoHandedGrip(interaction);
+        const auto& _weaponCollision = interaction_observers::Access::weaponCollision(interaction);
+        const auto& _secondaryWeaponCollision = interaction_observers::Access::secondaryWeaponCollision(interaction);
+        const auto& _dynamicHandCollision = interaction_observers::Access::dynamicHandCollision(interaction);
+        const auto& _dynamicWeaponCollision = interaction_observers::Access::dynamicWeaponCollision(interaction);
+        const auto& _secondaryDynamicWeaponCollision =
+            interaction_observers::Access::secondaryDynamicWeaponCollision(interaction);
+        const auto& _bodyBoneColliders = interaction_observers::Access::bodyBoneColliders(interaction);
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::DebugOverlayPublish);
 
         auto* hknp = context.hknpWorld;
@@ -175,7 +188,7 @@ namespace rock
                 HandGripReport report{};
                 _twoHandedGrip.getHandGripReport(isLeft, report);
                 if (!report.active || report.bodyId == INVALID_BODY_ID ||
-                    !isProviderWeaponBodyCurrent(report.weaponGenerationKey, report.bodyId) ||
+                    !interaction.isProviderWeaponBodyCurrent(report.weaponGenerationKey, report.bodyId) ||
                     isGrabbedWeaponPartColliderBody(report.bodyId) ||
                     grabbedWeaponPartColliderCount >= grabbedWeaponPartColliderBodyIds.size()) {
                     continue;

@@ -8,6 +8,7 @@
 #include "api/StorageService.h"
 #include "api/WeaponPartCollisionService.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
+#include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/core/PhysicsHooks.h"
 #include "physics-interaction/core/NativePlayerCollisionFilter.h"
 #include "physics-interaction/core/PlayerBumperSuppression.h"
@@ -524,6 +525,7 @@ namespace rock
     void PhysicsInteraction::shutdown(api::core::LifecycleReason reason, bool clearProviderLoss)
     {
         resetHeldPlacement();
+        interaction_observers::resetTestbenchFrameCapture();
         if (reason == api::core::LifecycleReason::GameLoaded || reason == api::core::LifecycleReason::WorldChanged ||
             reason == api::core::LifecycleReason::WorldUnavailable || reason == api::core::LifecycleReason::Shutdown)
             bipod_frozen_retirement::cancelForWorldLoss();
