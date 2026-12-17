@@ -1247,6 +1247,43 @@ namespace rock::native_secondary_actions
             if (s.graph)
                 drain(s, false);
         }
+
+        // Publishes current slot-1 routing and retires an obsolete or failed
+        // graph. Returns false if retirement is still waiting on canDestroy().
+        bool syncEquipmentAndRetire(State& s, const runtime_state::RuntimeFrameSnapshot& frame,
+            const native_hand_equipment::EquippedView& view, const bool handLeft)
+        {
+            s_handLeft.store(handLeft, std::memory_order_relaxed);
+            s_drawn.store(view.weapon && frame.weaponDrawn, std::memory_order_relaxed);
+            input_remap_runtime::setSlotOneTrigger(view.weapon != nullptr, view.weapon && frame.weaponDrawn, handLeft);
+            if (s.graph && !same(s, view)) {
+                cancel(s, "weapon-changed");
+                s.ready = false;
+                s.retiring = true;
+            }
+            if (s.retiring) {
+                if (s.graph && !s.graph->canDestroy())
+                    return false;
+                releaseModelGraphs(s, false);
+                s.bindings.restore();
+                s.graph.reset();
+                s.model.reset();
+                s.item = RE::BGSObjectInstance{ nullptr, nullptr };
+                s.recoilNode.reset();
+                s.kick = {};
+                s.kickActive = false;
+                s.recoilFrame = UINT64_MAX;
+                s.retiring = false;
+                s.failed = false;
+                s.reloading = false;
+                s.rootsTraced = false;
+                s.drawing = false;
+                s.drawSeconds = 0;
+                s.driveOwner = 0;
+                s.driveOwnerExpiresAfterFrame = 0;
+            }
+            return true;
+        }
     }
 
     bool readAmmo(const std::uint32_t index, equipped_ammo::Facts& out) noexcept
@@ -1462,35 +1499,8 @@ namespace rock::native_secondary_actions
             s.frame = frame.frameIndex;
             const auto view = native_hand_equipment::equippedViews()[1];
             const bool handLeft = native_hand_equipment::secondaryHandIsLeft();
-            s_handLeft.store(handLeft, std::memory_order_relaxed);
-            s_drawn.store(view.weapon && frame.weaponDrawn, std::memory_order_relaxed);
-            input_remap_runtime::setSlotOneTrigger(view.weapon != nullptr, view.weapon && frame.weaponDrawn, handLeft);
-            if (s.graph && !same(s, view)) {
-                cancel(s, "weapon-changed");
-                s.ready = false;
-                s.retiring = true;
-            }
-            if (s.retiring) {
-                if (!s.graph->canDestroy())
-                    return;
-                releaseModelGraphs(s, false);
-                s.bindings.restore();
-                s.graph.reset();
-                s.model.reset();
-                s.item = RE::BGSObjectInstance{ nullptr, nullptr };
-                s.recoilNode.reset();
-                s.kick = {};
-                s.kickActive = false;
-                s.recoilFrame = UINT64_MAX;
-                s.retiring = false;
-                s.failed = false;
-                s.reloading = false;
-                s.rootsTraced = false;
-                s.drawing = false;
-                s.drawSeconds = 0;
-                s.driveOwner = 0;
-                s.driveOwnerExpiresAfterFrame = 0;
-            }
+            if (!syncEquipmentAndRetire(s, frame, view, handLeft))
+                return;
             // A melee second weapon has no fire, reload or recoil, so no
             // private firearm graph: its attack is the hand's own swing.
             if (view.weapon && !view.firearm)
@@ -1737,10 +1747,19 @@ namespace rock::native_secondary_actions
         if (!s_installed)
             return;
         auto& s = state();
+        if (!s.thread)
+            s.thread = GetCurrentThreadId();
         if (s.thread == GetCurrentThreadId()) {
             try {
                 cancel(s, "suspend");
-                update(nullptr, 0.0f);
+                const auto& frame = runtime_state::currentFrame();
+                const auto view = native_hand_equipment::equippedViews()[1];
+                const bool handLeft = native_hand_equipment::secondaryHandIsLeft();
+                if (syncEquipmentAndRetire(s, frame, view, handLeft) && s.failed && s.graph) {
+                    s.ready = false;
+                    s.retiring = true;
+                    (void)syncEquipmentAndRetire(s, frame, view, handLeft);
+                }
             } catch (...) {
                 (void)s.trigger.cancel();
             }
