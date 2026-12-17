@@ -1303,6 +1303,11 @@ namespace rock
             // re-grab may interrupt either return before it reaches aim.
             armWeaponPoseHandoffBlend("authored-support-acquired");
             updateFullWeaponAuthorityGrip(weaponNode, 0.0f);
+        } else {
+            // Publish the initial frame for VisualOnlySupport and provider-part
+            // grips in the same tick so primary finger/world authority and
+            // left-firing carry never drop out for a frame after line 1240.
+            updateGripping(weaponNode, 0.0f);
         }
     }
 
