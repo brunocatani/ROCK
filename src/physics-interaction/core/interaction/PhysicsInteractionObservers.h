@@ -33,6 +33,7 @@ namespace rock
         void sampleWeaponVisibility(const PhysicsInteraction& interaction) noexcept;
 
         // Debug collider overlay frame publisher (DebugOverlayPublish.cpp).
-        void publishDebugBodyOverlay(const PhysicsInteraction& interaction, const PhysicsFrameContext& context);
+        void publishDebugBodyOverlay(PhysicsInteraction& interaction, const PhysicsFrameContext& context);
+        void resetDebugBodyOverlayState() noexcept;
     }
 }

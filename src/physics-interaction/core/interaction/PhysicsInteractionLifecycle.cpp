@@ -526,6 +526,7 @@ namespace rock
     {
         resetHeldPlacement();
         interaction_observers::resetTestbenchFrameCapture();
+        interaction_observers::resetDebugBodyOverlayState();
         if (reason == api::core::LifecycleReason::GameLoaded || reason == api::core::LifecycleReason::WorldChanged ||
             reason == api::core::LifecycleReason::WorldUnavailable || reason == api::core::LifecycleReason::Shutdown)
             bipod_frozen_retirement::cancelForWorldLoss();

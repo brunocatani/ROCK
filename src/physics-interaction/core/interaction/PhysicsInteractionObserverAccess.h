@@ -8,6 +8,8 @@ namespace rock::interaction_observers
     {
         static const Hand& leftHand(const PhysicsInteraction& pi) noexcept { return pi._leftHand; }
         static const Hand& rightHand(const PhysicsInteraction& pi) noexcept { return pi._rightHand; }
+        static Hand& leftHandMutable(PhysicsInteraction& pi) noexcept { return pi._leftHand; }
+        static Hand& rightHandMutable(PhysicsInteraction& pi) noexcept { return pi._rightHand; }
         static const TwoHandedGrip& twoHandedGrip(const PhysicsInteraction& pi) noexcept { return pi._twoHandedGrip; }
         static const EquippedWeaponTransitionCoordinator& transition(const PhysicsInteraction& pi) noexcept
         {
@@ -48,6 +50,10 @@ namespace rock::interaction_observers
         }
         static RE::bhkWorld* cachedBhkWorld(const PhysicsInteraction& pi) noexcept { return pi._lifecycle.cachedBhkWorld; }
         static RE::hknpWorld* cachedHknpWorld(const PhysicsInteraction& pi) noexcept { return pi._lifecycle.cachedHknpWorld; }
+        static std::uint64_t palmClockGameFrameIndex(const PhysicsInteraction& pi) noexcept
+        {
+            return pi._frame.palmClockGameFrameIndex.load(std::memory_order_acquire);
+        }
         static bool hasProviderWeaponPartOverlayReports(const PhysicsInteraction& pi) noexcept
         {
             return pi._frame.hasProviderWeaponPartOverlayReports;

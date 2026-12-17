@@ -1355,818 +1355,288 @@ namespace rock::debug
                 !destination.probeLines.empty();
         }
 
+        constexpr std::size_t kBodyRoleCount = static_cast<std::size_t>(BodyOverlayRole::Target) + 1u;
+        static_assert(kBodyRoleCount == 14u);
+        constexpr std::array<std::array<float, 4>, kBodyRoleCount> kBodyRoleColors{ {
+            { 0.0f, 0.85f, 1.0f, 0.85f }, // RightHand
+            { 1.0f, 0.25f, 0.9f, 0.85f }, // LeftHand
+            { 0.10f, 0.65f, 1.0f, 0.55f }, // RightHandSegment
+            { 1.0f, 0.20f, 0.85f, 0.55f }, // LeftHandSegment
+            { 1.0f, 0.58f, 0.18f, 0.48f }, // BodyTorsoSegment
+            { 0.55f, 0.95f, 0.85f, 0.48f }, // BodyArmSegment
+            { 0.35f, 1.0f, 0.25f, 0.85f }, // Weapon
+            { 1.0f, 0.24f, 0.08f, 0.92f }, // DynamicWeaponProxy
+            { 1.0f, 0.72f, 0.05f, 0.95f }, // FocusedWeaponPart
+            { 0.05f, 0.95f, 1.0f, 0.92f }, // RightGrabAuthorityProxy
+            { 1.0f, 0.20f, 0.95f, 0.92f }, // LeftGrabAuthorityProxy
+            { 0.05f, 0.95f, 1.0f, 0.42f }, // RightGrabPivotSourceCollider
+            { 1.0f, 0.25f, 0.95f, 0.42f }, // LeftGrabPivotSourceCollider
+            { 1.0f, 0.85f, 0.05f, 0.85f }, // Target
+        } };
+
         void bodyColor(BodyOverlayRole role, debug_overlay_policy::ShapeDecodeMode decodeMode, float color[4])
         {
-            color[0] = 1.0f;
-            color[1] = 1.0f;
-            color[2] = 1.0f;
-            color[3] = 0.85f;
-            switch (role) {
-            case BodyOverlayRole::RightHand:
-                color[0] = 0.0f;
-                color[1] = 0.85f;
-                color[2] = 1.0f;
-                break;
-            case BodyOverlayRole::LeftHand:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 0.9f;
-                break;
-            case BodyOverlayRole::RightHandSegment:
-                color[0] = 0.10f;
-                color[1] = 0.65f;
-                color[2] = 1.0f;
-                color[3] = 0.55f;
-                break;
-            case BodyOverlayRole::LeftHandSegment:
-                color[0] = 1.0f;
-                color[1] = 0.20f;
-                color[2] = 0.85f;
-                color[3] = 0.55f;
-                break;
-            case BodyOverlayRole::BodyTorsoSegment:
-                color[0] = 1.0f;
-                color[1] = 0.58f;
-                color[2] = 0.18f;
-                color[3] = 0.48f;
-                break;
-            case BodyOverlayRole::BodyArmSegment:
-                color[0] = 0.55f;
-                color[1] = 0.95f;
-                color[2] = 0.85f;
-                color[3] = 0.48f;
-                break;
-            case BodyOverlayRole::Weapon:
-                color[0] = 0.35f;
-                color[1] = 1.0f;
-                color[2] = 0.25f;
-                break;
-            case BodyOverlayRole::DynamicWeaponProxy:
-                color[0] = 1.0f;
-                color[1] = 0.24f;
-                color[2] = 0.08f;
-                color[3] = 0.92f;
-                break;
-            case BodyOverlayRole::FocusedWeaponPart:
-                color[0] = 1.0f;
-                color[1] = 0.72f;
-                color[2] = 0.05f;
-                color[3] = 0.95f;
-                break;
-            case BodyOverlayRole::RightGrabAuthorityProxy:
-                color[0] = 0.05f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                color[3] = 0.92f;
-                break;
-            case BodyOverlayRole::LeftGrabAuthorityProxy:
-                color[0] = 1.0f;
-                color[1] = 0.20f;
-                color[2] = 0.95f;
-                color[3] = 0.92f;
-                break;
-            case BodyOverlayRole::RightGrabPivotSourceCollider:
-                color[0] = 0.05f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                color[3] = 0.42f;
-                break;
-            case BodyOverlayRole::LeftGrabPivotSourceCollider:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 0.95f;
-                color[3] = 0.42f;
-                break;
-            case BodyOverlayRole::Target:
-                color[0] = 1.0f;
-                color[1] = 0.85f;
-                color[2] = 0.05f;
-                break;
-            }
-
             if (decodeMode == debug_overlay_policy::ShapeDecodeMode::Proxy) {
-                color[0] = 1.0f;
-                color[1] = 0.62f;
-                color[2] = 0.08f;
-                color[3] = 0.82f;
-            } else if (decodeMode == debug_overlay_policy::ShapeDecodeMode::Unsupported) {
-                color[0] = 1.0f;
-                color[1] = 0.10f;
-                color[2] = 0.05f;
-                color[3] = 0.90f;
+                constexpr float kProxyColor[4]{ 1.0f, 0.62f, 0.08f, 0.82f };
+                std::copy_n(kProxyColor, 4, color);
+                return;
             }
+            if (decodeMode == debug_overlay_policy::ShapeDecodeMode::Unsupported) {
+                constexpr float kUnsupportedColor[4]{ 1.0f, 0.10f, 0.05f, 0.90f };
+                std::copy_n(kUnsupportedColor, 4, color);
+                return;
+            }
+            const auto index = static_cast<std::size_t>(role);
+            if (index < kBodyRoleColors.size()) {
+                std::copy_n(kBodyRoleColors[index].data(), 4, color);
+                return;
+            }
+            constexpr float kDefaultBodyColor[4]{ 1.0f, 1.0f, 1.0f, 0.85f };
+            std::copy_n(kDefaultBodyColor, 4, color);
         }
+
+        struct AxisRoleStyle
+        {
+            float length;
+            float alpha;
+        };
+        constexpr std::size_t kAxisRoleCount = static_cast<std::size_t>(AxisOverlayRole::LeftGrabMotorSolverEffectiveBody) + 1u;
+        static_assert(kAxisRoleCount == 48u);
+        constexpr std::array<AxisRoleStyle, kAxisRoleCount> kAxisRoleStyles{ {
+            { kRawAxisLength, 0.55f }, // RightHandRaw
+            { kRawAxisLength, 0.55f }, // LeftHandRaw
+            { kBodyAxisLength, 1.0f }, // RightHandBody
+            { kBodyAxisLength, 1.0f }, // LeftHandBody
+            { kTargetAxisLength, 1.0f }, // TargetBody
+            { kColliderAxisLength, 0.92f }, // WeaponAuthority
+            { 14.0f, 0.92f }, // NativeScopeLiveCamera
+            { 10.0f, 0.92f }, // NativeScopeRockTarget
+            { kColliderAxisLength, 0.92f }, // RightWeaponPrimaryGrip
+            { kColliderAxisLength, 0.92f }, // LeftWeaponSupportGrip
+            { kColliderAxisLength, 0.92f }, // RightFrikAppliedHand
+            { kColliderAxisLength, 0.92f }, // LeftFrikAppliedHand
+            { kColliderAxisLength, 0.92f }, // RightGrabHeldRelativeHandTarget
+            { kColliderAxisLength, 0.92f }, // LeftGrabHeldRelativeHandTarget
+            { kColliderAxisLength, 0.92f }, // RightGrabRockVisualTarget
+            { kColliderAxisLength, 0.92f }, // LeftGrabRockVisualTarget
+            { kColliderAxisLength, 0.92f }, // RightGrabDesiredObject
+            { kColliderAxisLength, 0.92f }, // LeftGrabDesiredObject
+            { kColliderAxisLength, 0.92f }, // RightGrabHeldNode
+            { kColliderAxisLength, 0.92f }, // LeftGrabHeldNode
+            { 7.0f, 0.42f }, // RightGrabPalmGeneratedDirect
+            { 7.0f, 0.42f }, // LeftGrabPalmGeneratedDirect
+            { 11.0f, 0.98f }, // RightGrabPalmAuthorityFrame
+            { 11.0f, 0.98f }, // LeftGrabPalmAuthorityFrame
+            { 13.0f, 0.88f }, // RightGrabAuthorityProxyTarget
+            { 13.0f, 0.88f }, // LeftGrabAuthorityProxyTarget
+            { 9.0f, 0.98f }, // RightGrabAuthorityProxyAppliedTarget
+            { 9.0f, 0.98f }, // LeftGrabAuthorityProxyAppliedTarget
+            { 15.0f, 0.72f }, // RightGrabProxyReadback
+            { 15.0f, 0.72f }, // LeftGrabProxyReadback
+            { 10.0f, 0.88f }, // RightGrabForceTorqueLiveBody
+            { 10.0f, 0.88f }, // LeftGrabForceTorqueLiveBody
+            { 10.0f, 0.52f }, // RightGrabForceTorqueDesiredBody
+            { 10.0f, 0.52f }, // LeftGrabForceTorqueDesiredBody
+            { 8.0f, 0.96f }, // RightGrabMotorConstraintA
+            { 8.0f, 0.96f }, // LeftGrabMotorConstraintA
+            { 8.0f, 0.72f }, // RightGrabMotorConstraintB
+            { 8.0f, 0.72f }, // LeftGrabMotorConstraintB
+            { 12.0f, 0.88f }, // RightGrabMotorAtomTargetBody
+            { 12.0f, 0.88f }, // LeftGrabMotorAtomTargetBody
+            { 9.0f, 0.38f }, // RightGrabMotorColumnTargetBody
+            { 9.0f, 0.38f }, // LeftGrabMotorColumnTargetBody
+            { 7.0f, 0.30f }, // RightGrabMotorRelationInputBody
+            { 7.0f, 0.30f }, // LeftGrabMotorRelationInputBody
+            { 13.0f, 0.78f }, // RightGrabMotorRelationInverseBody
+            { 13.0f, 0.78f }, // LeftGrabMotorRelationInverseBody
+            { 16.0f, 0.98f }, // RightGrabMotorSolverEffectiveBody
+            { 16.0f, 0.98f }, // LeftGrabMotorSolverEffectiveBody
+        } };
 
         float axisLengthForRole(AxisOverlayRole role)
         {
-            switch (role) {
-            case AxisOverlayRole::RightHandRaw:
-            case AxisOverlayRole::LeftHandRaw:
-                return kRawAxisLength;
-            case AxisOverlayRole::RightHandBody:
-            case AxisOverlayRole::LeftHandBody:
-                return kBodyAxisLength;
-            case AxisOverlayRole::WeaponAuthority:
-            case AxisOverlayRole::RightWeaponPrimaryGrip:
-            case AxisOverlayRole::LeftWeaponSupportGrip:
-            case AxisOverlayRole::RightFrikAppliedHand:
-            case AxisOverlayRole::LeftFrikAppliedHand:
-            case AxisOverlayRole::RightGrabHeldRelativeHandTarget:
-            case AxisOverlayRole::LeftGrabHeldRelativeHandTarget:
-            case AxisOverlayRole::RightGrabRockVisualTarget:
-            case AxisOverlayRole::LeftGrabRockVisualTarget:
-            case AxisOverlayRole::RightGrabDesiredObject:
-            case AxisOverlayRole::LeftGrabDesiredObject:
-            case AxisOverlayRole::RightGrabHeldNode:
-            case AxisOverlayRole::LeftGrabHeldNode:
-                return kColliderAxisLength;
-            case AxisOverlayRole::NativeScopeLiveCamera:
-                return 14.0f;
-            case AxisOverlayRole::NativeScopeRockTarget:
-                return 10.0f;
-            case AxisOverlayRole::RightGrabPalmGeneratedDirect:
-            case AxisOverlayRole::LeftGrabPalmGeneratedDirect:
-                return 7.0f;
-            case AxisOverlayRole::RightGrabPalmAuthorityFrame:
-            case AxisOverlayRole::LeftGrabPalmAuthorityFrame:
-                return 11.0f;
-            case AxisOverlayRole::RightGrabAuthorityProxyTarget:
-            case AxisOverlayRole::LeftGrabAuthorityProxyTarget:
-                return 13.0f;
-            case AxisOverlayRole::RightGrabAuthorityProxyAppliedTarget:
-            case AxisOverlayRole::LeftGrabAuthorityProxyAppliedTarget:
-                return 9.0f;
-            case AxisOverlayRole::RightGrabProxyReadback:
-            case AxisOverlayRole::LeftGrabProxyReadback:
-                return 15.0f;
-            case AxisOverlayRole::RightGrabForceTorqueLiveBody:
-            case AxisOverlayRole::LeftGrabForceTorqueLiveBody:
-            case AxisOverlayRole::RightGrabForceTorqueDesiredBody:
-            case AxisOverlayRole::LeftGrabForceTorqueDesiredBody:
-                return 10.0f;
-            case AxisOverlayRole::RightGrabMotorConstraintA:
-            case AxisOverlayRole::LeftGrabMotorConstraintA:
-            case AxisOverlayRole::RightGrabMotorConstraintB:
-            case AxisOverlayRole::LeftGrabMotorConstraintB:
-                return 8.0f;
-            case AxisOverlayRole::RightGrabMotorAtomTargetBody:
-            case AxisOverlayRole::LeftGrabMotorAtomTargetBody:
-                return 12.0f;
-            case AxisOverlayRole::RightGrabMotorColumnTargetBody:
-            case AxisOverlayRole::LeftGrabMotorColumnTargetBody:
-                return 9.0f;
-            case AxisOverlayRole::RightGrabMotorRelationInputBody:
-            case AxisOverlayRole::LeftGrabMotorRelationInputBody:
-                return 7.0f;
-            case AxisOverlayRole::RightGrabMotorRelationInverseBody:
-            case AxisOverlayRole::LeftGrabMotorRelationInverseBody:
-                return 13.0f;
-            case AxisOverlayRole::RightGrabMotorSolverEffectiveBody:
-            case AxisOverlayRole::LeftGrabMotorSolverEffectiveBody:
-                return 16.0f;
-            case AxisOverlayRole::TargetBody:
-                return kTargetAxisLength;
-            }
-            return kBodyAxisLength;
+            const auto index = static_cast<std::size_t>(role);
+            return index < kAxisRoleStyles.size() ? kAxisRoleStyles[index].length : kRawAxisLength;
         }
 
         float axisAlphaForRole(AxisOverlayRole role)
         {
-            switch (role) {
-            case AxisOverlayRole::RightHandRaw:
-            case AxisOverlayRole::LeftHandRaw:
-                return 0.55f;
-            case AxisOverlayRole::WeaponAuthority:
-            case AxisOverlayRole::NativeScopeLiveCamera:
-            case AxisOverlayRole::NativeScopeRockTarget:
-            case AxisOverlayRole::RightWeaponPrimaryGrip:
-            case AxisOverlayRole::LeftWeaponSupportGrip:
-            case AxisOverlayRole::RightFrikAppliedHand:
-            case AxisOverlayRole::LeftFrikAppliedHand:
-            case AxisOverlayRole::RightGrabHeldRelativeHandTarget:
-            case AxisOverlayRole::LeftGrabHeldRelativeHandTarget:
-            case AxisOverlayRole::RightGrabRockVisualTarget:
-            case AxisOverlayRole::LeftGrabRockVisualTarget:
-            case AxisOverlayRole::RightGrabDesiredObject:
-            case AxisOverlayRole::LeftGrabDesiredObject:
-            case AxisOverlayRole::RightGrabHeldNode:
-            case AxisOverlayRole::LeftGrabHeldNode:
-                return 0.92f;
-            case AxisOverlayRole::RightGrabPalmGeneratedDirect:
-            case AxisOverlayRole::LeftGrabPalmGeneratedDirect:
-                return 0.42f;
-            case AxisOverlayRole::RightGrabPalmAuthorityFrame:
-            case AxisOverlayRole::LeftGrabPalmAuthorityFrame:
-                return 0.98f;
-            case AxisOverlayRole::RightGrabAuthorityProxyTarget:
-            case AxisOverlayRole::LeftGrabAuthorityProxyTarget:
-                return 0.88f;
-            case AxisOverlayRole::RightGrabAuthorityProxyAppliedTarget:
-            case AxisOverlayRole::LeftGrabAuthorityProxyAppliedTarget:
-                return 0.98f;
-            case AxisOverlayRole::RightGrabProxyReadback:
-            case AxisOverlayRole::LeftGrabProxyReadback:
-                return 0.72f;
-            case AxisOverlayRole::RightGrabForceTorqueLiveBody:
-            case AxisOverlayRole::LeftGrabForceTorqueLiveBody:
-                return 0.88f;
-            case AxisOverlayRole::RightGrabForceTorqueDesiredBody:
-            case AxisOverlayRole::LeftGrabForceTorqueDesiredBody:
-                return 0.52f;
-            case AxisOverlayRole::RightGrabMotorConstraintA:
-            case AxisOverlayRole::LeftGrabMotorConstraintA:
-                return 0.96f;
-            case AxisOverlayRole::RightGrabMotorConstraintB:
-            case AxisOverlayRole::LeftGrabMotorConstraintB:
-                return 0.72f;
-            case AxisOverlayRole::RightGrabMotorAtomTargetBody:
-            case AxisOverlayRole::LeftGrabMotorAtomTargetBody:
-                return 0.88f;
-            case AxisOverlayRole::RightGrabMotorColumnTargetBody:
-            case AxisOverlayRole::LeftGrabMotorColumnTargetBody:
-                return 0.38f;
-            case AxisOverlayRole::RightGrabMotorRelationInputBody:
-            case AxisOverlayRole::LeftGrabMotorRelationInputBody:
-                return 0.30f;
-            case AxisOverlayRole::RightGrabMotorRelationInverseBody:
-            case AxisOverlayRole::LeftGrabMotorRelationInverseBody:
-                return 0.78f;
-            case AxisOverlayRole::RightGrabMotorSolverEffectiveBody:
-            case AxisOverlayRole::LeftGrabMotorSolverEffectiveBody:
-                return 0.98f;
-            default:
-                return 1.0f;
-            }
+            const auto index = static_cast<std::size_t>(role);
+            return index < kAxisRoleStyles.size() ? kAxisRoleStyles[index].alpha : 1.0f;
         }
+
+        constexpr std::size_t kMarkerRoleCount = static_cast<std::size_t>(MarkerOverlayRole::AuthoredGripActivationFail) + 1u;
+        static_assert(kMarkerRoleCount == 126u);
+        constexpr std::array<std::array<float, 4>, kMarkerRoleCount> kMarkerRoleColors{ {
+            { 0.10f, 0.95f, 1.0f, 0.95f }, // GunstockBaseline
+            { 0.2f, 1.0f, 0.2f, 0.95f }, // GunstockWeapon
+            { 1.0f, 0.8f, 0.1f, 0.95f }, // GunstockSeat
+            { 0.9f, 0.25f, 1.0f, 0.95f }, // GunstockAim
+            { 1.0f, 0.15f, 0.1f, 0.95f }, // GunstockPalm
+            { 1.0f, 0.15f, 0.1f, 0.95f }, // GunstockHandPoint
+            { 0.35f, 1.0f, 1.0f, 0.95f }, // RightGrabAnchor
+            { 1.0f, 0.35f, 0.95f, 0.95f }, // LeftGrabAnchor
+            { 1.0f, 0.82f, 0.05f, 0.95f }, // RightPalmNormal
+            { 1.0f, 0.82f, 0.05f, 0.95f }, // LeftPalmNormal
+            { 0.20f, 0.55f, 1.0f, 0.85f }, // RightPointing
+            { 0.20f, 0.55f, 1.0f, 0.85f }, // LeftPointing
+            { 1.0f, 0.86f, 0.08f, 0.95f }, // RightPalmPocketCenter
+            { 1.0f, 0.86f, 0.08f, 0.95f }, // LeftPalmPocketCenter
+            { 1.0f, 0.72f, 0.05f, 0.72f }, // RightPalmPocketRadius
+            { 1.0f, 0.72f, 0.05f, 0.72f }, // LeftPalmPocketRadius
+            { 0.10f, 1.0f, 0.68f, 0.98f }, // RightPinchPocketCenter
+            { 1.0f, 0.28f, 0.75f, 0.98f }, // LeftPinchPocketCenter
+            { 0.95f, 0.95f, 0.95f, 0.82f }, // RightPinchPocketAxis
+            { 0.95f, 0.95f, 0.95f, 0.82f }, // LeftPinchPocketAxis
+            { 0.25f, 1.0f, 0.18f, 0.92f }, // RightPinchDetectionDirection
+            { 0.25f, 1.0f, 0.18f, 0.92f }, // LeftPinchDetectionDirection
+            { 0.0f, 1.0f, 1.0f, 0.95f }, // RightGrabPivotA
+            { 1.0f, 0.25f, 1.0f, 0.95f }, // LeftGrabPivotA
+            { 1.0f, 0.95f, 0.15f, 0.95f }, // RightGrabPivotB
+            { 1.0f, 0.95f, 0.15f, 0.95f }, // LeftGrabPivotB
+            { 1.0f, 0.08f, 0.04f, 0.95f }, // RightGrabPivotError
+            { 1.0f, 0.08f, 0.04f, 0.95f }, // LeftGrabPivotError
+            { 0.10f, 1.0f, 0.90f, 0.95f }, // RightGrabSurfacePoint
+            { 1.0f, 0.25f, 0.95f, 0.95f }, // LeftGrabSurfacePoint
+            { 1.0f, 0.90f, 0.05f, 0.95f }, // RightGrabSurfaceNormal
+            { 1.0f, 0.90f, 0.05f, 0.95f }, // LeftGrabSurfaceNormal
+            { 0.05f, 1.0f, 0.95f, 1.0f }, // RightGrabForceTorqueTargetPivot
+            { 0.05f, 1.0f, 0.95f, 1.0f }, // LeftGrabForceTorqueTargetPivot
+            { 1.0f, 0.92f, 0.05f, 1.0f }, // RightGrabForceTorqueLivePivot
+            { 1.0f, 0.92f, 0.05f, 1.0f }, // LeftGrabForceTorqueLivePivot
+            { 1.0f, 0.08f, 0.04f, 0.96f }, // RightGrabForceTorqueCorrection
+            { 1.0f, 0.08f, 0.04f, 0.96f }, // LeftGrabForceTorqueCorrection
+            { 0.92f, 0.92f, 0.92f, 0.78f }, // RightGrabForceTorqueLever
+            { 0.92f, 0.92f, 0.92f, 0.78f }, // LeftGrabForceTorqueLever
+            { 1.0f, 0.15f, 0.95f, 0.96f }, // RightGrabForceTorqueAxis
+            { 1.0f, 0.15f, 0.95f, 0.96f }, // LeftGrabForceTorqueAxis
+            { 0.10f, 1.0f, 0.95f, 1.0f }, // RightGrabMotorAnchorA
+            { 0.10f, 1.0f, 0.95f, 1.0f }, // LeftGrabMotorAnchorA
+            { 1.0f, 0.85f, 0.05f, 1.0f }, // RightGrabMotorAnchorB
+            { 1.0f, 0.85f, 0.05f, 1.0f }, // LeftGrabMotorAnchorB
+            { 0.25f, 0.85f, 1.0f, 0.96f }, // RightGrabMotorAtomTargetPivot
+            { 0.25f, 0.85f, 1.0f, 0.96f }, // LeftGrabMotorAtomTargetPivot
+            { 1.0f, 0.25f, 1.0f, 0.96f }, // RightGrabMotorAngularCommand
+            { 1.0f, 0.25f, 1.0f, 0.96f }, // LeftGrabMotorAngularCommand
+            { 1.0f, 0.28f, 0.05f, 0.90f }, // RightGrabMotorTargetBodyDelta
+            { 1.0f, 0.28f, 0.05f, 0.90f }, // LeftGrabMotorTargetBodyDelta
+            { 1.0f, 0.72f, 0.05f, 1.0f }, // RightGrabActivePivotBLiveBody
+            { 1.0f, 0.72f, 0.05f, 1.0f }, // LeftGrabActivePivotBLiveBody
+            { 0.05f, 1.0f, 0.95f, 1.0f }, // RightGrabActivePivotBDesiredBody
+            { 0.05f, 1.0f, 0.95f, 1.0f }, // LeftGrabActivePivotBDesiredBody
+            { 0.25f, 0.45f, 1.0f, 1.0f }, // RightGrabActivePivotBVisualNode
+            { 0.25f, 0.45f, 1.0f, 1.0f }, // LeftGrabActivePivotBVisualNode
+            { 1.0f, 0.18f, 0.02f, 0.96f }, // RightGrabActivePivotBVisualLock
+            { 1.0f, 0.18f, 0.02f, 0.96f }, // LeftGrabActivePivotBVisualLock
+            { 1.0f, 0.88f, 0.05f, 0.98f }, // RightGrabAuthorityProxyTarget
+            { 1.0f, 0.88f, 0.05f, 0.98f }, // LeftGrabAuthorityProxyTarget
+            { 1.0f, 0.42f, 0.02f, 1.0f }, // RightGrabAuthorityProxyAppliedTarget
+            { 1.0f, 0.42f, 0.02f, 1.0f }, // LeftGrabAuthorityProxyAppliedTarget
+            { 1.0f, 1.0f, 1.0f, 0.96f }, // RightGrabAuthorityProxyClockDelta
+            { 1.0f, 1.0f, 1.0f, 0.96f }, // LeftGrabAuthorityProxyClockDelta
+            { 1.0f, 0.92f, 0.10f, 0.90f }, // RightGrabAuthorityProxyOffset
+            { 1.0f, 0.92f, 0.10f, 0.90f }, // LeftGrabAuthorityProxyOffset
+            { 0.30f, 0.90f, 1.0f, 0.78f }, // RightGrabPivotSourceTriangle
+            { 0.30f, 0.90f, 1.0f, 0.78f }, // LeftGrabPivotSourceTriangle
+            { 0.12f, 1.0f, 0.45f, 0.98f }, // RightGrabPivotSourceMeshPoint
+            { 0.12f, 1.0f, 0.45f, 0.98f }, // LeftGrabPivotSourceMeshPoint
+            { 0.20f, 0.55f, 1.0f, 0.98f }, // RightGrabPivotSourceVisualMeshPoint
+            { 0.20f, 0.55f, 1.0f, 0.98f }, // LeftGrabPivotSourceVisualMeshPoint
+            { 0.98f, 0.98f, 0.98f, 0.92f }, // RightGrabPivotSourceCapturePoint
+            { 0.98f, 0.98f, 0.98f, 0.92f }, // LeftGrabPivotSourceCapturePoint
+            { 1.0f, 0.38f, 0.05f, 0.92f }, // RightGrabPivotSourceBodyVisualLock
+            { 1.0f, 0.38f, 0.05f, 0.92f }, // LeftGrabPivotSourceBodyVisualLock
+            { 0.75f, 0.35f, 1.0f, 0.88f }, // RightGrabPivotSourceCaptureMutation
+            { 0.75f, 0.35f, 1.0f, 0.88f }, // LeftGrabPivotSourceCaptureMutation
+            { 0.98f, 0.98f, 0.98f, 0.98f }, // RightGrabSupportFramePivot
+            { 0.98f, 0.98f, 0.98f, 0.98f }, // LeftGrabSupportFramePivot
+            { 1.0f, 0.90f, 0.05f, 0.98f }, // RightGrabSupportFrameNormal
+            { 1.0f, 0.90f, 0.05f, 0.98f }, // LeftGrabSupportFrameNormal
+            { 1.0f, 0.18f, 0.95f, 0.98f }, // RightGrabSupportFrameAxis
+            { 1.0f, 0.18f, 0.95f, 0.98f }, // LeftGrabSupportFrameAxis
+            { 0.10f, 0.95f, 1.0f, 0.94f }, // RightGrabSupportFrameBinormal
+            { 0.10f, 0.95f, 1.0f, 0.94f }, // LeftGrabSupportFrameBinormal
+            { 0.0f, 1.0f, 1.0f, 0.95f }, // RightHandBoneContact
+            { 1.0f, 0.25f, 1.0f, 0.95f }, // LeftHandBoneContact
+            { 1.0f, 0.08f, 0.04f, 1.0f }, // NativeScopeLiveCamera
+            { 0.05f, 1.0f, 0.18f, 1.0f }, // NativeScopeRockTarget
+            { 1.0f, 0.52f, 0.03f, 1.0f }, // NativeScopeImmediateReadback
+            { 1.0f, 0.90f, 0.05f, 0.92f }, // NativeScopePreWriteCamera
+            { 0.20f, 0.45f, 1.0f, 0.92f }, // NativeScopeParentComposedCamera
+            { 0.05f, 0.92f, 1.0f, 0.96f }, // NativeScopeHmd
+            { 0.82f, 0.82f, 0.82f, 0.82f }, // NativeScopeCameraParent
+            { 0.25f, 1.0f, 0.48f, 0.78f }, // NativeScopeSightBounds
+            { 1.0f, 0.08f, 0.92f, 0.98f }, // NativeScopeMismatch
+            { 0.10f, 0.95f, 1.0f, 0.95f }, // RightWeaponPrimaryGrip
+            { 1.0f, 0.40f, 0.85f, 0.95f }, // LeftWeaponSupportGrip
+            { 1.0f, 0.15f, 0.05f, 0.95f }, // RightWeaponAuthorityMismatch
+            { 1.0f, 0.15f, 0.05f, 0.95f }, // LeftWeaponAuthorityMismatch
+            { 0.05f, 0.95f, 1.0f, 0.88f }, // RightRootFlattenedFingerSkeleton
+            { 1.0f, 0.25f, 0.95f, 0.88f }, // LeftRootFlattenedFingerSkeleton
+            { 0.15f, 1.0f, 0.25f, 0.95f }, // RightGrabHeldRelativeHandTargetError
+            { 0.15f, 1.0f, 0.25f, 0.95f }, // LeftGrabHeldRelativeHandTargetError
+            { 1.0f, 0.75f, 0.05f, 0.95f }, // RightGrabRockVisualError
+            { 1.0f, 0.75f, 0.05f, 0.95f }, // LeftGrabRockVisualError
+            { 1.0f, 0.35f, 0.90f, 0.95f }, // RightGrabHeldDesiredError
+            { 1.0f, 0.35f, 0.90f, 0.95f }, // LeftGrabHeldDesiredError
+            { 0.95f, 1.0f, 0.20f, 0.95f }, // RightGrabTelemetryLabelAnchor
+            { 0.95f, 1.0f, 0.20f, 0.95f }, // LeftGrabTelemetryLabelAnchor
+            { 1.0f, 0.82f, 0.12f, 0.98f }, // RightDynamicHandRequestedDeviation
+            { 1.0f, 0.82f, 0.12f, 0.98f }, // LeftDynamicHandRequestedDeviation
+            { 1.0f, 0.24f, 0.16f, 0.98f }, // RightDynamicHandSolverResidual
+            { 1.0f, 0.24f, 0.16f, 0.98f }, // LeftDynamicHandSolverResidual
+            { 1.0f, 0.78f, 0.05f, 0.98f }, // AuthoredSupportGripPalmSeat
+            { 0.05f, 0.72f, 1.0f, 0.98f }, // AuthoredSupportGripLiveSample
+            { 1.0f, 0.06f, 0.03f, 0.98f }, // AuthoredSupportGripError
+            { 0.05f, 0.9f, 1.0f, 0.98f }, // AuthoredGripActivationSupportSideAxis
+            { 1.0f, 0.15f, 0.85f, 0.98f }, // AuthoredGripActivationDownAxis
+            { 0.68f, 0.68f, 0.72f, 0.9f }, // AuthoredGripActivationReferenceAxis
+            { 0.25f, 1.0f, 0.12f, 0.98f }, // AuthoredGripActivationAllowedRegion
+            { 0.25f, 1.0f, 0.12f, 0.98f }, // AuthoredGripActivationPass
+            { 1.0f, 0.12f, 0.05f, 0.98f }, // AuthoredGripActivationFail
+        } };
 
         void markerColorForRole(MarkerOverlayRole role, float color[4])
         {
-            color[0] = 1.0f;
-            color[1] = 1.0f;
-            color[2] = 1.0f;
-            color[3] = 1.0f;
-
-            switch (role) {
-            case MarkerOverlayRole::RightGrabAnchor:
-                color[0] = 0.35f;
-                color[1] = 1.0f;
-                color[2] = 1.0f;
-                break;
-            case MarkerOverlayRole::LeftGrabAnchor:
-                color[0] = 1.0f;
-                color[1] = 0.35f;
-                color[2] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightPalmNormal:
-            case MarkerOverlayRole::LeftPalmNormal:
-                color[0] = 1.0f;
-                color[1] = 0.82f;
-                color[2] = 0.05f;
-                break;
-            case MarkerOverlayRole::RightPointing:
-            case MarkerOverlayRole::LeftPointing:
-                color[0] = 0.20f;
-                color[1] = 0.55f;
-                color[2] = 1.0f;
-                color[3] = 0.85f;
-                break;
-            case MarkerOverlayRole::RightPalmPocketCenter:
-            case MarkerOverlayRole::LeftPalmPocketCenter:
-                color[0] = 1.0f;
-                color[1] = 0.86f;
-                color[2] = 0.08f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightPalmPocketRadius:
-            case MarkerOverlayRole::LeftPalmPocketRadius:
-                color[0] = 1.0f;
-                color[1] = 0.72f;
-                color[2] = 0.05f;
-                color[3] = 0.72f;
-                break;
-            case MarkerOverlayRole::RightPinchPocketCenter:
-                color[0] = 0.10f;
-                color[1] = 1.0f;
-                color[2] = 0.68f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::LeftPinchPocketCenter:
-                color[0] = 1.0f;
-                color[1] = 0.28f;
-                color[2] = 0.75f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightPinchPocketAxis:
-            case MarkerOverlayRole::LeftPinchPocketAxis:
-                color[0] = 0.95f;
-                color[1] = 0.95f;
-                color[2] = 0.95f;
-                color[3] = 0.82f;
-                break;
-            case MarkerOverlayRole::RightPinchDetectionDirection:
-            case MarkerOverlayRole::LeftPinchDetectionDirection:
-                color[0] = 0.25f;
-                color[1] = 1.0f;
-                color[2] = 0.18f;
-                color[3] = 0.92f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotA:
-                color[0] = 0.0f;
-                color[1] = 1.0f;
-                color[2] = 1.0f;
-                break;
-            case MarkerOverlayRole::LeftGrabPivotA:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotB:
-            case MarkerOverlayRole::LeftGrabPivotB:
-                color[0] = 1.0f;
-                color[1] = 0.95f;
-                color[2] = 0.15f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotError:
-            case MarkerOverlayRole::LeftGrabPivotError:
-                color[0] = 1.0f;
-                color[1] = 0.08f;
-                color[2] = 0.04f;
-                break;
-            case MarkerOverlayRole::RightGrabSurfacePoint:
-                color[0] = 0.10f;
-                color[1] = 1.0f;
-                color[2] = 0.90f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::LeftGrabSurfacePoint:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 0.95f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightGrabSurfaceNormal:
-            case MarkerOverlayRole::LeftGrabSurfaceNormal:
-                color[0] = 1.0f;
-                color[1] = 0.90f;
-                color[2] = 0.05f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightGrabForceTorqueTargetPivot:
-            case MarkerOverlayRole::LeftGrabForceTorqueTargetPivot:
-                color[0] = 0.05f;
-                color[1] = 1.0f;
-                color[2] = 0.95f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabForceTorqueLivePivot:
-            case MarkerOverlayRole::LeftGrabForceTorqueLivePivot:
-                color[0] = 1.0f;
-                color[1] = 0.92f;
-                color[2] = 0.05f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabForceTorqueCorrection:
-            case MarkerOverlayRole::LeftGrabForceTorqueCorrection:
-                color[0] = 1.0f;
-                color[1] = 0.08f;
-                color[2] = 0.04f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabForceTorqueLever:
-            case MarkerOverlayRole::LeftGrabForceTorqueLever:
-                color[0] = 0.92f;
-                color[1] = 0.92f;
-                color[2] = 0.92f;
-                color[3] = 0.78f;
-                break;
-            case MarkerOverlayRole::RightGrabForceTorqueAxis:
-            case MarkerOverlayRole::LeftGrabForceTorqueAxis:
-                color[0] = 1.0f;
-                color[1] = 0.15f;
-                color[2] = 0.95f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabMotorAnchorA:
-            case MarkerOverlayRole::LeftGrabMotorAnchorA:
-                color[0] = 0.10f;
-                color[1] = 1.0f;
-                color[2] = 0.95f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabMotorAnchorB:
-            case MarkerOverlayRole::LeftGrabMotorAnchorB:
-                color[0] = 1.0f;
-                color[1] = 0.85f;
-                color[2] = 0.05f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabMotorAtomTargetPivot:
-            case MarkerOverlayRole::LeftGrabMotorAtomTargetPivot:
-                color[0] = 0.25f;
-                color[1] = 0.85f;
-                color[2] = 1.0f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabMotorAngularCommand:
-            case MarkerOverlayRole::LeftGrabMotorAngularCommand:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 1.0f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabMotorTargetBodyDelta:
-            case MarkerOverlayRole::LeftGrabMotorTargetBodyDelta:
-                color[0] = 1.0f;
-                color[1] = 0.28f;
-                color[2] = 0.05f;
-                color[3] = 0.90f;
-                break;
-            case MarkerOverlayRole::RightGrabActivePivotBLiveBody:
-            case MarkerOverlayRole::LeftGrabActivePivotBLiveBody:
-                color[0] = 1.0f;
-                color[1] = 0.72f;
-                color[2] = 0.05f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabActivePivotBDesiredBody:
-            case MarkerOverlayRole::LeftGrabActivePivotBDesiredBody:
-                color[0] = 0.05f;
-                color[1] = 1.0f;
-                color[2] = 0.95f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabActivePivotBVisualNode:
-            case MarkerOverlayRole::LeftGrabActivePivotBVisualNode:
-                color[0] = 0.25f;
-                color[1] = 0.45f;
-                color[2] = 1.0f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabActivePivotBVisualLock:
-            case MarkerOverlayRole::LeftGrabActivePivotBVisualLock:
-                color[0] = 1.0f;
-                color[1] = 0.18f;
-                color[2] = 0.02f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabAuthorityProxyTarget:
-            case MarkerOverlayRole::LeftGrabAuthorityProxyTarget:
-                color[0] = 1.0f;
-                color[1] = 0.88f;
-                color[2] = 0.05f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabAuthorityProxyAppliedTarget:
-            case MarkerOverlayRole::LeftGrabAuthorityProxyAppliedTarget:
-                color[0] = 1.0f;
-                color[1] = 0.42f;
-                color[2] = 0.02f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::RightGrabAuthorityProxyClockDelta:
-            case MarkerOverlayRole::LeftGrabAuthorityProxyClockDelta:
-                color[0] = 1.0f;
-                color[1] = 1.0f;
-                color[2] = 1.0f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::RightGrabAuthorityProxyOffset:
-            case MarkerOverlayRole::LeftGrabAuthorityProxyOffset:
-                color[0] = 1.0f;
-                color[1] = 0.92f;
-                color[2] = 0.10f;
-                color[3] = 0.90f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceTriangle:
-            case MarkerOverlayRole::LeftGrabPivotSourceTriangle:
-                color[0] = 0.30f;
-                color[1] = 0.90f;
-                color[2] = 1.0f;
-                color[3] = 0.78f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceMeshPoint:
-            case MarkerOverlayRole::LeftGrabPivotSourceMeshPoint:
-                color[0] = 0.12f;
-                color[1] = 1.0f;
-                color[2] = 0.45f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceVisualMeshPoint:
-            case MarkerOverlayRole::LeftGrabPivotSourceVisualMeshPoint:
-                color[0] = 0.20f;
-                color[1] = 0.55f;
-                color[2] = 1.0f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceCapturePoint:
-            case MarkerOverlayRole::LeftGrabPivotSourceCapturePoint:
-                color[0] = 0.98f;
-                color[1] = 0.98f;
-                color[2] = 0.98f;
-                color[3] = 0.92f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceBodyVisualLock:
-            case MarkerOverlayRole::LeftGrabPivotSourceBodyVisualLock:
-                color[0] = 1.0f;
-                color[1] = 0.38f;
-                color[2] = 0.05f;
-                color[3] = 0.92f;
-                break;
-            case MarkerOverlayRole::RightGrabPivotSourceCaptureMutation:
-            case MarkerOverlayRole::LeftGrabPivotSourceCaptureMutation:
-                color[0] = 0.75f;
-                color[1] = 0.35f;
-                color[2] = 1.0f;
-                color[3] = 0.88f;
-                break;
-            case MarkerOverlayRole::RightGrabSupportFramePivot:
-            case MarkerOverlayRole::LeftGrabSupportFramePivot:
-                color[0] = 0.98f;
-                color[1] = 0.98f;
-                color[2] = 0.98f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabSupportFrameNormal:
-            case MarkerOverlayRole::LeftGrabSupportFrameNormal:
-                color[0] = 1.0f;
-                color[1] = 0.90f;
-                color[2] = 0.05f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabSupportFrameAxis:
-            case MarkerOverlayRole::LeftGrabSupportFrameAxis:
-                color[0] = 1.0f;
-                color[1] = 0.18f;
-                color[2] = 0.95f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightGrabSupportFrameBinormal:
-            case MarkerOverlayRole::LeftGrabSupportFrameBinormal:
-                color[0] = 0.10f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                color[3] = 0.94f;
-                break;
-            case MarkerOverlayRole::RightHandBoneContact:
-                color[0] = 0.0f;
-                color[1] = 1.0f;
-                color[2] = 1.0f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::LeftHandBoneContact:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 1.0f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::NativeScopeLiveCamera:
-                color[0] = 1.0f;
-                color[1] = 0.08f;
-                color[2] = 0.04f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::NativeScopeRockTarget:
-                color[0] = 0.05f;
-                color[1] = 1.0f;
-                color[2] = 0.18f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::NativeScopeImmediateReadback:
-                color[0] = 1.0f;
-                color[1] = 0.52f;
-                color[2] = 0.03f;
-                color[3] = 1.0f;
-                break;
-            case MarkerOverlayRole::NativeScopePreWriteCamera:
-                color[0] = 1.0f;
-                color[1] = 0.90f;
-                color[2] = 0.05f;
-                color[3] = 0.92f;
-                break;
-            case MarkerOverlayRole::NativeScopeParentComposedCamera:
-                color[0] = 0.20f;
-                color[1] = 0.45f;
-                color[2] = 1.0f;
-                color[3] = 0.92f;
-                break;
-            case MarkerOverlayRole::NativeScopeHmd:
-                color[0] = 0.05f;
-                color[1] = 0.92f;
-                color[2] = 1.0f;
-                color[3] = 0.96f;
-                break;
-            case MarkerOverlayRole::NativeScopeCameraParent:
-                color[0] = 0.82f;
-                color[1] = 0.82f;
-                color[2] = 0.82f;
-                color[3] = 0.82f;
-                break;
-            case MarkerOverlayRole::NativeScopeSightBounds:
-                color[0] = 0.25f;
-                color[1] = 1.0f;
-                color[2] = 0.48f;
-                color[3] = 0.78f;
-                break;
-            case MarkerOverlayRole::NativeScopeMismatch:
-                color[0] = 1.0f;
-                color[1] = 0.08f;
-                color[2] = 0.92f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightWeaponPrimaryGrip:
-            case MarkerOverlayRole::GunstockBaseline:
-                color[0] = 0.10f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                break;
-            case MarkerOverlayRole::LeftWeaponSupportGrip:
-                color[0] = 1.0f;
-                color[1] = 0.40f;
-                color[2] = 0.85f;
-                break;
-            case MarkerOverlayRole::GunstockWeapon:
-                color[0] = 0.2f;
-                color[1] = 1.0f;
-                color[2] = 0.2f;
-                break;
-            case MarkerOverlayRole::GunstockSeat:
-                color[0] = 1.0f;
-                color[1] = 0.8f;
-                color[2] = 0.1f;
-                break;
-            case MarkerOverlayRole::GunstockAim:
-                color[0] = 0.9f;
-                color[1] = 0.25f;
-                color[2] = 1.0f;
-                break;
-            case MarkerOverlayRole::GunstockPalm:
-                break; // white
-            case MarkerOverlayRole::GunstockHandPoint:
-                color[0] = 1.0f;
-                color[1] = 0.15f;
-                color[2] = 0.1f;
-                break;
-            case MarkerOverlayRole::RightWeaponAuthorityMismatch:
-            case MarkerOverlayRole::LeftWeaponAuthorityMismatch:
-                color[0] = 1.0f;
-                color[1] = 0.15f;
-                color[2] = 0.05f;
-                break;
-            case MarkerOverlayRole::AuthoredSupportGripPalmSeat:
-                color[0] = 1.0f;
-                color[1] = 0.78f;
-                color[2] = 0.05f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredSupportGripLiveSample:
-                color[0] = 0.05f;
-                color[1] = 0.72f;
-                color[2] = 1.0f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredSupportGripError:
-                color[0] = 1.0f;
-                color[1] = 0.06f;
-                color[2] = 0.03f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredGripActivationSupportSideAxis:
-                color[0] = 0.05f;
-                color[1] = 0.9f;
-                color[2] = 1.0f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredGripActivationDownAxis:
-                color[0] = 1.0f;
-                color[1] = 0.15f;
-                color[2] = 0.85f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredGripActivationReferenceAxis:
-                color[0] = 0.68f;
-                color[1] = 0.68f;
-                color[2] = 0.72f;
-                color[3] = 0.9f;
-                break;
-            case MarkerOverlayRole::AuthoredGripActivationAllowedRegion:
-            case MarkerOverlayRole::AuthoredGripActivationPass:
-                color[0] = 0.25f;
-                color[1] = 1.0f;
-                color[2] = 0.12f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::AuthoredGripActivationFail:
-                color[0] = 1.0f;
-                color[1] = 0.12f;
-                color[2] = 0.05f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightRootFlattenedFingerSkeleton:
-                color[0] = 0.05f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                color[3] = 0.88f;
-                break;
-            case MarkerOverlayRole::LeftRootFlattenedFingerSkeleton:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 0.95f;
-                color[3] = 0.88f;
-                break;
-            case MarkerOverlayRole::RightGrabHeldRelativeHandTargetError:
-            case MarkerOverlayRole::LeftGrabHeldRelativeHandTargetError:
-                color[0] = 0.15f;
-                color[1] = 1.0f;
-                color[2] = 0.25f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightGrabRockVisualError:
-            case MarkerOverlayRole::LeftGrabRockVisualError:
-                color[0] = 1.0f;
-                color[1] = 0.75f;
-                color[2] = 0.05f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightGrabHeldDesiredError:
-            case MarkerOverlayRole::LeftGrabHeldDesiredError:
-                color[0] = 1.0f;
-                color[1] = 0.35f;
-                color[2] = 0.90f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightGrabTelemetryLabelAnchor:
-            case MarkerOverlayRole::LeftGrabTelemetryLabelAnchor:
-                color[0] = 0.95f;
-                color[1] = 1.0f;
-                color[2] = 0.20f;
-                color[3] = 0.95f;
-                break;
-            case MarkerOverlayRole::RightDynamicHandRequestedDeviation:
-            case MarkerOverlayRole::LeftDynamicHandRequestedDeviation:
-                color[0] = 1.0f;
-                color[1] = 0.82f;
-                color[2] = 0.12f;
-                color[3] = 0.98f;
-                break;
-            case MarkerOverlayRole::RightDynamicHandSolverResidual:
-            case MarkerOverlayRole::LeftDynamicHandSolverResidual:
-                color[0] = 1.0f;
-                color[1] = 0.24f;
-                color[2] = 0.16f;
-                color[3] = 0.98f;
-                break;
+            const auto index = static_cast<std::size_t>(role);
+            if (index < kMarkerRoleColors.size()) {
+                std::copy_n(kMarkerRoleColors[index].data(), 4, color);
+                return;
             }
+            constexpr float kDefaultMarkerColor[4]{ 1.0f, 1.0f, 1.0f, 0.95f };
+            std::copy_n(kDefaultMarkerColor, 4, color);
         }
+
+        constexpr std::size_t kSkeletonRoleCount = static_cast<std::size_t>(SkeletonOverlayRole::LeftLeg) + 1u;
+        static_assert(kSkeletonRoleCount == 8u);
+        constexpr std::array<std::array<float, 3>, kSkeletonRoleCount> kSkeletonRoleRgb{ {
+            { 0.85f, 0.85f, 0.95f }, // Core
+            { 1.0f, 0.95f, 0.65f },  // Head
+            { 0.10f, 0.95f, 1.0f },  // RightArm
+            { 1.0f, 0.25f, 0.95f },  // LeftArm
+            { 0.10f, 1.0f, 0.55f },  // RightFinger
+            { 1.0f, 0.55f, 0.95f },  // LeftFinger
+            { 0.30f, 0.55f, 1.0f },  // RightLeg
+            { 0.75f, 0.45f, 1.0f },  // LeftLeg
+        } };
 
         void skeletonColorForRole(SkeletonOverlayRole role, bool inPowerArmor, float color[4])
         {
+            color[3] = inPowerArmor ? 0.95f : 0.78f;
+            if (role == SkeletonOverlayRole::Core && inPowerArmor) {
+                color[0] = 0.95f;
+                color[1] = 0.80f;
+                color[2] = 0.30f;
+                return;
+            }
+            const auto index = static_cast<std::size_t>(role);
+            if (index < kSkeletonRoleRgb.size()) {
+                std::copy_n(kSkeletonRoleRgb[index].data(), 3, color);
+                return;
+            }
             color[0] = 0.90f;
             color[1] = 0.90f;
             color[2] = 0.90f;
-            color[3] = inPowerArmor ? 0.95f : 0.78f;
-
-            switch (role) {
-            case SkeletonOverlayRole::Core:
-                color[0] = inPowerArmor ? 0.95f : 0.85f;
-                color[1] = inPowerArmor ? 0.80f : 0.85f;
-                color[2] = inPowerArmor ? 0.30f : 0.95f;
-                break;
-            case SkeletonOverlayRole::Head:
-                color[0] = 1.0f;
-                color[1] = 0.95f;
-                color[2] = 0.65f;
-                break;
-            case SkeletonOverlayRole::RightArm:
-                color[0] = 0.10f;
-                color[1] = 0.95f;
-                color[2] = 1.0f;
-                break;
-            case SkeletonOverlayRole::LeftArm:
-                color[0] = 1.0f;
-                color[1] = 0.25f;
-                color[2] = 0.95f;
-                break;
-            case SkeletonOverlayRole::RightFinger:
-                color[0] = 0.10f;
-                color[1] = 1.0f;
-                color[2] = 0.55f;
-                break;
-            case SkeletonOverlayRole::LeftFinger:
-                color[0] = 1.0f;
-                color[1] = 0.55f;
-                color[2] = 0.95f;
-                break;
-            case SkeletonOverlayRole::RightLeg:
-                color[0] = 0.30f;
-                color[1] = 0.55f;
-                color[2] = 1.0f;
-                break;
-            case SkeletonOverlayRole::LeftLeg:
-                color[0] = 0.75f;
-                color[1] = 0.45f;
-                color[2] = 1.0f;
-                break;
-            }
         }
 
         Vertex transformPoint(const DirectX::XMMATRIX& matrix, float x, float y, float z)
