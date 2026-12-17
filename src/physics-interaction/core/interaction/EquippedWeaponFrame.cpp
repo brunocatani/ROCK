@@ -1622,8 +1622,9 @@ namespace rock
             operatingPose.emplace(captureProviderPartQueryPose(weaponNode, w.currentAuthoredGripGenerationKey));
         }
         const auto* operatingPosePointer = operatingPose ? &*operatingPose : nullptr;
-        consumeWeaponContactForHand(weaponNode, true, w.frame.left, true, w.leftWeaponContact, interactionQueries,
-            operatingPosePointer);
+        const bool leftWeaponContactProbeAllowed = _twoHandedGrip.isFiringGripDetached() || !w.firingHandIsLeft;
+        consumeWeaponContactForHand(weaponNode, true, w.frame.left, leftWeaponContactProbeAllowed, w.leftWeaponContact,
+            interactionQueries, operatingPosePointer);
         const bool rightWeaponContactProbeAllowed = _twoHandedGrip.isFiringGripDetached() || w.firingHandIsLeft;
         consumeWeaponContactForHand(weaponNode, false, w.frame.right, rightWeaponContactProbeAllowed,
             w.rightWeaponContact, interactionQueries, operatingPosePointer);
@@ -1727,8 +1728,10 @@ namespace rock
             missFrame();
         }
 
+        const bool physicalTouch = touchObserved ||
+            (operatingObserved && outContact.probeDistanceGame <= g_rockConfig.rockWeaponInteractionTouchRadius);
         outContact.acquisitionSource =
-            weapon_interaction_acquisition_policy::resolve(acquisitionState, touchObserved, outContact.valid);
+            weapon_interaction_acquisition_policy::resolve(acquisitionState, physicalTouch, outContact.valid);
     }
 
     void PhysicsInteraction::rearmResumedGripHold(bool isLeft, GrabButtonState& button)
