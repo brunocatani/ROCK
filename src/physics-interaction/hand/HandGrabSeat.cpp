@@ -517,10 +517,7 @@ namespace rock
         if (!tryGetGrabAuthorityBodyWorldTransform(world, objectBodyId, grabBodyWorldAtGrab)) {
             ROCK_LOG_ERROR(Hand, "{} hand GRAB FAILED: native grab BODY frame unreadable bodyId={} formID={:08X}",
                 handName(), objectBodyId.value, sel.refr ? sel.refr->GetFormID() : 0);
-            _grabFrame.clear();
-            _heldBodyIds.clear();
-            _heldDriveDecision = {};
-            _heldBodyIdsCount.store(0, std::memory_order_release);
+            abortInProgressGrabCommit();
             return false;
         }
         /*
@@ -554,6 +551,7 @@ namespace rock
                     "'{}' formID={:08X}; owner='{}'",
                     handName(), objName, sel.refr ? sel.refr->GetFormID() : 0, nodeDebugName(ownerNodeAtGrab));
                 outCapture.clearExternalOnFailure = true;
+                abortInProgressGrabCommit();
                 return false;
             }
         }
@@ -741,16 +739,7 @@ namespace rock
         auto& resolvedAuthorityPivotSourceForFreeze = outCapture.resolvedAuthoritySource;
         auto& resolvedAuthorityPivotReasonForFreeze = outCapture.resolvedAuthorityReason;
         auto abortCapture = [&]() {
-            _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
-            _grabObjectGripAtGrab = {};
-            _heldObjectIsLooseWeapon = false;
-            _grabFrame.clear();
-            _heldBodyIds.clear();
-            _heldDriveDecision = {};
-            _heldBodyIdsCount.store(0, std::memory_order_release);
-            _grabFingers.posePublished = false;
-            clearGrabHandPose(_isLeft);
-            clearGrabExternalHandWorldTransform(_isLeft);
+            abortInProgressGrabCommit();
             input.rollback.rollback();
             return false;
         };

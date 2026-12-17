@@ -923,19 +923,8 @@ namespace rock
         }
 
         const auto& selectedObject = _currentSelection;
-        _savedObjectState.bodyId = outCapture.bodyId;
-        _savedObjectState.setReference(selectedRef);
-        _savedObjectState.targetKind = selectedObject.targetKind;
-        _savedObjectState.liveLimb =
-            selectedObject.extensionSelection.kind == api::native_interaction::SelectionKind::DirectLiveLimb;
-        _savedObjectState.actorBodies = _savedObjectState.liveLimb ||
-            (selectedObject.targetKind == grab_target::Kind::ConnectedBody && selectedRef && selectedRef->As<RE::Actor>());
-        _savedObjectState.originalFilterInfo = preparedBody->collisionFilterInfo;
-        _savedObjectState.originalMotionPropsId = selectedOriginalMotionPropsId;
-        if (const auto* originalPrimaryRecord = beforePrepBodySet.findRecord(outCapture.bodyId.value)) {
-            _savedObjectState.originalMotionPropsId = originalPrimaryRecord->motionPropertiesId;
-        }
-
+        // Validate the resolved owner node transform before staging _savedObjectState
+        // so a rejected capture leaves no phantom retained reference behind.
         auto* ownerCell = selectedObject.refr ? selectedObject.refr->GetParentCell() : nullptr;
         auto* ownerWorld = ownerCell ? ownerCell->GetbhkWorld() : nullptr;
         auto* bodyCollisionObject =
@@ -961,6 +950,19 @@ namespace rock
                     nodeDebugName(resolvedOwnerNode));
                 return false;
             }
+        }
+
+        _savedObjectState.bodyId = outCapture.bodyId;
+        _savedObjectState.setReference(selectedRef);
+        _savedObjectState.targetKind = selectedObject.targetKind;
+        _savedObjectState.liveLimb =
+            selectedObject.extensionSelection.kind == api::native_interaction::SelectionKind::DirectLiveLimb;
+        _savedObjectState.actorBodies = _savedObjectState.liveLimb ||
+            (selectedObject.targetKind == grab_target::Kind::ConnectedBody && selectedRef && selectedRef->As<RE::Actor>());
+        _savedObjectState.originalFilterInfo = preparedBody->collisionFilterInfo;
+        _savedObjectState.originalMotionPropsId = selectedOriginalMotionPropsId;
+        if (const auto* originalPrimaryRecord = beforePrepBodySet.findRecord(outCapture.bodyId.value)) {
+            _savedObjectState.originalMotionPropsId = originalPrimaryRecord->motionPropertiesId;
         }
 
         if (!meshTriangles.empty()) {

@@ -364,16 +364,7 @@ namespace rock
                 "pivotA=({:.2f},{:.2f},{:.2f}) mode={} bodyId={}",
                 handName(), grabGripPoint.x, grabGripPoint.y, grabGripPoint.z, grabPivotAWorld.x, grabPivotAWorld.y,
                 grabPivotAWorld.z, grabPointMode, objectBodyId.value);
-            _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
-            _grabObjectGripAtGrab = {};
-            _heldObjectIsLooseWeapon = false;
-            _grabFrame.clear();
-            _heldBodyIds.clear();
-            _heldDriveDecision = {};
-            _heldBodyIdsCount.store(0, std::memory_order_release);
-            _grabFingers.posePublished = false;
-            clearGrabHandPose(_isLeft);
-            clearGrabExternalHandWorldTransform(_isLeft);
+            abortInProgressGrabCommit();
             input.rollback.rollback();
             return false;
         }
@@ -832,21 +823,14 @@ namespace rock
 
         const bool driveCreated = _activeConstraint.isValid() && _grabAuthorityProxy.isValid();
         if (!driveCreated) {
-            if (_grabFrame.authoredWeaponPose.valid()) {
-                clearGrabHandPose(_isLeft);
-            }
             ROCK_LOG_ERROR(Hand, "{} hand GRAB FAILED: proxy-constraint dynamic grab creation failed", handName());
             destroyGrabAuthorityProxy(bhkWorld);
-            clearGrabExternalHandWorldTransform(_isLeft);
             if (!joiningPeerHeldObject) {
                 restoreGrabbedInertia(world, _savedObjectState);
             }
             input.rollback.rollback();
             restoreHandCollisionAfterGrab(world);
-            _savedObjectState.clear();
-            _heldBodyIds.clear();
-            _heldDriveDecision = {};
-            _heldObjectIsLooseWeapon = false;
+            abortInProgressGrabCommit();
             return false;
         }
 
@@ -1041,5 +1025,21 @@ namespace rock
         }
 
         return true;
+    }
+
+    void Hand::abortInProgressGrabCommit()
+    {
+        _savedObjectState.clear();
+        _grabAcquisitionPhase = grab_three_phase::AcquisitionPhase::Idle;
+        _grabObjectGripAtGrab = {};
+        _grabOffsetAcquisition = {};
+        _heldObjectIsLooseWeapon = false;
+        _grabFrame.clear();
+        _heldBodyIds.clear();
+        _heldDriveDecision = {};
+        _heldBodyIdsCount.store(0, std::memory_order_release);
+        _grabFingers.posePublished = false;
+        clearGrabHandPose(_isLeft);
+        clearGrabExternalHandWorldTransform(_isLeft);
     }
 }
