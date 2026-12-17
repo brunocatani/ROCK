@@ -558,17 +558,17 @@ namespace rock
         std::uint64_t visualKey = 0;
         if (weaponNode) {
             visualKey = weapon_visual_composition_policy::kWeaponVisualCompositionOffset;
-            const auto candidates = makeGeneratedWeaponMeshRootCandidates(weaponNode, usesPlayerWeaponRoots());
-            for (const auto& candidate : candidates) {
-                if (!candidate.root) {
-                    continue;
-                }
+            visitGeneratedWeaponMeshRootCandidates(weaponNode, usesPlayerWeaponRoots(),
+                [&](const WeaponMeshRootCandidate& candidate) {
+                    if (!candidate.root) {
+                        return;
+                    }
 
-                ++stats.rootCount;
-                mixWeaponVisualString(visualKey, candidate.label);
-                mixWeaponVisualKey(visualKey, reinterpret_cast<std::uintptr_t>(candidate.root));
-                accumulateWeaponVisualKey(candidate.root, nullptr, 0, 0, visualKey, stats);
-            }
+                    ++stats.rootCount;
+                    mixWeaponVisualString(visualKey, candidate.label);
+                    mixWeaponVisualKey(visualKey, reinterpret_cast<std::uintptr_t>(candidate.root));
+                    accumulateWeaponVisualKey(candidate.root, nullptr, 0, 0, visualKey, stats);
+                });
 
             if (visualKey == weapon_visual_composition_policy::kWeaponVisualCompositionOffset) {
                 visualKey = reinterpret_cast<std::uint64_t>(weaponNode);
@@ -607,14 +607,24 @@ namespace rock
             co_return;
         }
 
-        const auto candidates = looseOnly ? std::vector<WeaponMeshRootCandidate>{ { weaponNode, "loose-reference" } }
-                                          : makeGeneratedWeaponMeshRootCandidates(weaponNode, usesPlayerWeaponRoots());
-        std::vector<RE::NiPointer<RE::NiAVObject>> candidateOwners;
-        candidateOwners.reserve(candidates.size());
-        for (const auto& candidate : candidates) {
-            candidateOwners.emplace_back(candidate.root);
+        std::array<WeaponMeshRootCandidate, 4> candidateStorage{};
+        std::array<RE::NiPointer<RE::NiAVObject>, 4> candidateOwners{};
+        std::size_t candidateCount = 0;
+        if (looseOnly) {
+            candidateStorage[0] = WeaponMeshRootCandidate{ weaponNode, "loose-reference" };
+            candidateOwners[0] = RE::NiPointer<RE::NiAVObject>{ weaponNode };
+            candidateCount = 1;
+        } else {
+            visitGeneratedWeaponMeshRootCandidates(weaponNode, usesPlayerWeaponRoots(),
+                [&](const WeaponMeshRootCandidate& candidate) {
+                    if (candidateCount < candidateStorage.size()) {
+                        candidateStorage[candidateCount] = candidate;
+                        candidateOwners[candidateCount] = RE::NiPointer<RE::NiAVObject>{ candidate.root };
+                        ++candidateCount;
+                    }
+                });
         }
-        if (candidates.empty()) {
+        if (candidateCount == 0) {
             ROCK_LOG_DEBUG(Weapon, "Generated weapon mesh source scan: no weapon root candidates");
             co_return;
         }
@@ -639,7 +649,8 @@ namespace rock
         std::uint32_t totalVisitedShapes = 0;
         std::uint32_t totalExtractedTriangles = 0;
         std::uint32_t totalCulledForEffectGeometry = 0;
-        for (const auto& candidate : candidates) {
+        for (std::size_t candidateIndex = 0; candidateIndex < candidateCount; ++candidateIndex) {
+            const auto& candidate = candidateStorage[candidateIndex];
             std::vector<GeneratedHullSource> candidateSources;
             std::unordered_set<std::uintptr_t> candidateExtractedSourceGroups;
             candidateExtractedSourceGroups.reserve(64);
@@ -686,7 +697,7 @@ namespace rock
 
         if (outSources.empty()) {
             ROCK_LOG_DEBUG(Weapon, "Generated weapon mesh source scan: all {} candidates produced zero hulls",
-                candidates.size());
+                candidateCount);
             co_return;
         }
 
@@ -887,7 +898,7 @@ namespace rock
             ROCK_LOG_SAMPLE_DEBUG(Weapon, g_rockConfig.rockLogSampleMilliseconds,
                 "Generated weapon mesh source inventory: reason={} label='mergedCandidates' root='{}' candidates={} "
                 "acceptedCandidates={} sources={} convexes={} maxConvexes={} semanticMask=0x{:08X} parts='{}'",
-                reason, safeNodeName(packageDriveRoot), candidates.size(), acceptedCandidateCount, sources.size(),
+                reason, safeNodeName(packageDriveRoot), candidateCount, acceptedCandidateCount, sources.size(),
                 convexCount, MAX_WEAPON_BODIES, semanticMask, generatedWeaponSemanticMaskNames(semanticMask));
 
             for (std::size_t i = 0; i < sources.size(); ++i) {
@@ -986,7 +997,7 @@ namespace rock
         ROCK_LOG_DEBUG(Weapon,
             "Generated weapon mesh source merged: root='{}' candidates={} acceptedCandidates={} claimedShapes={} "
             "visitedShapes={} triangles={} hulls={}",
-            safeNodeName(packageDriveRoot), candidates.size(), acceptedCandidateCount, claimedSourceGroups.size(),
+            safeNodeName(packageDriveRoot), candidateCount, acceptedCandidateCount, claimedSourceGroups.size(),
             totalVisitedShapes, totalExtractedTriangles, outSources.size());
 
         if (totalCulledForEffectGeometry > 0) {
@@ -1589,7 +1600,7 @@ namespace rock
             instance.body.createNiNode("ROCK_WeaponMeshCollision");
             RE::NiTransform driveRootTransform = instance.sourceNode
                 ? instance.sourceNode->world
-                : (instance.driveNode ? instance.driveNode->world : makeIdentityTransform());
+                : (instance.driveNode ? instance.driveNode->world : transform_math::makeIdentityTransform<RE::NiTransform>());
             if (instance.sourceNode && instance.driveNode) {
                 RE::NiTransform hierarchyWorld{};
                 if (tryResolveDescendantWorldTransform(instance.driveNode, instance.driveNode->world,

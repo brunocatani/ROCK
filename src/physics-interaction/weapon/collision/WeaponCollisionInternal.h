@@ -269,26 +269,6 @@ namespace rock
             return result.empty() ? std::string("none") : result;
         }
 
-        inline float matrixDeterminant(const RE::NiMatrix3& matrix)
-        {
-            return matrix.entry[0][0] *
-                (matrix.entry[1][1] * matrix.entry[2][2] - matrix.entry[1][2] * matrix.entry[2][1]) -
-                matrix.entry[0][1] *
-                (matrix.entry[1][0] * matrix.entry[2][2] - matrix.entry[1][2] * matrix.entry[2][0]) +
-                matrix.entry[0][2] *
-                (matrix.entry[1][0] * matrix.entry[2][1] - matrix.entry[1][1] * matrix.entry[2][0]);
-        }
-
-        inline RE::NiTransform makeIdentityTransform()
-        {
-            RE::NiTransform result{};
-            result.rotate.entry[0][0] = 1.0f;
-            result.rotate.entry[1][1] = 1.0f;
-            result.rotate.entry[2][2] = 1.0f;
-            result.scale = 1.0f;
-            return result;
-        }
-
         inline QuantizedPointKey quantizePoint(const RE::NiPoint3& point, float grid)
         {
             const float safeGrid = (std::max)(grid, 0.0001f);
@@ -1291,27 +1271,22 @@ namespace rock
                     if (!omod) {
                         continue;
                     }
+                    const RE::BGSKeyword* attachPointKeyword = RE::BGSKeyword::GetTypedKeywordByIndex(
+                        RE::KeywordType::kAttachPoint, omod->attachPoint.keywordIndex);
+                    const std::string_view recordName = omod->fullName.c_str() ? omod->fullName.c_str() : "";
+                    const std::string_view modelPathView = omod->model.c_str() ? omod->model.c_str() : "";
                     if (installedMods.size() < 4096) {
-                        const RE::BGSKeyword* censusAttachPoint = RE::BGSKeyword::GetTypedKeywordByIndex(
-                            RE::KeywordType::kAttachPoint, omod->attachPoint.keywordIndex);
-                        const std::string_view censusModel = omod->model.c_str() ? omod->model.c_str() : "";
-                        const auto censusSeparator = censusModel.find_last_of("/\\");
+                        const auto censusSeparator = modelPathView.find_last_of("/\\");
                         installedMods += std::format("{}{:08X}'{}'@{:08X}:{}", installedMods.empty() ? "" : " ",
-                            omod->formID, omod->fullName.c_str() ? omod->fullName.c_str() : "",
-                            censusAttachPoint ? censusAttachPoint->formID : 0u,
-                            censusSeparator == std::string_view::npos ? censusModel
-                                                                      : censusModel.substr(censusSeparator + 1));
+                            omod->formID, recordName, attachPointKeyword ? attachPointKeyword->formID : 0u,
+                            censusSeparator == std::string_view::npos ? modelPathView
+                                                                      : modelPathView.substr(censusSeparator + 1));
                     }
                     explicitScopeModelInstalled = explicitScopeModelInstalled ||
-                        manual_scope_target_policy::hasExplicitScopeIdentity(
-                            omod->fullName.c_str() ? omod->fullName.c_str() : "",
-                            omod->model.c_str() ? omod->model.c_str() : "");
+                        manual_scope_target_policy::hasExplicitScopeIdentity(recordName, modelPathView);
 
                     if (!manual_scope_target_policy::hasMagnifiedScopeStructure(structuralEvidence)) {
-                        const RE::BGSKeyword* attachPointKeyword = RE::BGSKeyword::GetTypedKeywordByIndex(
-                            RE::KeywordType::kAttachPoint, omod->attachPoint.keywordIndex);
-                        const std::string_view recordName = omod->fullName.c_str() ? omod->fullName.c_str() : "";
-                        const std::string modelPath = omod->model.c_str() ? omod->model.c_str() : "";
+                        const std::string modelPath(modelPathView);
                         const bool opticalCandidate =
                             (attachPointKeyword &&
                                 attachPointKeyword->formID == weapon_part_record_identity_policy::kAttachPointSight) ||
@@ -1603,48 +1578,8 @@ namespace rock
             }
         }
 
-        inline void addUniqueWeaponMeshRootCandidate(std::vector<WeaponMeshRootCandidate>& candidates,
-            RE::NiAVObject* root, const char* label)
-        {
-            if (!root) {
-                return;
-            }
-            for (const auto& candidate : candidates) {
-                if (candidate.root == root) {
-                    return;
-                }
-            }
-            candidates.push_back(WeaponMeshRootCandidate{ root, label });
-        }
-
         // includePlayerRoots is false for the second weapon: the player's
         // Weapon/primary nodes hold the primary gun, never index 1's model.
-        inline std::vector<WeaponMeshRootCandidate> makeGeneratedWeaponMeshRootCandidates(
-            RE::NiAVObject* updateWeaponNode, bool includePlayerRoots)
-        {
-            /*
-             * Weapon mesh collision has to be rooted on the visual weapon tree, not
-             * the native collision attachment tree. ROCK scans several possible
-             * visual roots, but every generated candidate must prove itself by
-             * producing visible triangles before it is used for Havok body creation.
-             */
-            std::vector<WeaponMeshRootCandidate> candidates;
-            candidates.reserve(6);
-
-            if (includePlayerRoots) {
-                addUniqueWeaponMeshRootCandidate(candidates, f4vr::getWeaponNode(), "firstPersonSkeleton:Weapon");
-                if (auto* playerNodes = f4vr::getPlayerNodes()) {
-                    addUniqueWeaponMeshRootCandidate(candidates, playerNodes->primaryWeapontoWeaponNode,
-                        "PlayerNodes.primaryWeapontoWeaponNode");
-                    addUniqueWeaponMeshRootCandidate(candidates, playerNodes->primaryWeaponOffsetNOde,
-                        "PlayerNodes.primaryWeaponOffsetNode");
-                }
-            }
-
-            addUniqueWeaponMeshRootCandidate(candidates, updateWeaponNode, "updateWeaponNode");
-            return candidates;
-        }
-
         template <class Visitor>
         void visitGeneratedWeaponMeshRootCandidates(RE::NiAVObject* updateWeaponNode, bool includePlayerRoots,
             Visitor&& visitor)
