@@ -631,53 +631,53 @@ namespace rock::native_secondary_actions
                     (std::max)(historyError, (node.actual->previousWorld.translate - previous.translate).Length());
                 node.actual->previousWorld = previous;
             }
-            ROCK_LOG_SAMPLE_INFO(Animation, 1000,
-                "AKIMBO secondary motion history frame={} nodes={} correctedPreviousMaxGame={:.3f} "
-                "source=previous-presentation",
-                frame, _nodes.size(), historyError);
-            const auto now = GetTickCount64();
-            // Diagnostic: per bound model bone, its authored rest local, the
-            // local the model's own graph/native code left this frame, and
-            // the private skeleton's local that replaced it. Every 5 seconds.
-            if (now >= _nextBoneReport) {
-                _nextBoneReport = now + 5000;
-                std::size_t reported = 0;
-                for (const auto& node : _nodes) {
-                    if (node.duplicate && reported < 32) {
-                        ++reported;
+            if (logger::isDebugEnabled()) {
+                ROCK_LOG_SAMPLE_DEBUG(Animation, 1000,
+                    "AKIMBO secondary motion history frame={} nodes={} correctedPreviousMaxGame={:.3f} "
+                    "source=previous-presentation",
+                    frame, _nodes.size(), historyError);
+                const auto now = GetTickCount64();
+                if (now >= _nextBoneReport) {
+                    _nextBoneReport = now + 5000;
+                    std::size_t reported = 0;
+                    for (const auto& node : _nodes) {
+                        if (node.duplicate && reported < 32) {
+                            ++reported;
+                            const auto& rest = node.originalLocal.translate;
+                            const auto& shown = node.actual->local.translate;
+                            ROCK_LOG_DEBUG(Animation,
+                                "AKIMBO unbound duplicate pose name='{}' parent='{}' rest=({:.3f},{:.3f},{:.3f}) "
+                                "local=({:.3f},{:.3f},{:.3f})",
+                                node.actual->name.c_str(),
+                                node.actual->parent ? node.actual->parent->name.c_str() : "", rest.x, rest.y, rest.z,
+                                shown.x, shown.y, shown.z);
+                            continue;
+                        }
+                        if (!node.target || ++reported > 32)
+                            continue;
                         const auto& rest = node.originalLocal.translate;
-                        const auto& shown = node.actual->local.translate;
-                        ROCK_LOG_INFO(Animation,
-                            "AKIMBO unbound duplicate pose name='{}' parent='{}' rest=({:.3f},{:.3f},{:.3f}) "
-                            "local=({:.3f},{:.3f},{:.3f})",
+                        const auto& model = node.beforeLocal.translate;
+                        const auto& skeleton = node.target->local.translate;
+                        ROCK_LOG_DEBUG(Animation,
+                            "AKIMBO bound bone pose name='{}' parent='{}' rest=({:.3f},{:.3f},{:.3f}) "
+                            "modelFrame=({:.3f},{:.3f},{:.3f}) skeleton=({:.3f},{:.3f},{:.3f}) skeletonParent='{}'",
                             node.actual->name.c_str(), node.actual->parent ? node.actual->parent->name.c_str() : "",
-                            rest.x, rest.y, rest.z, shown.x, shown.y, shown.z);
-                        continue;
+                            rest.x, rest.y, rest.z, model.x, model.y, model.z, skeleton.x, skeleton.y, skeleton.z,
+                            node.target->parent ? node.target->parent->name.c_str() : "");
                     }
-                    if (!node.target || ++reported > 32)
-                        continue;
-                    const auto& rest = node.originalLocal.translate;
-                    const auto& model = node.beforeLocal.translate;
-                    const auto& skeleton = node.target->local.translate;
-                    ROCK_LOG_INFO(Animation,
-                        "AKIMBO bound bone pose name='{}' parent='{}' rest=({:.3f},{:.3f},{:.3f}) "
-                        "modelFrame=({:.3f},{:.3f},{:.3f}) skeleton=({:.3f},{:.3f},{:.3f}) skeletonParent='{}'",
-                        node.actual->name.c_str(), node.actual->parent ? node.actual->parent->name.c_str() : "", rest.x,
-                        rest.y, rest.z, model.x, model.y, model.z, skeleton.x, skeleton.y, skeleton.z,
-                        node.target->parent ? node.target->parent->name.c_str() : "");
                 }
-            }
-            if (now >= _nextReport) {
-                ROCK_LOG_INFO(Animation,
-                    "AKIMBO native part evaluation frame={} frames={} changedSamples={} nativeLocalTravelGame={:.5f} "
-                    "nativeLocalMatrixDelta={:.5f} nativeLocalScaleDelta={:.5f} part='{}' "
-                    "presentationRepairGame={:.3f} reference=bone-parent-local",
-                    frame, _sampleFrames, _movingSamples, _nativeTravel, _nativeRotation, _nativeScale,
-                    _movingName.c_str(), _overwrite);
-                _nextReport = now + 1000;
-                _sampleFrames = _movingSamples = 0;
-                _nativeTravel = _nativeRotation = _nativeScale = _overwrite = 0;
-                _movingName = {};
+                if (now >= _nextReport) {
+                    ROCK_LOG_DEBUG(Animation,
+                        "AKIMBO native part evaluation frame={} frames={} changedSamples={} "
+                        "nativeLocalTravelGame={:.5f} nativeLocalMatrixDelta={:.5f} nativeLocalScaleDelta={:.5f} "
+                        "part='{}' presentationRepairGame={:.3f} reference=bone-parent-local",
+                        frame, _sampleFrames, _movingSamples, _nativeTravel, _nativeRotation, _nativeScale,
+                        _movingName.c_str(), _overwrite);
+                    _nextReport = now + 1000;
+                    _sampleFrames = _movingSamples = 0;
+                    _nativeTravel = _nativeRotation = _nativeScale = _overwrite = 0;
+                    _movingName = {};
+                }
             }
             return true;
         }

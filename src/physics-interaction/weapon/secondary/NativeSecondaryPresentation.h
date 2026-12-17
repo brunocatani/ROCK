@@ -32,6 +32,7 @@ namespace rock::native_secondary_presentation
         const RE::NiNode* offset) noexcept;
     void afterNativeArm(const RE::PlayerCharacter* player, bool secondaryPass) noexcept;
     void endFrame(bool skeletonUpdated) noexcept;
+    void reset() noexcept;
 
     // The latest placement of the second weapon (this or the previous
     // frame), for a drop from its hand:

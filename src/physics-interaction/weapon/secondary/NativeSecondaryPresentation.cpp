@@ -138,7 +138,7 @@ namespace rock::native_secondary_presentation
         {
             const auto inController =
                 transform_math::composeTransforms(transform_math::invertTransform(s_state.controllerWorld), pose);
-            ROCK_LOG_INFO(Weapon,
+            ROCK_LOG_DEBUG(Weapon,
                 "AKIMBO secondary frame frame={} phase={} pass={} weapon={:08X} pose={} worldT=({:.4f},{:.4f},{:.4f}) "
                 "scale={:.6f} "
                 "wandT=({:.4f},{:.4f},{:.4f}) wandR=({:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f})",
@@ -242,7 +242,7 @@ namespace rock::native_secondary_presentation
                         traceTransform(phase, "skin-bone-world", pose);
                     }
                 }
-                ROCK_LOG_INFO(Weapon,
+                ROCK_LOG_DEBUG(Weapon,
                     "AKIMBO secondary geometry census frame={} phase={} pass={} attachment={:#x} model={:#x} nodes={} "
                     "shapes={} sampledBones={}",
                     s_state.frame, phase, s_state.traceNativePass, s_state.attachment, s_state.root, count, shapes,
@@ -297,7 +297,7 @@ namespace rock::native_secondary_presentation
                     traceTransform(phase, "body-hand", renderedHand);
                 const auto& local = view.root->local;
                 const auto& attach = parent->local;
-                ROCK_LOG_INFO(Weapon,
+                ROCK_LOG_DEBUG(Weapon,
                     "AKIMBO secondary local frame={} phase={} pass={} model={:#x} modelName='{}' attachment={:#x} "
                     "attachmentName='{}' "
                     "modelT=({:.4f},{:.4f},{:.4f}) "
@@ -836,7 +836,7 @@ namespace rock::native_secondary_presentation
             };
             s_state.frame = frame.frameIndex;
             s_state.ready = true;
-            s_state.traceFrame = s_state.samples == 0 && s_state.tracedFrames < 4;
+            s_state.traceFrame = logger::isDebugEnabled() && s_state.samples == 0 && s_state.tracedFrames < 4;
             if (s_state.traceFrame)
                 ++s_state.tracedFrames;
             s_state.traceNativePass = 0;
@@ -873,7 +873,7 @@ namespace rock::native_secondary_presentation
                     nativeSeat.lookup.captureSequence, seat.translate.x, seat.translate.y, seat.translate.z);
             }
             if (++s_state.samples == 120) {
-                ROCK_LOG_INFO(Weapon,
+                ROCK_LOG_DEBUG(Weapon,
                     "AKIMBO secondary presentation continuity weapon={:08X} frames={} nativePasses={} "
                     "maxNativeOverwriteGame={:.4f} maxNativeOverwriteDegrees={:.3f} reference=controller-relative",
                     s_state.form, s_state.samples, s_state.nativeRepairs, s_state.maxOverwriteDistance,
@@ -921,7 +921,7 @@ namespace rock::native_secondary_presentation
             try {
                 traceNode("native-entry", "native-input-weapon", weapon);
                 traceNode("native-entry", "native-input-offset", offset);
-                ROCK_LOG_INFO(Weapon,
+                ROCK_LOG_DEBUG(Weapon,
                     "AKIMBO secondary native pass frame={} pass={} selected={} inputWeapon={:#x} inputOffset={:#x}",
                     s_state.frame, s_state.traceNativePass, secondaryPass, reinterpret_cast<std::uintptr_t>(weapon),
                     reinterpret_cast<std::uintptr_t>(offset));
@@ -1135,6 +1135,12 @@ namespace rock::native_secondary_presentation
     {
         s_resolverContext = resolver ? context : nullptr;
         s_resolver = resolver;
+    }
+
+    void reset() noexcept
+    {
+        if (onFrameThread())
+            release();
     }
 
     void endFrame(bool skeletonUpdated) noexcept

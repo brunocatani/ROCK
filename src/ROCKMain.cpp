@@ -241,6 +241,8 @@ namespace
         delete s_physicsInteraction;
         s_physicsInteraction = nullptr;
 
+        native_secondary_presentation::reset();
+
         // Every hand world claim belongs to an owner inside PhysicsInteraction;
         // none may outlive it in FRIK.
         frik_hand_world_authority::clearAllClaims();
