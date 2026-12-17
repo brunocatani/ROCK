@@ -314,6 +314,7 @@ namespace rock
                      * coincident weapon body sets before the native
                      * handoff takes ownership.
                      */
+                    _dynamicWeaponCollision.retireAll(frame.bhkWorld);
                     _weaponCollision.destroyWeaponBody(hknp);
                 }
                 if (dropCommitted && dropResult.handle && drivenParts) {

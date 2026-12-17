@@ -3191,6 +3191,9 @@ namespace rock
             if (index == 1) {
                 _secondaryDynamicWeaponCollision.retireAll(frame.bhkWorld);
                 _secondaryWeaponCollision.destroyWeaponBody(frame.hknpWorld);
+            } else {
+                _dynamicWeaponCollision.retireAll(frame.bhkWorld);
+                _weaponCollision.destroyWeaponBody(frame.hknpWorld);
             }
         }
         ROCK_LOG_INFO(Weapon,
