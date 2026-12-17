@@ -113,7 +113,7 @@
         *outCallbackToken = 0;
 
         std::scoped_lock lock(s_consumerMutex, s_animationPhaseCallbackMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -184,7 +184,7 @@
         *outCallbackToken = 0;
 
         std::scoped_lock lock(s_consumerMutex, s_callbackMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }

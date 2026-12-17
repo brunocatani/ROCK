@@ -9,10 +9,6 @@
         if (!onAnimationOwnerThread()) {
             return api::Status::WrongThread;
         }
-        const auto ownerResult = validateRegisteredOwner(ownerToken);
-        if (ownerResult != api::Status::Ok) {
-            return static_cast<api::Status>(ownerResult);
-        }
         if (!isProviderReady()) {
             return api::Status::NotReady;
         }
@@ -94,10 +90,6 @@
         }
         if (!onAnimationOwnerThread()) {
             return api::Status::WrongThread;
-        }
-        const auto ownerResult = validateRegisteredOwner(ownerToken);
-        if (ownerResult != api::Status::Ok) {
-            return static_cast<api::Status>(ownerResult);
         }
         const auto generationResult = validateGenerationGuards(
             request.worldGeneration,

@@ -91,7 +91,7 @@
         }
 
         std::scoped_lock lock(s_consumerMutex, s_weaponPartMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -157,7 +157,7 @@
 
         const auto frameIndex = currentProviderFrameIndex();
         std::scoped_lock lock(s_consumerMutex, s_weaponPartMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -165,7 +165,7 @@
         for (const auto& drive : drives) {
             if (!isValidWeaponPartDriveSpace(drive.driveSpace) ||
                 drive.leaseFrames == 0 ||
-                !isFiniteProviderTransform(drive.targetTransform) ||
+                !finiteProviderTransform(drive.targetTransform) ||
                 !hasConcreteWeaponPartDriveMatcher(drive.flags, drive.bodyId, drive.sourceRoot, drive.sourceName)) {
                 return api::Status::InvalidArgument;
             }

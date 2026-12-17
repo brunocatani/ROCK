@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <format>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -142,47 +143,12 @@ namespace rock
         constexpr DWORD kVirtualMemoryRelease = 0x00008000u;
         constexpr DWORD kPageExecuteReadWrite = 0x00000040u;
 
-        struct NativeBinaryRuntimeSettingState
+        template <class Value>
+        struct NativeRuntimeSettingState
         {
             RE::Setting* setting = nullptr;
-            bool originalValue = false;
-            bool originalCaptured = false;
-            bool missingLogged = false;
-            bool typeMismatchLogged = false;
-            bool confirmedLogged = false;
-            bool applied = false;
-            std::atomic<std::uint32_t> reapplyCount{ 0 };
-        };
-
-        struct NativeFloatRuntimeSettingState
-        {
-            RE::Setting* setting = nullptr;
-            float originalValue = 0.0f;
-            float appliedValue = 0.0f;
-            bool originalCaptured = false;
-            bool missingLogged = false;
-            bool typeMismatchLogged = false;
-            bool confirmedLogged = false;
-            bool applied = false;
-            std::atomic<std::uint32_t> reapplyCount{ 0 };
-        };
-
-        struct NativeGrabHapticBinarySettingState
-        {
-            RE::Setting* setting = nullptr;
-            bool originalValue = false;
-            bool originalCaptured = false;
-            bool missingLogged = false;
-            bool typeMismatchLogged = false;
-            bool confirmedLogged = false;
-            bool applied = false;
-            std::atomic<std::uint32_t> reapplyCount{ 0 };
-        };
-
-        struct NativeGrabHapticFloatSettingState
-        {
-            RE::Setting* setting = nullptr;
-            float originalValue = 0.0f;
+            Value originalValue{};
+            Value appliedValue{};
             bool originalCaptured = false;
             bool missingLogged = false;
             bool typeMismatchLogged = false;
@@ -196,15 +162,15 @@ namespace rock
         // main-frame update. Hook callbacks read config, never this lease state.
         static native_melee_suppression::NativeMeleeVelocityGate g_nativeMeleeVelocityGateRequested{};
         static bool g_nativeMeleeVelocityGateOwned = false;
-        static NativeBinaryRuntimeSettingState g_nativeMeleeVelocityCheckState;
-        static NativeFloatRuntimeSettingState g_nativeMeleeLinearThresholdState;
-        static NativeFloatRuntimeSettingState g_nativeMeleeAngularThresholdState;
-        static NativeFloatRuntimeSettingState g_nativeGunBashLinearThresholdState;
-        static NativeFloatRuntimeSettingState g_nativeGunBashAngularThresholdState;
+        static NativeRuntimeSettingState<bool> g_nativeMeleeVelocityCheckState;
+        static NativeRuntimeSettingState<float> g_nativeMeleeLinearThresholdState;
+        static NativeRuntimeSettingState<float> g_nativeMeleeAngularThresholdState;
+        static NativeRuntimeSettingState<float> g_nativeGunBashLinearThresholdState;
+        static NativeRuntimeSettingState<float> g_nativeGunBashAngularThresholdState;
         static std::atomic<std::uint64_t> g_nativeGrabHapticRuntimeSettingNextCheckFrame{ 0 };
-        static NativeGrabHapticBinarySettingState g_nativeGrabHapticRolloverState;
-        static NativeGrabHapticFloatSettingState g_nativeGrabHapticHoverIntensityState;
-        static NativeGrabHapticFloatSettingState g_nativeGrabHapticHoverDurationState;
+        static NativeRuntimeSettingState<bool> g_nativeGrabHapticRolloverState;
+        static NativeRuntimeSettingState<float> g_nativeGrabHapticHoverIntensityState;
+        static NativeRuntimeSettingState<float> g_nativeGrabHapticHoverDurationState;
 
         bool validateNativeMeleeVtableTarget(std::uintptr_t entryOffset, std::uintptr_t expectedFunctionOffset,
             const char* label)
@@ -482,126 +448,188 @@ namespace rock
             };
         }
 
-        RE::Setting* resolveNativeMeleeRuntimeSetting(RE::Setting*& cachedSetting, const char* settingName,
+        enum class NativeSettingDomain : std::uint8_t
+        {
+            MeleeSuppression,
+            GrabHoverHaptics,
+        };
+
+        template <NativeSettingDomain Domain>
+        struct NativeSettingLogTraits;
+
+        template <>
+        struct NativeSettingLogTraits<NativeSettingDomain::MeleeSuppression>
+        {
+            static constexpr const char* kOwner = "Native VR melee suppression";
+            static constexpr const char* kSubject = "VR melee";
+            static constexpr bool kVerifyWrite = true;
+            static constexpr bool kTrackRequestedFloat = true;
+            static constexpr bool kFirstReapplyIsWarn = true;
+            static void info(std::string_view message) { ROCK_LOG_INFO(Combat, "{}", message); }
+            static void warn(std::string_view message) { ROCK_LOG_WARN(Combat, "{}", message); }
+            static void error(std::string_view message) { ROCK_LOG_ERROR(Combat, "{}", message); }
+        };
+
+        template <>
+        struct NativeSettingLogTraits<NativeSettingDomain::GrabHoverHaptics>
+        {
+            static constexpr const char* kOwner = "Native grab-hover haptic suppression";
+            static constexpr const char* kSubject = "grab-hover";
+            static constexpr bool kVerifyWrite = false;
+            static constexpr bool kTrackRequestedFloat = false;
+            static constexpr bool kFirstReapplyIsWarn = false;
+            static void info(std::string_view message) { ROCK_LOG_INFO(Haptics, "{}", message); }
+            static void warn(std::string_view message) { ROCK_LOG_WARN(Haptics, "{}", message); }
+            static void error(std::string_view message) { ROCK_LOG_ERROR(Haptics, "{}", message); }
+        };
+
+        template <NativeSettingDomain Domain>
+        RE::Setting* resolveNativeRuntimeSetting(RE::Setting*& cachedSetting, const char* settingName,
             bool& missingLogged)
         {
             if (!cachedSetting) {
                 cachedSetting = RE::GetINISetting(settingName);
             }
-
             if (!cachedSetting && !missingLogged) {
                 missingLogged = true;
-                ROCK_LOG_WARN(Combat, "Native VR melee suppression could not resolve INI setting '{}'", settingName);
+                NativeSettingLogTraits<Domain>::warn(std::format("{} could not resolve INI setting '{}'",
+                    NativeSettingLogTraits<Domain>::kOwner, settingName));
             }
-
             return cachedSetting;
         }
 
-        bool enforceNativeMeleeBinarySetting(NativeBinaryRuntimeSettingState& state, const char* settingName,
+        template <NativeSettingDomain Domain>
+        bool enforceNativeBinarySetting(NativeRuntimeSettingState<bool>& state, const char* settingName,
             bool desiredValue, const char* label)
         {
-            auto* setting = resolveNativeMeleeRuntimeSetting(state.setting, settingName, state.missingLogged);
+            using Log = NativeSettingLogTraits<Domain>;
+            auto* setting = resolveNativeRuntimeSetting<Domain>(state.setting, settingName, state.missingLogged);
             if (!setting) {
                 return false;
             }
-
             if (setting->GetType() != RE::Setting::SETTING_TYPE::kBinary) {
                 if (!state.typeMismatchLogged) {
                     state.typeMismatchLogged = true;
-                    ROCK_LOG_ERROR(Combat, "Native VR melee suppression found non-binary setting '{}'", settingName);
+                    Log::error(std::format("{} found non-binary setting '{}'", Log::kOwner, settingName));
                 }
                 return false;
             }
-
             if (!state.originalCaptured) {
                 state.originalValue = setting->GetBinary();
                 state.originalCaptured = true;
-                ROCK_LOG_INFO(Combat, "Native VR melee {} setting '{}' resolved: original={}", label, settingName,
-                    state.originalValue ? "true" : "false");
+                Log::info(std::format("Native {} {} setting '{}' resolved: original={}", Log::kSubject, label,
+                    settingName, state.originalValue ? "true" : "false"));
             }
-
-            const bool currentValue = setting->GetBinary();
-            if (currentValue != desiredValue) {
+            if (setting->GetBinary() != desiredValue) {
                 setting->SetBinary(desiredValue);
-                if (setting->GetBinary() != desiredValue) {
-                    ROCK_LOG_ERROR(Combat, "Failed to apply FO4VR native VR melee {} setting '{}'", label, settingName);
-                    return false;
+                if constexpr (Log::kVerifyWrite) {
+                    if (setting->GetBinary() != desiredValue) {
+                        Log::error(std::format("Failed to apply FO4VR native {} {} setting '{}'", Log::kSubject, label,
+                            settingName));
+                        return false;
+                    }
                 }
+                state.applied = true;
                 const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                if (reapplyCount == 1 || reapplyCount % 30 == 0) {
-                    ROCK_LOG_WARN(Combat,
-                        "Set FO4VR native VR melee {} setting '{}' to {} (original={} reapplyCount={})", label,
-                        settingName, desiredValue ? "true" : "false", state.originalValue ? "true" : "false",
-                        reapplyCount);
+                if (!Log::kFirstReapplyIsWarn && reapplyCount == 1) {
+                    Log::info(std::format("Set FO4VR native {} {} setting '{}' to {} (original={})", Log::kSubject,
+                        label, settingName, desiredValue ? "true" : "false", state.originalValue ? "true" : "false"));
+                } else if (reapplyCount == 1 || reapplyCount % 30 == 0) {
+                    Log::warn(std::format("Set FO4VR native {} {} setting '{}' to {} (original={} reapplyCount={})",
+                        Log::kSubject, label, settingName, desiredValue ? "true" : "false",
+                        state.originalValue ? "true" : "false", reapplyCount));
                 }
                 state.confirmedLogged = true;
+                return true;
             }
-
             if (!state.confirmedLogged) {
-                ROCK_LOG_INFO(Combat, "FO4VR native VR melee {} setting '{}' is {}", label, settingName,
-                    desiredValue ? "true" : "false");
+                Log::info(std::format("FO4VR native {} {} setting '{}' is {}", Log::kSubject, label, settingName,
+                    desiredValue ? "true" : "false"));
                 state.confirmedLogged = true;
             }
-
-            state.applied = true;
+            if constexpr (Log::kVerifyWrite) {
+                state.applied = true;
+            }
             return true;
         }
 
-        bool enforceNativeMeleeFloatSetting(NativeFloatRuntimeSettingState& state, const char* settingName,
+        template <NativeSettingDomain Domain>
+        bool enforceNativeFloatSetting(NativeRuntimeSettingState<float>& state, const char* settingName,
             float desiredValue, const char* label)
         {
-            auto* setting = resolveNativeMeleeRuntimeSetting(state.setting, settingName, state.missingLogged);
+            using Log = NativeSettingLogTraits<Domain>;
+            auto* setting = resolveNativeRuntimeSetting<Domain>(state.setting, settingName, state.missingLogged);
             if (!setting) {
                 return false;
             }
-
             if (setting->GetType() != RE::Setting::SETTING_TYPE::kFloat) {
                 if (!state.typeMismatchLogged) {
                     state.typeMismatchLogged = true;
-                    ROCK_LOG_ERROR(Combat, "Native VR melee suppression found non-float setting '{}'", settingName);
+                    Log::error(std::format("{} found non-float setting '{}'", Log::kOwner, settingName));
                 }
                 return false;
             }
-
             if (!state.originalCaptured) {
                 state.originalValue = setting->GetFloat();
                 state.originalCaptured = true;
-                ROCK_LOG_INFO(Combat, "Native VR melee {} setting '{}' resolved: original={:.3f}", label, settingName,
-                    state.originalValue);
+                Log::info(std::format("Native {} {} setting '{}' resolved: original={:.3f}", Log::kSubject, label,
+                    settingName, state.originalValue));
             }
-
-            const bool requestChanged =
-                !state.applied || !native_melee_suppression::sameRuntimeFloatBits(state.appliedValue, desiredValue);
-            if (!native_melee_suppression::sameRuntimeFloatBits(setting->GetFloat(), desiredValue)) {
-                setting->SetFloat(desiredValue);
-                if (!native_melee_suppression::sameRuntimeFloatBits(setting->GetFloat(), desiredValue)) {
-                    ROCK_LOG_ERROR(Combat, "Failed to apply FO4VR native VR melee {} setting '{}'", label, settingName);
-                    return false;
-                }
-                if (requestChanged) {
-                    ROCK_LOG_INFO(Combat, "Set FO4VR native VR melee {} setting '{}' to {:.1f} (original={:.3f})",
-                        label, settingName, desiredValue, state.originalValue);
-                } else {
-                    // Something outside ROCK rewrote an owned value.
-                    const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                    if (reapplyCount == 1 || reapplyCount % 30 == 0) {
-                        ROCK_LOG_WARN(Combat,
-                            "Reapplied FO4VR native VR melee {} setting '{}' to {:.1f} (reapplyCount={})", label,
-                            settingName, desiredValue, reapplyCount);
+            const float currentValue = setting->GetFloat();
+            if constexpr (Log::kTrackRequestedFloat) {
+                const bool requestChanged =
+                    !state.applied || !native_melee_suppression::sameRuntimeFloatBits(state.appliedValue, desiredValue);
+                if (!native_melee_suppression::sameRuntimeFloatBits(currentValue, desiredValue)) {
+                    setting->SetFloat(desiredValue);
+                    if (!native_melee_suppression::sameRuntimeFloatBits(setting->GetFloat(), desiredValue)) {
+                        Log::error(std::format("Failed to apply FO4VR native {} {} setting '{}'", Log::kSubject, label,
+                            settingName));
+                        return false;
                     }
+                    if (requestChanged) {
+                        Log::info(std::format("Set FO4VR native {} {} setting '{}' to {:.1f} (original={:.3f})",
+                            Log::kSubject, label, settingName, desiredValue, state.originalValue));
+                    } else {
+                        const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
+                        if (reapplyCount == 1 || reapplyCount % 30 == 0) {
+                            Log::warn(std::format("Reapplied FO4VR native {} {} setting '{}' to {:.1f} (reapplyCount={})",
+                                Log::kSubject, label, settingName, desiredValue, reapplyCount));
+                        }
+                    }
+                } else if (requestChanged) {
+                    Log::info(std::format("FO4VR native {} {} setting '{}' is {:.1f}", Log::kSubject, label,
+                        settingName, desiredValue));
                 }
-            } else if (requestChanged) {
-                ROCK_LOG_INFO(Combat, "FO4VR native VR melee {} setting '{}' is {:.1f}", label, settingName,
-                    desiredValue);
+                state.appliedValue = desiredValue;
+                state.applied = true;
+                return true;
+            } else {
+                if (!std::isfinite(currentValue) || currentValue != desiredValue) {
+                    setting->SetFloat(desiredValue);
+                    state.applied = true;
+                    const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
+                    if (reapplyCount == 1) {
+                        Log::info(std::format("Set FO4VR native {} {} setting '{}' to {:.3f} (original={:.3f})",
+                            Log::kSubject, label, settingName, desiredValue, state.originalValue));
+                    } else if (reapplyCount % 30 == 0) {
+                        Log::warn(std::format(
+                            "Set FO4VR native {} {} setting '{}' to {:.3f} (original={:.3f} reapplyCount={})",
+                            Log::kSubject, label, settingName, desiredValue, state.originalValue, reapplyCount));
+                    }
+                    state.confirmedLogged = true;
+                    return true;
+                }
+                if (!state.confirmedLogged) {
+                    Log::info(std::format("FO4VR native {} {} setting '{}' is {:.3f}", Log::kSubject, label,
+                        settingName, desiredValue));
+                    state.confirmedLogged = true;
+                }
+                return true;
             }
-
-            state.appliedValue = desiredValue;
-            state.applied = true;
-            return true;
         }
 
-        template <class State>
-        void releaseNativeMeleeRuntimeSettingOwnership(State& state)
+        template <class Value>
+        void releaseNativeMeleeRuntimeSettingOwnership(NativeRuntimeSettingState<Value>& state)
         {
             state.originalCaptured = false;
             state.applied = false;
@@ -609,18 +637,45 @@ namespace rock
             state.reapplyCount.store(0, std::memory_order_relaxed);
         }
 
-        bool restoreNativeMeleeBinarySetting(NativeBinaryRuntimeSettingState& state, const char* settingName,
+        bool enforceNativeMeleeBinarySetting(NativeRuntimeSettingState<bool>& state, const char* settingName,
+            bool desiredValue, const char* label)
+        {
+            return enforceNativeBinarySetting<NativeSettingDomain::MeleeSuppression>(state, settingName, desiredValue,
+                label);
+        }
+
+        bool enforceNativeMeleeFloatSetting(NativeRuntimeSettingState<float>& state, const char* settingName,
+            float desiredValue, const char* label)
+        {
+            return enforceNativeFloatSetting<NativeSettingDomain::MeleeSuppression>(state, settingName, desiredValue,
+                label);
+        }
+
+        bool enforceNativeGrabHapticBinarySetting(NativeRuntimeSettingState<bool>& state, const char* settingName,
+            bool desiredValue, const char* label)
+        {
+            return enforceNativeBinarySetting<NativeSettingDomain::GrabHoverHaptics>(state, settingName, desiredValue,
+                label);
+        }
+
+        bool enforceNativeGrabHapticFloatSetting(NativeRuntimeSettingState<float>& state, const char* settingName,
+            float desiredValue, const char* label)
+        {
+            return enforceNativeFloatSetting<NativeSettingDomain::GrabHoverHaptics>(state, settingName, desiredValue,
+                label);
+        }
+
+        bool restoreNativeMeleeBinarySetting(NativeRuntimeSettingState<bool>& state, const char* settingName,
             bool appliedValue, const char* label)
         {
             if (!state.originalCaptured || !state.applied) {
                 return true;
             }
-
-            auto* setting = resolveNativeMeleeRuntimeSetting(state.setting, settingName, state.missingLogged);
+            auto* setting = resolveNativeRuntimeSetting<NativeSettingDomain::MeleeSuppression>(state.setting,
+                settingName, state.missingLogged);
             if (!setting) {
                 return false;
             }
-
             if (setting->GetType() != RE::Setting::SETTING_TYPE::kBinary) {
                 if (!state.typeMismatchLogged) {
                     state.typeMismatchLogged = true;
@@ -629,7 +684,6 @@ namespace rock
                 }
                 return false;
             }
-
             const bool currentValue = setting->GetBinary();
             if (currentValue == appliedValue) {
                 if (currentValue != state.originalValue) {
@@ -648,24 +702,22 @@ namespace rock
                     "outside ROCK",
                     label, settingName);
             }
-
             releaseNativeMeleeRuntimeSettingOwnership(state);
             return true;
         }
 
-        bool restoreNativeMeleeFloatSetting(NativeFloatRuntimeSettingState& state, const char* settingName,
+        bool restoreNativeMeleeFloatSetting(NativeRuntimeSettingState<float>& state, const char* settingName,
             const char* label)
         {
             const float appliedValue = state.appliedValue;
             if (!state.originalCaptured || !state.applied) {
                 return true;
             }
-
-            auto* setting = resolveNativeMeleeRuntimeSetting(state.setting, settingName, state.missingLogged);
+            auto* setting = resolveNativeRuntimeSetting<NativeSettingDomain::MeleeSuppression>(state.setting,
+                settingName, state.missingLogged);
             if (!setting) {
                 return false;
             }
-
             if (setting->GetType() != RE::Setting::SETTING_TYPE::kFloat) {
                 if (!state.typeMismatchLogged) {
                     state.typeMismatchLogged = true;
@@ -674,7 +726,6 @@ namespace rock
                 }
                 return false;
             }
-
             const float currentValue = setting->GetFloat();
             if (currentValue == appliedValue) {
                 if (!native_melee_suppression::sameRuntimeFloatBits(currentValue, state.originalValue)) {
@@ -693,7 +744,6 @@ namespace rock
                     "outside ROCK",
                     label, settingName);
             }
-
             releaseNativeMeleeRuntimeSettingOwnership(state);
             return true;
         }
@@ -703,125 +753,6 @@ namespace rock
             return g_nativeMeleeVelocityCheckState.applied || g_nativeMeleeLinearThresholdState.applied ||
                 g_nativeMeleeAngularThresholdState.applied || g_nativeGunBashLinearThresholdState.applied ||
                 g_nativeGunBashAngularThresholdState.applied;
-        }
-
-        RE::Setting* resolveNativeGrabHapticRuntimeSetting(RE::Setting*& cachedSetting, const char* settingName,
-            bool& missingLogged)
-        {
-            if (!cachedSetting) {
-                cachedSetting = RE::GetINISetting(settingName);
-            }
-
-            if (!cachedSetting && !missingLogged) {
-                missingLogged = true;
-                ROCK_LOG_WARN(Haptics, "Native grab-hover haptic suppression could not resolve INI setting '{}'",
-                    settingName);
-            }
-
-            return cachedSetting;
-        }
-
-        bool enforceNativeGrabHapticBinarySetting(NativeGrabHapticBinarySettingState& state, const char* settingName,
-            bool desiredValue, const char* label)
-        {
-            auto* setting = resolveNativeGrabHapticRuntimeSetting(state.setting, settingName, state.missingLogged);
-            if (!setting) {
-                return false;
-            }
-
-            if (setting->GetType() != RE::Setting::SETTING_TYPE::kBinary) {
-                if (!state.typeMismatchLogged) {
-                    state.typeMismatchLogged = true;
-                    ROCK_LOG_ERROR(Haptics, "Native grab-hover haptic suppression found non-binary setting '{}'",
-                        settingName);
-                }
-                return false;
-            }
-
-            if (!state.originalCaptured) {
-                state.originalValue = setting->GetBinary();
-                state.originalCaptured = true;
-                ROCK_LOG_INFO(Haptics, "Native grab-hover {} setting '{}' resolved: original={}", label, settingName,
-                    state.originalValue ? "true" : "false");
-            }
-
-            const bool currentValue = setting->GetBinary();
-            if (currentValue != desiredValue) {
-                setting->SetBinary(desiredValue);
-                state.applied = true;
-                const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                // The first application is ROCK's own override; a repeat means
-                // something keeps putting the value back.
-                if (reapplyCount == 1) {
-                    ROCK_LOG_INFO(Haptics, "Set FO4VR native grab-hover {} setting '{}' to {} (original={})", label,
-                        settingName, desiredValue ? "true" : "false", state.originalValue ? "true" : "false");
-                } else if (reapplyCount % 30 == 0) {
-                    ROCK_LOG_WARN(Haptics,
-                        "Set FO4VR native grab-hover {} setting '{}' to {} (original={} reapplyCount={})", label,
-                        settingName, desiredValue ? "true" : "false", state.originalValue ? "true" : "false",
-                        reapplyCount);
-                }
-                state.confirmedLogged = true;
-                return true;
-            }
-
-            if (!state.confirmedLogged) {
-                ROCK_LOG_INFO(Haptics, "FO4VR native grab-hover {} setting '{}' is {}", label, settingName,
-                    desiredValue ? "true" : "false");
-                state.confirmedLogged = true;
-            }
-
-            return true;
-        }
-
-        bool enforceNativeGrabHapticFloatSetting(NativeGrabHapticFloatSettingState& state, const char* settingName,
-            float desiredValue, const char* label)
-        {
-            auto* setting = resolveNativeGrabHapticRuntimeSetting(state.setting, settingName, state.missingLogged);
-            if (!setting) {
-                return false;
-            }
-
-            if (setting->GetType() != RE::Setting::SETTING_TYPE::kFloat) {
-                if (!state.typeMismatchLogged) {
-                    state.typeMismatchLogged = true;
-                    ROCK_LOG_ERROR(Haptics, "Native grab-hover haptic suppression found non-float setting '{}'",
-                        settingName);
-                }
-                return false;
-            }
-
-            if (!state.originalCaptured) {
-                state.originalValue = setting->GetFloat();
-                state.originalCaptured = true;
-                ROCK_LOG_INFO(Haptics, "Native grab-hover {} setting '{}' resolved: original={:.3f}", label,
-                    settingName, state.originalValue);
-            }
-
-            const float currentValue = setting->GetFloat();
-            if (!std::isfinite(currentValue) || currentValue != desiredValue) {
-                setting->SetFloat(desiredValue);
-                state.applied = true;
-                const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                if (reapplyCount == 1) {
-                    ROCK_LOG_INFO(Haptics, "Set FO4VR native grab-hover {} setting '{}' to {:.3f} (original={:.3f})",
-                        label, settingName, desiredValue, state.originalValue);
-                } else if (reapplyCount % 30 == 0) {
-                    ROCK_LOG_WARN(Haptics,
-                        "Set FO4VR native grab-hover {} setting '{}' to {:.3f} (original={:.3f} reapplyCount={})",
-                        label, settingName, desiredValue, state.originalValue, reapplyCount);
-                }
-                state.confirmedLogged = true;
-                return true;
-            }
-
-            if (!state.confirmedLogged) {
-                ROCK_LOG_INFO(Haptics, "FO4VR native grab-hover {} setting '{}' is {:.3f}", label, settingName,
-                    desiredValue);
-                state.confirmedLogged = true;
-            }
-
-            return true;
         }
 
         native_melee_suppression::NativeMeleePolicyInput makeNativeMeleePolicyInput(const RE::Actor* actor)

@@ -195,10 +195,6 @@
             (hand != api::Hand::Right && hand != api::Hand::Left)) {
             return api::Status::InvalidArgument;
         }
-        const auto ownerResult = validateRegisteredOwner(ownerToken);
-        if (ownerResult != api::Status::Ok) {
-            return ownerResult;
-        }
         std::scoped_lock lock(s_snapshotMutex);
         if (!isProviderReady() || !s_hasSnapshot || s_lastSnapshot.providerReady == 0) {
             return api::Status::NotReady;
@@ -320,8 +316,6 @@
     {
         out = {};
         if (hand != api::Hand::Left && hand != api::Hand::Right) return api::Status::InvalidArgument;
-        const auto permission = validateRegisteredOwner(ownerToken);
-        if (permission != api::Status::Ok) return permission;
         if (!onAnimationOwnerThread()) return api::Status::WrongThread;
         HandInteractionPublication handState{};
         {
@@ -345,8 +339,6 @@
             !rock::reference_interaction::pointName(request.point) || !request.target.referenceFormId ||
             !request.target.worldGeneration || !request.target.skeletonGeneration || !request.target.providerGeneration ||
             !std::isfinite(request.maxDistanceGame) || request.maxDistanceGame < 0 || request.maxDistanceGame > 32) return api::Status::InvalidArgument;
-        const auto permission = validateRegisteredOwner(ownerToken);
-        if (permission != api::Status::Ok) return permission;
         QueuedInteractionCommand command{};
         command.kind = api::grab::InteractionCommandKind::ForceGrab;
         command.ownerToken = ownerToken;

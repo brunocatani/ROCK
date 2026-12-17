@@ -44,7 +44,7 @@
             boundedLeaseFrames);
 
         std::scoped_lock lock(s_consumerMutex, s_nativeAnimationAuthorityMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -182,13 +182,6 @@
             return generationResult;
         }
 
-        {
-            std::scoped_lock lock(s_consumerMutex);
-            const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
-            if (ownerResult != api::Status::Ok) {
-                return ownerResult;
-            }
-        }
         if (!frik_visual_authority::isAvailable() ||
             !frik_visual_authority::isSkeletonReadyHint()) {
             return api::Status::NotReady;
@@ -280,14 +273,6 @@
         if (!onAnimationOwnerThread()) {
             return api::Status::WrongThread;
         }
-        {
-            std::scoped_lock lock(s_consumerMutex);
-            const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
-            if (ownerResult != api::Status::Ok) {
-                return ownerResult;
-            }
-        }
-
         return clearHandVisualAuthorityForOwner(ownerToken, hand, false) ?
             api::Status::Ok :
             api::Status::TargetUnavailable;
@@ -325,7 +310,7 @@
         std::scoped_lock lock(
             s_consumerMutex,
             s_nativeAnimationRuntimePublicationMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }

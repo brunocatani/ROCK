@@ -52,7 +52,7 @@
             provider_lease_policy::exclusiveExpiryFrame(frameIndex, leaseFrames);
 
         std::scoped_lock lock(s_consumerMutex, s_handInputSuppressionMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -212,10 +212,6 @@
         }
         if (!onAnimationOwnerThread()) {
             return api::Status::WrongThread;
-        }
-        const auto ownerResult = validateRegisteredOwner(ownerToken);
-        if (ownerResult != api::Status::Ok) {
-            return ownerResult;
         }
 
         Publication snapshot{};

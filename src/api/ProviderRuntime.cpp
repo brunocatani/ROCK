@@ -32,6 +32,7 @@
 #include "Version.h"
 #include "physics-interaction/api/InteractionCommandPolicy.h"
 #include "physics-interaction/api/InteractionCommandQueue.h"
+#include "physics-interaction/TransformMath.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/grab/SavedGrabOffsetStore.h"
@@ -490,7 +491,8 @@ namespace rock::provider::runtime
     std::array<WeaponPartTargetSlot, api::weaponparts::kMaxTargets> s_weaponPartTargets{};
     std::array<WeaponPartDriveSlot, api::weaponparts::kMaxDrives> s_weaponPartDrives{};
 
-    api::Status validateRegisteredOwnerLocked(std::uint64_t ownerToken);
+    api::Status validateRegisteredOwnerLocked(std::uint64_t ownerToken,
+        OwnerAccess access = OwnerAccess::Existing);
     [[nodiscard]] bool generationGuardsStale(std::uint32_t worldGeneration, std::uint32_t skeletonGeneration,
         std::uint32_t providerGeneration);
 
@@ -618,25 +620,6 @@ namespace rock::provider::runtime
         return nullptr;
     }
 
-    // Transform is a provider or public API transform: rotate[9], translate[3], scale.
-    template <class Transform>
-    [[nodiscard]] bool finiteProviderTransform(const Transform& transform)
-    {
-        for (const float value : transform.rotate) {
-            if (!std::isfinite(value)) {
-                return false;
-            }
-        }
-        return std::isfinite(transform.translate[0]) && std::isfinite(transform.translate[1]) &&
-            std::isfinite(transform.translate[2]) && std::isfinite(transform.scale) &&
-            std::abs(transform.scale) > 0.000001f;
-    }
-
-    [[nodiscard]] bool finiteProviderPoint(const api::Point3& point)
-    {
-        return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
-    }
-
     template <class Transform>
     [[nodiscard]] RE::NiTransform toNiTransform(const Transform& source)
     {
@@ -649,6 +632,18 @@ namespace rock::provider::runtime
         target.translate = RE::NiPoint3(source.translate[0], source.translate[1], source.translate[2]);
         target.scale = source.scale;
         return target;
+    }
+
+    // Transform is a provider or public API transform: rotate[9], translate[3], scale.
+    template <class Transform>
+    [[nodiscard]] bool finiteProviderTransform(const Transform& transform)
+    {
+        return transform_math::isNonCollapsedTransform(toNiTransform(transform));
+    }
+
+    [[nodiscard]] bool finiteProviderPoint(const api::Point3& point)
+    {
+        return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
     }
 
     [[nodiscard]] constexpr frik_visual_authority::Hand toVisualHand(const api::Hand hand)
@@ -969,12 +964,7 @@ namespace rock::provider::runtime
             boundedStringLength(sourceName, weapon_part_runtime::kMaxSourceName) == 0) {
             return false;
         }
-        return ((flags & static_cast<std::uint32_t>(api::weaponparts::TargetFlag::MatchSourceKey)) != 0 &&
-                   sourceRoot != 0) ||
-            ((flags & static_cast<std::uint32_t>(api::weaponparts::TargetFlag::MatchBodyId)) != 0 &&
-                bodyId != kProviderInvalidBodyId) ||
-            ((flags & static_cast<std::uint32_t>(api::weaponparts::TargetFlag::MatchSourceName)) != 0 &&
-                boundedStringLength(sourceName, weapon_part_runtime::kMaxSourceName) != 0);
+        return true;
     }
 
     bool isValidWeaponPartKindValue(std::uint32_t value)
@@ -1062,18 +1052,6 @@ namespace rock::provider::runtime
             space == api::weaponparts::DriveSpace::SourceParentLocal;
     }
 
-    bool isFiniteProviderTransform(const api::Transform& transform)
-    {
-        for (float value : transform.rotate) {
-            if (!std::isfinite(value)) {
-                return false;
-            }
-        }
-        return std::isfinite(transform.translate[0]) && std::isfinite(transform.translate[1]) &&
-            std::isfinite(transform.translate[2]) && std::isfinite(transform.scale) &&
-            std::abs(transform.scale) > 0.0001f;
-    }
-
     weapon_part_runtime::GrabMode toRuntimeGrabMode(api::weaponparts::GrabMode mode)
     {
         switch (mode) {
@@ -1113,12 +1091,19 @@ namespace rock::provider::runtime
         return target;
     }
 
-    api::Status validateRegisteredOwnerLocked(std::uint64_t ownerToken)
+    api::Status validateRegisteredOwnerLocked(std::uint64_t ownerToken, OwnerAccess access)
     {
         if (ownerToken == 0) {
             return api::Status::InvalidArgument;
         }
-        return findConsumerSlotLocked(ownerToken) ? api::Status::Ok : api::Status::OwnerNotRegistered;
+        const auto* slot = findConsumerSlotLocked(ownerToken);
+        if (!slot) {
+            return api::Status::OwnerNotRegistered;
+        }
+        if (slot->revoked && access == OwnerAccess::Active) {
+            return api::Status::OwnerRevoked;
+        }
+        return api::Status::Ok;
     }
 
     api::Status validateGenerationGuards(std::uint32_t worldGeneration, std::uint32_t skeletonGeneration,
@@ -1442,12 +1427,6 @@ namespace rock::provider::runtime
             ::rock::api::input::SuppressionInvalidationReason::CallbackFault, false);
     }
 
-    api::Status validateRegisteredOwner(const std::uint64_t ownerToken)
-    {
-        std::scoped_lock lock(s_consumerMutex);
-        return validateRegisteredOwnerLocked(ownerToken);
-    }
-
     bool generationGuardsStale(const std::uint32_t worldGeneration, const std::uint32_t skeletonGeneration,
         const std::uint32_t providerGeneration)
     {
@@ -1461,10 +1440,6 @@ namespace rock::provider::runtime
         output = {};
         if (ownerToken == 0) {
             return api::Status::InvalidArgument;
-        }
-        const auto ownerResult = validateRegisteredOwner(ownerToken);
-        if (ownerResult != api::Status::Ok) {
-            return ownerResult;
         }
         if (requireAnimationThread && !onAnimationOwnerThread()) {
             return api::Status::WrongThread;
@@ -1510,7 +1485,7 @@ namespace rock::provider::runtime
         }
 
         std::scoped_lock lock(s_consumerMutex, s_interactionCommandMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(command.ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(command.ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -1568,9 +1543,6 @@ namespace rock::provider::runtime
     {
         if (!ownerToken || !query.referenceFormId || query.furnitureMarkerIndex < 0)
             return api::Status::InvalidArgument;
-        const auto permission = validateRegisteredOwner(ownerToken);
-        if (permission != api::Status::Ok)
-            return permission;
         if (!onAnimationOwnerThread())
             return api::Status::WrongThread;
         const bool ready = isProviderReady();
@@ -1636,7 +1608,7 @@ namespace rock::provider::runtime
 
         const auto frameIndex = currentProviderFrameIndex();
         std::scoped_lock lock(s_consumerMutex, s_offhandReservationMutex);
-        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken);
+        const auto ownerResult = validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -2587,10 +2559,7 @@ namespace rock::provider
         std::scoped_lock lock(s_touchGrabMutex);
         s_touchGrabTargets.acknowledgeYield(ownerToken, scopeToken, targetId, targetGeneration);
     }
-}
 
-namespace rock::provider::runtime
-{
     rock::api::Status authorize(std::uint64_t owner, rock::api::InterfaceId family, std::uint32_t permission,
         bool requireThread, OwnerAccess access)
     {
@@ -2660,10 +2629,7 @@ namespace rock::provider::runtime
     void revoke(std::uint64_t owner) { clearOwnerStateAfterCallbackFault(owner); }
 
     bool onOwnerThread() noexcept { return onAnimationOwnerThread(); }
-}
 
-namespace rock::provider::runtime
-{
     void refreshSources()
     {
         const auto access = s_physicsInteraction.borrow();
@@ -2707,10 +2673,7 @@ namespace rock::provider::runtime
         return pi ? pi->copyProviderWeaponSources(generation, offset, output, capacity, copied, total)
                   : rock::api::Status::NotReady;
     }
-}
 
-namespace rock::provider::runtime
-{
     void deferRevoke(std::uint64_t owner)
     {
         std::scoped_lock lock(s_consumerMutex);
@@ -2737,10 +2700,7 @@ namespace rock::provider::runtime
             clearOwnerStateAfterCallbackFault(pending[i]);
         }
     }
-}
 
-namespace rock::provider::runtime
-{
     rock::api::Status querySourcePose(std::uint64_t generation, std::uint64_t key, WeaponSourcePose& output)
     {
         const auto access = s_physicsInteraction.borrow();
@@ -2749,10 +2709,7 @@ namespace rock::provider::runtime
             pi->refreshProviderWeaponSources();
         return pi ? pi->queryProviderWeaponSourcePose(generation, key, output) : rock::api::Status::NotReady;
     }
-}
 
-namespace rock::provider::runtime
-{
     void reportBoundaryFailure(std::uint64_t owner, rock::api::InterfaceId family) noexcept
     {
         static std::atomic<std::uint32_t> reported{};
@@ -2764,10 +2721,7 @@ namespace rock::provider::runtime
             logger::error("ROCK interface {} failed at the DLL boundary for owner {:016X}", id, owner);
         } catch (...) {}
     }
-}
 
-namespace rock::provider::runtime
-{
     rock::api::Status querySourcePath(std::uint64_t generation, std::uint64_t key, std::uint64_t& parentKey,
         std::uint32_t& childIndex)
     {

@@ -23,7 +23,7 @@
 
         std::scoped_lock lock(s_consumerMutex, s_touchGrabMutex);
         const auto ownerResult =
-            validateRegisteredOwnerLocked(ownerToken);
+            validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
@@ -108,7 +108,7 @@
         }
         std::scoped_lock lock(s_consumerMutex, s_touchGrabMutex);
         const auto ownerResult =
-            validateRegisteredOwnerLocked(ownerToken);
+            validateRegisteredOwnerLocked(ownerToken, OwnerAccess::Active);
         if (ownerResult != api::Status::Ok) {
             return ownerResult;
         }
