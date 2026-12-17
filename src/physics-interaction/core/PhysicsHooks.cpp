@@ -71,7 +71,7 @@ namespace rock
         static NativeMeleeHandler_t g_originalHitFrameHandler = nullptr;
         static NativeMeleeInputGateHandler_t g_originalAttackBlockShouldHandleEvent = nullptr;
         static NativePlayerWeaponSwingCallback_t g_originalPlayerWeaponSwingCallback = nullptr;
-        static NativeVrMeleeImpactCallback_t g_originalVrMeleeImpactCallback = nullptr;
+        static std::atomic<NativeVrMeleeImpactCallback_t> g_originalVrMeleeImpactCallback{ nullptr };
         static BhkWorldSetDeltaTime_t g_originalBhkWorldSetDeltaTime = nullptr;
         static std::atomic<bool> g_havokTimingFixMissingOriginalLogged{ false };
         static std::atomic<bool> g_havokTimingFixWriteFailureLogged{ false };
@@ -1127,7 +1127,7 @@ namespace rock
                 }
             }
 
-            if (g_originalVrMeleeImpactCallback) {
+            if (const auto original = g_originalVrMeleeImpactCallback.load(std::memory_order_acquire)) {
                 // A contact from the index-1 melee model resolves with index 1.
                 const native_secondary_melee::ImpactRoute route(contactEvent, collisionEvent);
                 if (profiling && decodeStage == MeleeContactDecodeStage::Complete) {
@@ -1136,7 +1136,7 @@ namespace rock
                                             : performance_profiler::ContactStage::OtherMeleeForwarded);
                 }
                 performance_profiler::ScopedTimer nativeTimer(performance_profiler::Scope::NativeMeleeDispatch);
-                g_originalVrMeleeImpactCallback(actor, contactEvent, collisionEvent);
+                original(actor, contactEvent, collisionEvent);
             }
         }
 
@@ -1358,8 +1358,9 @@ namespace rock
     // Load owner: written once before the melee impact entry is patched.
     EntryBytes g_vrMeleeImpactEntryBefore{};
 
+    template <typename Fn>
     static bool installEntryTrampolineHook(const char* label, std::uintptr_t targetOffset,
-        const std::uint8_t* expectedPrefix, std::size_t stolenBytes, void* hook, void*& original,
+        const std::uint8_t* expectedPrefix, std::size_t stolenBytes, void* hook, std::atomic<Fn>& original,
         EntryBytes* before = nullptr)
     {
         if (before && stolenBytes == before->size()) {
@@ -1637,12 +1638,14 @@ namespace rock
                     g_originalWeaponSwingHandler, weaponSwingInstalled, "WeaponSwingHandler::Handle") &&
                 rollbackOk;
 
-            void* impactOriginal = reinterpret_cast<void*>(g_originalVrMeleeImpactCallback);
+            void* impactOriginal =
+                reinterpret_cast<void*>(g_originalVrMeleeImpactCallback.load(std::memory_order_acquire));
             rollbackOk = restoreEntryTrampolineHook("VRMeleeImpact", offsets::kFunc_VRMeleeImpactCallback,
                              kVrMeleeImpactExpectedPrefix.data(), g_vrMeleeImpactEntryBefore,
                              &hookedVrMeleeImpactCallback, impactOriginal, vrMeleeImpactInstalled) &&
                 rollbackOk;
-            g_originalVrMeleeImpactCallback = reinterpret_cast<NativeVrMeleeImpactCallback_t>(impactOriginal);
+            g_originalVrMeleeImpactCallback.store(reinterpret_cast<NativeVrMeleeImpactCallback_t>(impactOriginal),
+                std::memory_order_release);
 
             if (!rollbackOk) {
                 ROCK_LOG_CRITICAL(Init,
@@ -1676,11 +1679,9 @@ namespace rock
         }
 
         if (!vrMeleeImpactInstalled) {
-            void* impactOriginal = reinterpret_cast<void*>(g_originalVrMeleeImpactCallback);
             vrMeleeImpactInstalled = installEntryTrampolineHook("VRMeleeImpact", offsets::kFunc_VRMeleeImpactCallback,
                 kVrMeleeImpactExpectedPrefix.data(), kVrMeleeImpactExpectedPrefix.size(), &hookedVrMeleeImpactCallback,
-                impactOriginal, &g_vrMeleeImpactEntryBefore);
-            g_originalVrMeleeImpactCallback = reinterpret_cast<NativeVrMeleeImpactCallback_t>(impactOriginal);
+                g_originalVrMeleeImpactCallback, &g_vrMeleeImpactEntryBefore);
         }
         if (!weaponSwingInstalled) {
             weaponSwingInstalled = installNativeMeleeVtableHook(offsets::kVtableEntry_WeaponSwingHandler_Handle,
@@ -1783,14 +1784,14 @@ namespace rock
     }
 
     using ProcessConstraints_t = void (*)(void*, void*, void*, void*);
-    static ProcessConstraints_t g_originalProcessConstraints = nullptr;
+    static std::atomic<ProcessConstraints_t> g_originalProcessConstraints{ nullptr };
     // Guards physics-thread PhysicsInteraction reads inside ProcessConstraintsCallback;
     // teardown drains all in-flight callbacks before deleting PhysicsInteraction.
     PhysicsCallbackQuiescenceGate g_processConstraintsGate{};
     std::atomic<PhysicsInteraction*> g_processConstraintsInstance{ nullptr };
 
     void hookedProcessConstraintsCallbackSEH(void* listener, void* charProxy, void* manifold, void* simplexInput,
-        PhysicsInteraction* pi)
+        PhysicsInteraction* pi, ProcessConstraints_t originalProcessConstraints)
     {
         bool originalAttempted = false;
 
@@ -1814,9 +1815,9 @@ namespace rock
             const bool heldFilterActive = playerController && piReady && contactPolicy.mayFilterBeforeOriginal;
 
             if (!heldFilterActive && !playerControllerFilterActive) {
-                if (g_originalProcessConstraints) {
+                if (originalProcessConstraints) {
                     originalAttempted = true;
-                    g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+                    originalProcessConstraints(listener, charProxy, manifold, simplexInput);
                 }
                 return;
             }
@@ -1835,9 +1836,9 @@ namespace rock
                         contactBuffers.reason, contactBuffers.manifoldCount, contactBuffers.constraintCount,
                         heldFilterActive ? "on" : "off", playerControllerFilterActive ? "on" : "off");
                 }
-                if (g_originalProcessConstraints) {
+                if (originalProcessConstraints) {
                     originalAttempted = true;
-                    g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+                    originalProcessConstraints(listener, charProxy, manifold, simplexInput);
                 }
                 return;
             }
@@ -1934,9 +1935,9 @@ namespace rock
                 }
             }
 
-            if (g_originalProcessConstraints) {
+            if (originalProcessConstraints) {
                 originalAttempted = true;
-                g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+                originalProcessConstraints(listener, charProxy, manifold, simplexInput);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             static std::atomic<int> sehCount{ 0 };
@@ -1944,10 +1945,10 @@ namespace rock
             if (count % 100 == 0) {
                 logger::error("[ROCK::CC] SEH exception in hookedProcessConstraintsCallback (count={})", count + 1);
             }
-            if (!originalAttempted && g_originalProcessConstraints) {
+            if (!originalAttempted && originalProcessConstraints) {
                 __try {
                     originalAttempted = true;
-                    g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+                    originalProcessConstraints(listener, charProxy, manifold, simplexInput);
                 } __except (EXCEPTION_EXECUTE_HANDLER) {}
             }
         }
@@ -1955,9 +1956,10 @@ namespace rock
 
     void hookedProcessConstraintsCallback(void* listener, void* charProxy, void* manifold, void* simplexInput)
     {
+        const auto originalProcessConstraints = g_originalProcessConstraints.load(std::memory_order_acquire);
         if (!PhysicsInteraction::s_hooksEnabled.load(std::memory_order_acquire)) {
-            if (g_originalProcessConstraints) {
-                g_originalProcessConstraints(listener, charProxy, manifold, simplexInput);
+            if (originalProcessConstraints) {
+                originalProcessConstraints(listener, charProxy, manifold, simplexInput);
             }
             return;
         }
@@ -1965,7 +1967,8 @@ namespace rock
         const auto callbackLease = g_processConstraintsGate.tryEnterCallback();
         PhysicsInteraction* pi =
             callbackLease ? g_processConstraintsInstance.load(std::memory_order_acquire) : nullptr;
-        hookedProcessConstraintsCallbackSEH(listener, charProxy, manifold, simplexInput, pi);
+        hookedProcessConstraintsCallbackSEH(listener, charProxy, manifold, simplexInput, pi,
+            originalProcessConstraints);
     }
 
     void setProcessConstraintsPhysicsInteraction(PhysicsInteraction* instance)
@@ -1996,9 +1999,8 @@ namespace rock
         constexpr std::array<std::uint8_t, 14> expectedPrefix{ 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x4C, 0x89,
             0x40, 0x18, 0x55, 0x41, 0x54 };
 
-        void* original = reinterpret_cast<void*>(g_originalProcessConstraints);
         installed = installEntryTrampolineHook("ProcessConstraintsCallback", offsets::kFunc_ProcessConstraintsCallback,
-            expectedPrefix.data(), expectedPrefix.size(), &hookedProcessConstraintsCallback, original);
-        g_originalProcessConstraints = reinterpret_cast<ProcessConstraints_t>(original);
+            expectedPrefix.data(), expectedPrefix.size(), &hookedProcessConstraintsCallback,
+            g_originalProcessConstraints);
     }
 }

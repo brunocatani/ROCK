@@ -30,8 +30,9 @@ namespace rock::entry_trampoline_hook
         }
     }
 
-    bool install(const char* label, std::uintptr_t targetModuleOffset, const std::uint8_t* expectedPrefix,
-        std::size_t stolenBytes, void* hook, void*& original)
+    bool installWithPublisher(const char* label, std::uintptr_t targetModuleOffset,
+        const std::uint8_t* expectedPrefix, std::size_t stolenBytes, void* hook, PublishOriginalFn publish,
+        void* publishContext)
     {
         if (stolenBytes < 14) {
             ROCK_LOG_ERROR(Init, "{} hook install failed: stolen byte count {} cannot hold an absolute jump", label,
@@ -41,8 +42,8 @@ namespace rock::entry_trampoline_hook
 
         REL::Relocation<std::uintptr_t> target{ REL::Offset(targetModuleOffset) };
         auto* targetAddr = reinterpret_cast<std::uint8_t*>(target.address());
-        if (!targetAddr || !expectedPrefix || !hook) {
-            ROCK_LOG_ERROR(Init, "{} hook install failed: target, hook, or validation bytes are null", label);
+        if (!targetAddr || !expectedPrefix || !hook || !publish) {
+            ROCK_LOG_ERROR(Init, "{} hook install failed: target, hook, publisher, or validation bytes are null", label);
             return false;
         }
 
@@ -68,13 +69,14 @@ namespace rock::entry_trampoline_hook
                     resolved.owner);
                 return false;
             }
+            publish(publishContext, reinterpret_cast<void*>(resolved.callee));
             try {
                 (void)trampoline.write_branch<5>(target.address(), reinterpret_cast<std::uintptr_t>(hook));
             } catch (...) {
+                publish(publishContext, nullptr);
                 ROCK_LOG_ERROR(Init, "{} hook install failed: chained jump could not be written", label);
                 return false;
             }
-            original = reinterpret_cast<void*>(resolved.callee);
             ROCK_LOG_INFO(Init, "Installed {} hook at 0x{:X} chained behind {} (original=0x{:X})", label,
                 target.address(), resolved.owner, resolved.callee);
             return true;
@@ -106,6 +108,7 @@ namespace rock::entry_trampoline_hook
             return false;
         }
 
+        publish(publishContext, trampolineMem);
         writeAbsoluteJump(targetAddr, reinterpret_cast<std::uintptr_t>(hook));
         for (std::size_t i = kJumpBytes; i < stolenBytes; ++i) {
             targetAddr[i] = 0x90;
@@ -114,9 +117,18 @@ namespace rock::entry_trampoline_hook
         FlushInstructionCache(GetCurrentProcess(), targetAddr, stolenBytes);
         VirtualProtect(targetAddr, stolenBytes, oldProtect, &oldProtect);
 
-        original = trampolineMem;
         ROCK_LOG_INFO(Init, "Installed {} hook at 0x{:X}, original trampoline=0x{:X}", label, target.address(),
             reinterpret_cast<std::uintptr_t>(trampolineMem));
         return true;
+    }
+
+    bool install(const char* label, std::uintptr_t targetModuleOffset, const std::uint8_t* expectedPrefix,
+        std::size_t stolenBytes, void* hook, void*& original)
+    {
+        auto publish = [](void* context, void* value) noexcept {
+            *static_cast<void**>(context) = value;
+            std::atomic_thread_fence(std::memory_order_release);
+        };
+        return installWithPublisher(label, targetModuleOffset, expectedPrefix, stolenBytes, hook, publish, &original);
     }
 }
