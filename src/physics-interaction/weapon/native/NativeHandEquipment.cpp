@@ -71,36 +71,52 @@ namespace rock::native_hand_equipment
         QueuesEquip s_queuesEquip = nullptr;
         bool s_installed = false; // Load owner; immutable after hook installation.
         std::atomic<std::uint64_t> s_transaction{ 0 }; // Input/UI -> frame diagnostic publication.
-        // Input/UI writer, frame reader: fields first, then the sequence with
-        // release; the reader acquires the sequence before the fields.
-        std::atomic<std::uint32_t> s_directedForm{ 0 };
-        std::atomic<std::uintptr_t> s_directedInstance{ 0 };
-        std::atomic<bool> s_directedLeft{ false };
-        std::atomic<std::uint64_t> s_directedSequence{ 0 };
-        std::atomic<std::uint64_t> s_directedApplied{ 0 }; // Frame writer, UI reader.
+        // Directed primary equip (UI/frame writers, frame/UI readers). Guarded
+        // by SRWLOCK so multi-field tuples never tear across concurrent writers.
+        struct DirectedPrimaryRecord
+        {
+            std::uint32_t form = 0;
+            std::uintptr_t instance = 0;
+            bool left = false;
+            std::uint64_t sequence = 0;
+            std::uint64_t applied = 0;
+        };
 
-        // Pip-Boy support toggle: same publication discipline as the directed
-        // primary (UI writer, frame reader).
-        std::atomic<std::uint32_t> s_supportForm{ 0 };
-        std::atomic<std::uintptr_t> s_supportInstance{ 0 };
-        std::atomic<bool> s_supportAttach{ false };
-        std::atomic<std::uint64_t> s_supportSequence{ 0 };
-        std::atomic<std::uint64_t> s_supportApplied{ 0 }; // Frame writer, UI reader.
+        SRWLOCK s_directedPrimaryLock = SRWLOCK_INIT;
+        DirectedPrimaryRecord s_directedPrimary{};
+
+        // Pip-Boy support toggle (UI writer, frame/UI readers). Guarded by
+        // SRWLOCK so readers always observe a consistent (form, instance, attach, seq).
+        struct SupportRequestRecord
+        {
+            std::uint32_t form = 0;
+            std::uintptr_t instance = 0;
+            bool attach = false;
+            std::uint64_t sequence = 0;
+            std::uint64_t applied = 0;
+        };
+
+        SRWLOCK s_supportRequestLock = SRWLOCK_INIT;
+        SupportRequestRecord s_supportRequest{};
 
         void publishSupportRequest(std::uint32_t form, std::uintptr_t instance, bool attach) noexcept
         {
-            s_supportForm.store(form, std::memory_order_relaxed);
-            s_supportInstance.store(instance, std::memory_order_relaxed);
-            s_supportAttach.store(attach, std::memory_order_relaxed);
-            s_supportSequence.fetch_add(1, std::memory_order_release);
+            AcquireSRWLockExclusive(&s_supportRequestLock);
+            s_supportRequest.form = form;
+            s_supportRequest.instance = instance;
+            s_supportRequest.attach = attach;
+            ++s_supportRequest.sequence;
+            ReleaseSRWLockExclusive(&s_supportRequestLock);
         }
 
         void publishDirectedPrimary(std::uint32_t form, std::uintptr_t instance, bool left) noexcept
         {
-            s_directedForm.store(form, std::memory_order_relaxed);
-            s_directedInstance.store(instance, std::memory_order_relaxed);
-            s_directedLeft.store(left, std::memory_order_relaxed);
-            s_directedSequence.fetch_add(1, std::memory_order_release);
+            AcquireSRWLockExclusive(&s_directedPrimaryLock);
+            s_directedPrimary.form = form;
+            s_directedPrimary.instance = instance;
+            s_directedPrimary.left = left;
+            ++s_directedPrimary.sequence;
+            ReleaseSRWLockExclusive(&s_directedPrimaryLock);
         }
 
         // Hand of the index-1 weapon. Written by the Pip-Boy transaction
@@ -191,12 +207,13 @@ namespace rock::native_hand_equipment
         // A support toggle not yet applied to this item: 1 attach, 0 detach, -1 none.
         int pendingSupport(std::uint32_t form, std::uintptr_t instance) noexcept
         {
-            const auto sequence = s_supportSequence.load(std::memory_order_acquire);
-            if (!sequence || sequence == s_supportApplied.load(std::memory_order_acquire) ||
-                !sameItem(s_supportForm.load(std::memory_order_relaxed),
-                    s_supportInstance.load(std::memory_order_relaxed), form, instance))
+            AcquireSRWLockShared(&s_supportRequestLock);
+            const auto request = s_supportRequest;
+            ReleaseSRWLockShared(&s_supportRequestLock);
+            if (!request.sequence || request.sequence == request.applied ||
+                !sameItem(request.form, request.instance, form, instance))
                 return -1;
-            return s_supportAttach.load(std::memory_order_relaxed) ? 1 : 0;
+            return request.attach ? 1 : 0;
         }
 
         // As above, with a support toggle not yet applied taken as done.
@@ -789,30 +806,43 @@ namespace rock::native_hand_equipment
             return views;
         auto* player = f4vr::getPlayer();
         auto* middle = player && player->currentProcess ? player->currentProcess->middleHigh : nullptr;
-        if (!middle || middle->equippedItems.size() > 32)
+        if (!middle)
             return views;
+        {
+            // Snapshot only the up-to-2 matching weapon entries under the
+            // engine spinlock so Pip-Boy UI equips cannot reallocate equippedItems
+            // mid-iteration; resolve biped roots outside the lock.
+            RE::BSAutoLock<RE::BSSpinLock> lock{ middle->equippedItemsLock };
+            if (middle->equippedItems.size() > 32)
+                return views;
+            for (const auto& entry : middle->equippedItems) {
+                const auto index = entry.equipIndex.index;
+                if (index >= views.size() || !entry.item.object || !entry.item.object->IsWeapon())
+                    continue;
+                auto* weapon = static_cast<RE::TESObjectWEAP*>(entry.item.object);
+                auto* instance = entry.item.instanceData.get();
+                const auto* data =
+                    instance ? static_cast<const RE::TESObjectWEAP::InstanceData*>(instance) : &weapon->weaponData;
+                if (!weapon_type_policy::occupiesHandSlot(data->type.get()))
+                    continue;
+                auto& view = views[index];
+                // Duplicate native indices are ambiguous, never choose an arbitrary root.
+                if (view.weapon)
+                    return {};
+                view.weapon = weapon;
+                view.firearm = data->type == RE::WEAPON_TYPE::kGun;
+                view.instance = instance;
+                view.data = reinterpret_cast<std::uintptr_t>(entry.data.get());
+                view.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
+            }
+        }
         const auto* biped = playerBiped(true);
         const auto* bodyBiped = playerBiped(false);
-        for (const auto& entry : middle->equippedItems) {
-            const auto index = entry.equipIndex.index;
-            if (index >= views.size() || !entry.item.object || !entry.item.object->IsWeapon())
-                continue;
-            auto* weapon = static_cast<RE::TESObjectWEAP*>(entry.item.object);
-            auto* instance = entry.item.instanceData.get();
-            const auto* data =
-                instance ? static_cast<const RE::TESObjectWEAP::InstanceData*>(instance) : &weapon->weaponData;
-            if (!weapon_type_policy::occupiesHandSlot(data->type.get()))
-                continue;
+        for (std::uint32_t index = 0; index < views.size(); ++index) {
             auto& view = views[index];
-            // Duplicate native indices are ambiguous, never choose an arbitrary root.
-            if (view.weapon)
-                return {};
-            view.weapon = weapon;
-            view.firearm = data->type == RE::WEAPON_TYPE::kGun;
-            view.instance = instance;
-            view.data = reinterpret_cast<std::uintptr_t>(entry.data.get());
-            view.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
-            const auto modelIndex = s_modelIndex(player, weapon, index);
+            if (!view.weapon)
+                continue;
+            const auto modelIndex = s_modelIndex(player, view.weapon, index);
             if (modelIndex >= 44)
                 continue;
             const auto readModel = [&](const void* source, RE::NiAVObject*& root) {
@@ -829,7 +859,7 @@ namespace rock::native_hand_equipment
                 RE::TBO_InstanceData* modelInstance = nullptr;
                 std::memcpy(&modelForm, fields.data(), sizeof(modelForm));
                 std::memcpy(&modelInstance, fields.data() + 0x08, sizeof(modelInstance));
-                if (modelForm == weapon && modelInstance == instance)
+                if (modelForm == view.weapon && modelInstance == view.instance)
                     std::memcpy(&root, fields.data() + 0x30, sizeof(root));
             };
             readModel(biped, view.root);
@@ -841,14 +871,17 @@ namespace rock::native_hand_equipment
 
     DirectedEquip lastDirectedPrimaryEquip() noexcept
     {
-        DirectedEquip result{};
-        result.sequence = s_directedSequence.load(std::memory_order_acquire);
-        if (!result.sequence)
+        AcquireSRWLockShared(&s_directedPrimaryLock);
+        const auto record = s_directedPrimary;
+        ReleaseSRWLockShared(&s_directedPrimaryLock);
+        if (!record.sequence)
             return {};
-        result.form = s_directedForm.load(std::memory_order_relaxed);
-        result.instance = s_directedInstance.load(std::memory_order_relaxed);
-        result.left = s_directedLeft.load(std::memory_order_relaxed);
-        result.pending = result.sequence != s_directedApplied.load(std::memory_order_acquire);
+        DirectedEquip result{};
+        result.form = record.form;
+        result.instance = record.instance;
+        result.left = record.left;
+        result.sequence = record.sequence;
+        result.pending = record.sequence != record.applied;
         return result;
     }
 
@@ -937,27 +970,32 @@ namespace rock::native_hand_equipment
 
     SupportRequest pendingSupportRequest() noexcept
     {
-        const auto sequence = s_supportSequence.load(std::memory_order_acquire);
-        if (!sequence || sequence == s_supportApplied.load(std::memory_order_acquire))
+        AcquireSRWLockShared(&s_supportRequestLock);
+        const auto request = s_supportRequest;
+        ReleaseSRWLockShared(&s_supportRequestLock);
+        if (!request.sequence || request.sequence == request.applied)
             return {};
-        return { s_supportForm.load(std::memory_order_relaxed), s_supportInstance.load(std::memory_order_relaxed),
-            s_supportAttach.load(std::memory_order_relaxed), sequence };
+        return { request.form, request.instance, request.attach, request.sequence };
     }
 
     void noteSupportRequestApplied(std::uint64_t sequence, bool supported) noexcept
     {
+        AcquireSRWLockExclusive(&s_supportRequestLock);
+        const auto request = s_supportRequest;
+        if (sequence > s_supportRequest.applied)
+            s_supportRequest.applied = sequence;
+        ReleaseSRWLockExclusive(&s_supportRequestLock);
         // The item may have been equipped after the last record (inside the
         // menu): record its hand with the result, or the display loses it.
-        const auto form = s_supportForm.load(std::memory_order_relaxed);
-        const auto instance = s_supportInstance.load(std::memory_order_relaxed);
+        if (request.sequence != sequence)
+            return;
         const auto worn = wornWeapons(f4vr::getPlayer());
-        if (sameItem(worn[0].form, worn[0].instance, form, instance)) {
+        if (sameItem(worn[0].form, worn[0].instance, request.form, request.instance)) {
             auto hand = resolveRecordedPrimaryHand(worn[0].form, worn[0].instance);
             AcquireSRWLockExclusive(&s_primaryHandLock);
             s_primaryHand = { worn[0].form, worn[0].instance, hand.left, hand.firing, hand.firing && supported };
             ReleaseSRWLockExclusive(&s_primaryHandLock);
         }
-        s_supportApplied.store(sequence, std::memory_order_release);
     }
 
     SavedHands savedHands() noexcept
@@ -1042,10 +1080,13 @@ namespace rock::native_hand_equipment
 
     void noteDirectedPrimaryApplied(std::uint64_t sequence) noexcept
     {
-        const auto directed = lastDirectedPrimaryEquip();
-        if (directed.sequence == sequence)
-            recordPrimaryHand(directed.form, directed.instance, directed.left, true, false);
-        s_directedApplied.store(sequence, std::memory_order_release);
+        AcquireSRWLockExclusive(&s_directedPrimaryLock);
+        const auto record = s_directedPrimary;
+        if (sequence > s_directedPrimary.applied)
+            s_directedPrimary.applied = sequence;
+        ReleaseSRWLockExclusive(&s_directedPrimaryLock);
+        if (record.sequence == sequence)
+            recordPrimaryHand(record.form, record.instance, record.left, true, false);
     }
 
     bool hasSecondaryGun() noexcept { return equippedViews()[1].firearm; }
@@ -1079,38 +1120,59 @@ namespace rock::native_hand_equipment
         try {
             std::array<Identity, 2> current{};
             std::array<std::uint32_t, 2> ammo{};
+            struct ObservedWeaponEntry
+            {
+                RE::TESObjectWEAP* weapon = nullptr;
+                RE::TBO_InstanceData* instance = nullptr;
+                void* data = nullptr;
+                std::uint32_t slot = 0;
+            };
+            std::array<ObservedWeaponEntry, 2> snapshot{};
             auto* player = f4vr::getPlayer();
             auto* middle = player && player->currentProcess ? player->currentProcess->middleHigh : nullptr;
-            if (middle && middle->equippedItems.size() <= 32) {
-                for (const auto& entry : middle->equippedItems) {
-                    const auto index = entry.equipIndex.index;
-                    if (index >= current.size() || !entry.item.object || !entry.item.object->IsWeapon())
-                        continue;
-                    auto& identity = current[index];
-                    identity.form = entry.item.object->formID;
-                    identity.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
-                    identity.instance = reinterpret_cast<std::uintptr_t>(entry.item.instanceData.get());
-                    identity.data = reinterpret_cast<std::uintptr_t>(entry.data.get());
-                    native_memory::tryReadField(entry.data.get(), 0x18, ammo[index]);
-                    // Native 1CAFC0 maps index 0 by weapon type and index 1
-                    // through the actor's shield slot. This also disambiguates
-                    // identical copies with the same instance-data pointer.
-                    const void* biped = nullptr;
-                    native_memory::tryReadField(player, 0xFE0, biped);
-                    identity.bipedIndex =
-                        s_modelIndex(player, static_cast<RE::TESObjectWEAP*>(entry.item.object), index);
-                    if (biped && identity.bipedIndex < 44) {
-                        const auto* record = static_cast<const std::byte*>(biped) + identity.bipedIndex * 0x58;
-                        RE::TESBoundObject* form = nullptr;
-                        RE::TBO_InstanceData* instance = nullptr;
-                        if (native_memory::tryReadField(record, 0x10, form) && form == entry.item.object &&
-                            native_memory::tryReadField(record, 0x18, instance) &&
-                            instance == entry.item.instanceData.get()) {
-                            native_memory::tryReadField(record, 0x40, identity.root);
-                            native_memory::tryReadField(record, 0x50, identity.holder);
-                            native_memory::tryReadField(reinterpret_cast<const void*>(identity.holder), 0x18,
-                                identity.manager);
-                        }
+            if (middle) {
+                RE::BSAutoLock<RE::BSSpinLock> lock{ middle->equippedItemsLock };
+                if (middle->equippedItems.size() <= 32) {
+                    for (const auto& entry : middle->equippedItems) {
+                        const auto index = entry.equipIndex.index;
+                        if (index >= snapshot.size() || !entry.item.object || !entry.item.object->IsWeapon())
+                            continue;
+                        snapshot[index] = {
+                            .weapon = static_cast<RE::TESObjectWEAP*>(entry.item.object),
+                            .instance = entry.item.instanceData.get(),
+                            .data = entry.data.get(),
+                            .slot = entry.equipSlot ? entry.equipSlot->formID : 0,
+                        };
+                    }
+                }
+            }
+            const void* biped = nullptr;
+            if (player)
+                native_memory::tryReadField(player, 0xFE0, biped);
+            for (std::uint32_t index = 0; index < snapshot.size(); ++index) {
+                const auto& entry = snapshot[index];
+                if (!entry.weapon)
+                    continue;
+                auto& identity = current[index];
+                identity.form = entry.weapon->formID;
+                identity.slot = entry.slot;
+                identity.instance = reinterpret_cast<std::uintptr_t>(entry.instance);
+                identity.data = reinterpret_cast<std::uintptr_t>(entry.data);
+                native_memory::tryReadField(entry.data, 0x18, ammo[index]);
+                // Native 1CAFC0 maps index 0 by weapon type and index 1
+                // through the actor's shield slot. This also disambiguates
+                // identical copies with the same instance-data pointer.
+                identity.bipedIndex = s_modelIndex(player, entry.weapon, index);
+                if (biped && identity.bipedIndex < 44) {
+                    const auto* record = static_cast<const std::byte*>(biped) + identity.bipedIndex * 0x58;
+                    RE::TESBoundObject* form = nullptr;
+                    RE::TBO_InstanceData* instance = nullptr;
+                    if (native_memory::tryReadField(record, 0x10, form) && form == entry.weapon &&
+                        native_memory::tryReadField(record, 0x18, instance) && instance == entry.instance) {
+                        native_memory::tryReadField(record, 0x40, identity.root);
+                        native_memory::tryReadField(record, 0x50, identity.holder);
+                        native_memory::tryReadField(reinterpret_cast<const void*>(identity.holder), 0x18,
+                            identity.manager);
                     }
                 }
             }
