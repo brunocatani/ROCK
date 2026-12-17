@@ -8,6 +8,7 @@
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include <vector>
 #include "RE/Bethesda/PlayerCharacter.h"
 #include "RE/NetImmerse/NiNode.h"
 #include "physics-interaction/PhysicsLog.h"
@@ -89,10 +90,15 @@ namespace rock::native_secondary_melee
         std::atomic<DWORD> s_owner{ 0 }; // Claimed by the first present().
         // Never destroyed: an engine object released in DLL detach raises R6025 during ExitProcess.
         RE::NiPointer<RE::NiAVObject>& s_model = *new RE::NiPointer<RE::NiAVObject>;
+        // Published mirror of s_model.get() for off-thread retirement checks.
+        std::atomic<std::uintptr_t> s_modelAddress{ 0 };
+        // Off-thread retirement requests the owner thread to detach on its next tick
+        // without clearing s_bodies early (which would misroute live hits to slot 0).
+        std::atomic<std::uintptr_t> s_pendingDetachModel{ 0 };
         void* s_world = nullptr;
-        std::array<std::atomic<std::uint32_t>, 16> s_bodies{};
+        std::array<std::atomic<std::uint32_t>, 64> s_bodies{};
         std::atomic<std::uint32_t> s_bodyCount{ 0 };
-        // Weapon-collision switch last applied to the bodies; unknown after attach.
+        // Weapon-collision switch last applied to the bodies; owner thread only.
         std::optional<bool> s_appliedLive;
 
         template <std::size_t Relay>
@@ -138,41 +144,63 @@ namespace rock::native_secondary_melee
         struct BodyCensus
         {
             std::uint32_t nodes = 0, collisionObjects = 0, nativePhysics = 0, withBody = 0;
+            bool nodesTruncated = false;
+            bool bodiesTruncated = false;
         };
 
         // The ids the attach registered: every native collision object in the
         // model subtree, tested the way the attach visitor tests it.
         std::uint32_t collectBodies(RE::NiAVObject* root, BodyCensus& census) noexcept
         {
-            std::array<RE::NiAVObject*, 256> pending{};
-            std::size_t queued = 0;
+            constexpr std::size_t kMaxNodes = 8192;
             std::uint32_t count = 0;
-            pending[queued++] = root;
-            for (std::size_t i = 0; i < queued; ++i) {
-                auto* object = pending[i];
-                ++census.nodes;
-                const void* collision = nullptr;
-                const void* vtable = nullptr;
-                AsNpCollision asNp = nullptr;
-                if (native_memory::tryReadField(object, kCollisionObject, collision) && collision) {
-                    ++census.collisionObjects;
-                    if (native_memory::tryReadField(collision, 0, vtable) && vtable &&
-                        native_memory::tryReadField(vtable, kAsNpCollisionSlot, asNp) && asNp && asNp(collision)) {
-                        ++census.nativePhysics;
-                        std::uint32_t id = kInvalidBody;
-                        reinterpret_cast<BodyId>(REL::Offset(kBodyId).address())(collision, &id);
-                        if (id != kInvalidBody)
-                            ++census.withBody;
-                        if (id != kInvalidBody && count < s_bodies.size())
-                            s_bodies[count++].store(id, std::memory_order_relaxed);
+            try {
+                std::vector<RE::NiAVObject*> pending;
+                pending.reserve(256);
+                pending.push_back(root);
+                for (std::size_t i = 0; i < pending.size(); ++i) {
+                    auto* object = pending[i];
+                    ++census.nodes;
+                    const void* collision = nullptr;
+                    const void* vtable = nullptr;
+                    AsNpCollision asNp = nullptr;
+                    if (native_memory::tryReadField(object, kCollisionObject, collision) && collision) {
+                        ++census.collisionObjects;
+                        if (native_memory::tryReadField(collision, 0, vtable) && vtable &&
+                            native_memory::tryReadField(vtable, kAsNpCollisionSlot, asNp) && asNp && asNp(collision)) {
+                            ++census.nativePhysics;
+                            std::uint32_t id = kInvalidBody;
+                            reinterpret_cast<BodyId>(REL::Offset(kBodyId).address())(collision, &id);
+                            if (id != kInvalidBody) {
+                                ++census.withBody;
+                                if (count < s_bodies.size()) {
+                                    s_bodies[count++].store(id, std::memory_order_relaxed);
+                                } else {
+                                    census.bodiesTruncated = true;
+                                }
+                            }
+                        }
+                    }
+                    if (auto* node = object->IsNode()) {
+                        for (const auto& child : node->GetRuntimeData().children) {
+                            if (!child)
+                                continue;
+                            if (pending.size() < kMaxNodes) {
+                                pending.push_back(child.get());
+                            } else {
+                                census.nodesTruncated = true;
+                            }
+                        }
                     }
                 }
-                if (auto* node = object->IsNode()) {
-                    for (const auto& child : node->GetRuntimeData().children) {
-                        if (child && queued < pending.size())
-                            pending[queued++] = child.get();
-                    }
-                }
+            } catch (...) {
+                census.nodesTruncated = true;
+            }
+            if (census.nodesTruncated || census.bodiesTruncated) {
+                ROCK_LOG_WARN(Weapon,
+                    "AKIMBO second melee body scan truncated model={:#x} nodes={} bodies={}/{} nodesCap={} bodiesCap={}",
+                    reinterpret_cast<std::uintptr_t>(root), census.nodes, count, census.withBody,
+                    census.nodesTruncated ? "hit" : "ok", census.bodiesTruncated ? "hit" : "ok");
             }
             s_bodyCount.store(count, std::memory_order_release);
             return count;
@@ -222,6 +250,7 @@ namespace rock::native_secondary_melee
                 reinterpret_cast<Detach>(REL::Offset(kDetach).address())(player, s_model.get(), s_world);
             ROCK_LOG_INFO(Weapon, "AKIMBO second melee native collision detached model={:#x} reason={}",
                 reinterpret_cast<std::uintptr_t>(s_model.get()), reason);
+            s_modelAddress.store(0, std::memory_order_release);
             s_model.reset();
             s_world = nullptr;
         }
@@ -352,6 +381,10 @@ namespace rock::native_secondary_melee
             return;
         auto* player = f4vr::getPlayer();
         void* world = worldOf(player);
+        const auto pendingDetach = s_pendingDetachModel.exchange(0, std::memory_order_acq_rel);
+        if (pendingDetach != 0 && s_model && reinterpret_cast<std::uintptr_t>(s_model.get()) == pendingDetach) {
+            detachCurrent(player, "deferred-model-retired");
+        }
         if (s_model && s_model.get() == model && s_world == world) {
             applyWeaponCollisionSwitch(player, world);
             return;
@@ -362,6 +395,7 @@ namespace rock::native_secondary_melee
             ROCK_LOG_WARN(Weapon, "AKIMBO second melee native collision lost its world without a detach model={:#x}",
                 reinterpret_cast<std::uintptr_t>(s_model.get()));
             clearBodies();
+            s_modelAddress.store(0, std::memory_order_release);
             s_model.reset();
             s_world = nullptr;
         }
@@ -370,6 +404,7 @@ namespace rock::native_secondary_melee
             return;
         reinterpret_cast<Attach>(REL::Offset(kAttach).address())(player, model);
         s_model.reset(model);
+        s_modelAddress.store(reinterpret_cast<std::uintptr_t>(model), std::memory_order_release);
         s_world = world;
         BodyCensus census{};
         const auto bodies = collectBodies(model, census);
@@ -388,14 +423,19 @@ namespace rock::native_secondary_melee
 
     void beforeModelRetired(const RE::NiAVObject* root) noexcept
     {
-        if (!s_installed || !root || s_model.get() != root)
+        if (!s_installed || !root)
+            return;
+        const auto rootAddress = reinterpret_cast<std::uintptr_t>(root);
+        if (s_modelAddress.load(std::memory_order_acquire) != rootAddress)
             return;
         if (!onOwner()) {
-            // Never call into the physics world off the frame owner; stop
-            // routing now and let the frame owner forget the model.
-            clearBodies();
-            ROCK_LOG_WARN(Weapon, "AKIMBO second melee model retired off the frame thread; routing stopped model={:#x}",
-                reinterpret_cast<std::uintptr_t>(root));
+            // Never touch physics bodies or owner-thread state off the frame
+            // thread, and keep body routing active until the owner detaches so
+            // contacts in the gap do not misroute to slot 0.
+            s_pendingDetachModel.store(rootAddress, std::memory_order_release);
+            ROCK_LOG_WARN(Weapon,
+                "AKIMBO second melee model retired off the frame thread; detach queued for owner model={:#x}",
+                rootAddress);
             return;
         }
         detachCurrent(f4vr::getPlayer(), "model-retired");
