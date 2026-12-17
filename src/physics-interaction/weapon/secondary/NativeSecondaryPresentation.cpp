@@ -368,6 +368,8 @@ namespace rock::native_secondary_presentation
             const auto view = native_hand_equipment::equippedViews()[1];
             if (in.culledRoot && reinterpret_cast<std::uintptr_t>(view.root) == in.culledRoot)
                 equipped_weapon_visual_state::setLocallyVisible(view.root, true);
+            if (!s_state.ready)
+                clearClaims();
             const bool backstop = std::string_view(reason) == "backstop";
             if (backstop) {
                 ROCK_LOG_WARN(Weapon,
@@ -389,8 +391,8 @@ namespace rock::native_secondary_presentation
             try {
                 const auto& frame = runtime_state::currentFrame();
                 const auto view = native_hand_equipment::equippedViews()[1];
-                if (!frame.visualAuthorityAvailable || !frame.localSkeletonReady || frame.localMenuBlocking ||
-                    frame.compatibilityConfigBlocking)
+                if (!frame.visualAuthorityAvailable || !frame.localSkeletonReady || !frame.weaponDrawn ||
+                    frame.localMenuBlocking || frame.compatibilityConfigBlocking)
                     return endIncoming("presentation-unavailable");
                 if (!view.weapon || view.weapon->formID != in.form)
                     return endIncoming("equip-absent");
@@ -440,7 +442,7 @@ namespace rock::native_secondary_presentation
                 ++in.frames;
             } catch (...) {
                 OutputDebugStringA("ROCK: incoming second-weapon bridge failed\n");
-                in = {};
+                endIncoming("exception");
             }
         }
 
@@ -553,12 +555,14 @@ namespace rock::native_secondary_presentation
             equipped_weapon_visual_state::setLocallyVisible(view.bodyRoot, false);
         }
 
-        void release() noexcept
+        void release(bool preserveMatchingIncoming = false) noexcept
         {
             native_secondary_actions::suspend();
             native_secondary_melee::present(nullptr);
             clearClaims();
             const auto view = native_hand_equipment::equippedViews()[1];
+            if (s_incoming.model && (!preserveMatchingIncoming || !view.weapon || view.weapon->formID != s_incoming.form))
+                endIncoming("released");
             restoreBody(view);
             // Only restore the still-equipped object that we changed. A removed
             // biped node may already be destroyed or reused by the engine.
@@ -660,7 +664,7 @@ namespace rock::native_secondary_presentation
                 return;
             }
             if (!matches(view)) {
-                release();
+                release(true);
                 s_state.form = view.weapon->formID;
                 s_state.root = reinterpret_cast<std::uintptr_t>(view.root);
                 s_state.instance = reinterpret_cast<std::uintptr_t>(view.instance);
