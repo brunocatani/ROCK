@@ -783,45 +783,25 @@ namespace rock
         _firing.leftHandWorldActive = false;
         _firing.leftHandHoldingObjectForPose = false;
         _firing.rightHandHoldingObjectForPose = false;
-        if (_session.state != TwoHandedState::Inactive) {
-            transitionToInactive(false);
-            _scope.menuOpenThisFrame = false;
-            _scope.menuClosedThisFrame = false;
-            return;
-        }
+        transitionToInactive(false);
         _scope.menuOpenThisFrame = false;
         _scope.menuClosedThisFrame = false;
-        _session.state = TwoHandedState::Inactive;
-        _touchAbsentSeconds = 0.0f;
-        _support.rotationBlend = 0.0f;
-        _support.partGrips = {};
-        _partCarry.pivotIsLeft = true;
-        _partCarry.detachAuthority = immersive_weapon_policy::DetachAuthority::None;
-        _partCarry.gripSeparationWorld = 0.0f;
-        _firing.primaryGripLocal = {};
-        _support.lockedGripSeparationWorld = 0.0f;
-        _session.authorityMode = weapon_support_authority_policy::WeaponSupportAuthorityMode::FullTwoHandedSolver;
         _hasSolvedWeaponTransform = false;
-        _session.weaponNode = nullptr;
-        _session.weaponGenerationKey = 0;
-        _session.equippedWeaponOwnershipKey = 0;
-        _firing.primaryReleaseDebounce = {};
-        _firing.primaryReleaseIntent = {};
-        _firing.persistentCarryActive = false;
-        _firing.persistentCarryDetachArmed = false;
-        _firing.persistentCarryInputAcquisitionPending = false;
-        _weaponNodeLocalBaseline = {};
-        _hasWeaponNodeLocalBaseline = false;
-        _firing.primaryHandWeaponLocal = {};
-        _firing.hasPrimaryHandWeaponLocal = false;
-        _firing.primaryGripConfidence = 0.0f;
         _visuals.lastPublishedHandWorld = {};
         _visuals.hasLastPublishedHandWorld = {};
         _visuals.lastRenderedWeaponWorld = {};
         _visuals.hasLastRenderedWeaponWorld = false;
         _visuals.weaponHandoff = {};
+        _visuals.firingHandoff = {};
+        _holdingMirrorPlane = {};
+        _holdingMirrorFormID = 0;
+        _holdingMirrorMelee = false;
+        _holdingNativeRight = {};
+        _holdingLeft = {};
+        _holdingHasNative = false;
+        _holdingHasLeft = false;
+        _retainedWeaponWorld = {};
         _recoil.ticket.invalidate();
-        resetLockedHandVisualLerp();
     }
 
     bool TwoHandedGrip::ownsWeaponTransform() const
@@ -906,6 +886,7 @@ namespace rock
 
     void TwoHandedGrip::transitionToInactive(bool publishRestoredWeaponTransform)
     {
+        const bool wasActive = _session.state != TwoHandedState::Inactive;
         _firing.transferredPrimaryGrip = {};
         clearDynamicSupportAcquisition("transition-to-inactive", true);
         clearWeaponPoseHandoffBlend("transition-to-inactive", true);
@@ -984,7 +965,9 @@ namespace rock
         _firing.leftDampedFollowFrame = {};
         clearLeftFiringSupportReleaseReturn("grip-released");
 
-        ROCK_LOG_INFO(Weapon, "TwoHandedGrip: grip released");
+        if (wasActive) {
+            ROCK_LOG_INFO(Weapon, "TwoHandedGrip: grip released");
+        }
     }
 
     void TwoHandedGrip::updateGripping(RE::NiNode* weaponNode, float dt)
