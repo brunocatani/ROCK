@@ -1732,13 +1732,14 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool shouldDeferFiringHandActivateForManualScope(const RE::InputEvent* event)
         {
-            if (!g_rockConfig.rockEnableImmersiveScopes &&
-                !physical_reload_input::nativeActivationPriority(weaponRouting().leftFiring))
+            const auto routing = weaponRouting();
+            const bool slotOneOwnsPrimary = routing.slotOneEquipped && !routing.slotOneLeft;
+            if (!slotOneOwnsPrimary && !g_rockConfig.rockEnableImmersiveScopes &&
+                !physical_reload_input::nativeActivationPriority(routing.leftFiring))
                 return false;
             const bool eventMatched = isActivateReloadEvent(event);
             const bool primaryHandEvent = eventMatched && isPrimaryWandInputEvent(event);
             constexpr bool primaryHandIsLeft = false;
-            const auto routing = weaponRouting();
             return input_remap_policy::shouldDeferFiringHandActivateForManualScope(
                 input_remap_policy::ManualScopeActivateInput{
                     .rawInputCaptureAvailable = s_hooksInstalled.load(std::memory_order_acquire),
@@ -1746,7 +1747,7 @@ namespace rock::input_remap_runtime
                     .menuInputActive = isInputBlockingMenuActive(),
                     .weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire),
                     .primaryHandEvent = primaryHandEvent,
-                    .firingHandIsPrimaryHand = routing.slotZeroReloadsWith(primaryHandIsLeft),
+                    .firingHandIsPrimaryHand = routing.slotZeroReloadsWith(primaryHandIsLeft) || slotOneOwnsPrimary,
                     .eventMatched = eventMatched,
                 });
         }
@@ -2132,18 +2133,27 @@ namespace rock::input_remap_runtime
                 : ActivateTarget::Unavailable;
             bool nativeActivation = boundUse ||
                 input_remap_policy::shouldPrioritizeNativeActivation(target, isTakeEquipHandEngaged(primaryHandEvent));
-            if (!boundUse &&
-                (g_rockConfig.rockEnableImmersiveScopes || physical_reload_input::nativeActivationPriority(false)) &&
-                gameplayActivation && primaryHandEvent && weaponDrawn && !weaponRouting().leftFiring &&
+            const auto routing = weaponRouting();
+            const bool slotOneOwnsPrimary = routing.slotOneEquipped && !routing.slotOneLeft;
+            if (!boundUse && gameplayActivation && primaryHandEvent && weaponDrawn &&
                 s_hooksInstalled.load(std::memory_order_acquire)) {
-                const auto* button = inputEvent->As<RE::ButtonEvent>();
-                if (button && button->QJustPressed()) {
-                    manual_scope_input_policy::beginPrimaryActivateGesture(s_manualScopeInputState, nativeActivation);
+                manual_scope_input_policy::RuntimeState* primaryScopeState = nullptr;
+                if (!routing.leftFiring &&
+                    (g_rockConfig.rockEnableImmersiveScopes || physical_reload_input::nativeActivationPriority(false))) {
+                    primaryScopeState = &s_manualScopeInputState;
+                } else if (slotOneOwnsPrimary && g_rockConfig.rockEnableImmersiveScopes) {
+                    primaryScopeState = &s_slotOneScopeInputState;
                 }
-                // Keep the first consumer's decision even if the wand target
-                // changes between native dispatch and the raw frame update.
-                nativeActivation = s_manualScopeInputState.primaryPressUsesNative &&
-                    s_manualScopeInputState.state != manual_scope_input_policy::State::BlockedUntilRelease;
+                if (primaryScopeState) {
+                    const auto* button = inputEvent->As<RE::ButtonEvent>();
+                    if (button && button->QJustPressed()) {
+                        manual_scope_input_policy::beginPrimaryActivateGesture(*primaryScopeState, nativeActivation);
+                    }
+                    // Keep the first consumer's decision even if the wand target
+                    // changes between native dispatch and the raw frame update.
+                    nativeActivation = primaryScopeState->primaryPressUsesNative &&
+                        primaryScopeState->state != manual_scope_input_policy::State::BlockedUntilRelease;
+                }
             }
 
             if (!nativeActivation && shouldDeferFiringHandActivateForManualScope(inputEvent)) {
@@ -3656,12 +3666,20 @@ namespace rock::input_remap_runtime
         const bool gameplayAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire);
         const bool menuActive = isInputBlockingMenuActive();
         const bool weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire);
-        const bool nativeActivationTarget =
-            (!physicalGesture || physical_reload_input::nativeActivationPriority(firingHandIsLeft)) &&
-            gameplayAllowed && !menuActive && weaponDrawn && !firingHandIsLeft && rightAcceptState.pressed &&
-            s_manualScopeInputState.state == manual_scope_input_policy::State::Idle &&
+        const auto leftLowerTag = functionTag(true, button_layout_policy::Slot::LowerFace);
+        const auto rightLowerTag = functionTag(false, button_layout_policy::Slot::LowerFace);
+        const bool primaryRightAcceptPressed = (!firingHandIsLeft && rightAcceptState.pressed) ||
+            (routing.slotOneEquipped && !routing.slotOneLeft && slotOneAccept.pressed);
+        const bool primaryUseTarget = gameplayAllowed && !menuActive && weaponDrawn && primaryRightAcceptPressed &&
             input_remap_policy::shouldPrioritizeNativeActivation(classifyActivateTarget(true),
                 isTakeEquipHandEngaged(true));
+        const bool nativeActivationTarget =
+            (!physicalGesture || physical_reload_input::nativeActivationPriority(firingHandIsLeft)) &&
+            primaryUseTarget && !firingHandIsLeft && rightAcceptState.pressed &&
+            s_manualScopeInputState.state == manual_scope_input_policy::State::Idle;
+        const bool slotOneNativeActivationTarget = primaryUseTarget && routing.slotOneEquipped &&
+            !routing.slotOneLeft && slotOneAccept.pressed &&
+            s_slotOneScopeInputState.state == manual_scope_input_policy::State::Idle;
 
         const auto toManualButtonState = [](const RawButtonState& state) {
             return manual_scope_input_policy::ButtonState{
@@ -3682,15 +3700,21 @@ namespace rock::input_remap_runtime
                 .immersiveScopesEnabled = g_rockConfig.rockEnableImmersiveScopes || physicalGesture,
                 .leftButton = toManualButtonState(leftAcceptState),
                 .rightButton = toManualButtonState(rightAcceptState),
-                .leftTag = functionTag(true, button_layout_policy::Slot::LowerFace),
-                .rightTag = functionTag(false, button_layout_policy::Slot::LowerFace),
+                .leftTag = leftLowerTag,
+                .rightTag = rightLowerTag,
                 .deltaSeconds = deltaSeconds,
                 .holdSeconds = bindingHoldSeconds(function_binding_policy::Function::Scope),
             });
         manual_scope_input_policy::Decision slotOne{};
         if (routing.slotOneEquipped && !g_rockConfig.rockEnableImmersiveScopes) {
-            // Vanilla scopes: slot 1 keeps its reload on press.
-            if (slotOneAccept.available && slotOneAccept.pressed && gameplayAllowed && weaponDrawn && !menuActive)
+            // Vanilla scopes: slot 1 keeps its reload on press, yielding right A
+            // to native activation targets and respecting explicit function tags.
+            const auto slotOneTag = routing.slotOneLeft ? leftLowerTag : rightLowerTag;
+            const bool allowSlotOneReload = slotOneTag == function_binding_policy::Function::Count
+                ? !slotOneNativeActivationTarget
+                : slotOneTag == function_binding_policy::Function::Reload;
+            if (slotOneAccept.available && slotOneAccept.pressed && gameplayAllowed && weaponDrawn && !menuActive &&
+                allowSlotOneReload)
                 (void)native_secondary_actions::requestReload();
         } else if (routing.slotOneEquipped) {
             const auto slotOneButton = toManualButtonState(slotOneAccept);
@@ -3701,8 +3725,11 @@ namespace rock::input_remap_runtime
                     .menuInputActive = menuActive,
                     .weaponDrawn = weaponDrawn,
                     .firingHandIsLeft = routing.slotOneLeft,
+                    .nativeActivationTarget = slotOneNativeActivationTarget,
                     .leftButton = routing.slotOneLeft ? slotOneButton : manual_scope_input_policy::ButtonState{},
                     .rightButton = routing.slotOneLeft ? manual_scope_input_policy::ButtonState{} : slotOneButton,
+                    .leftTag = leftLowerTag,
+                    .rightTag = rightLowerTag,
                     .deltaSeconds = deltaSeconds,
                     .holdSeconds = bindingHoldSeconds(function_binding_policy::Function::Scope),
                 });
