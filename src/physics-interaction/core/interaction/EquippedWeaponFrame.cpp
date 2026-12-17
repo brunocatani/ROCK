@@ -2566,9 +2566,11 @@ namespace rock
             setRightFiringWeaponOwnership(w.hknp, rightHandWeaponAuthorityActive, prepared.rightHandWeaponEquipped);
         }
         const bool rightPartGripActive = gripUpdateResult.after.right.partGripActive;
-        if (rightPartGripActive != gripUpdateResult.before.right.partGripActive) {
+        // Compare against beginEquippedWeaponFrame's state, not gripUpdateResult.before:
+        // a transferred grip starts before TwoHandedGrip::update() captures before.
+        if (rightPartGripActive != prepared.rightPartGripActive) {
             setWeaponHandSuppression(w.hknp, false, WeaponHandReason::Grip, rightPartGripActive,
-                g_rockConfig.rockGrabReleaseHandCollisionDelaySeconds);
+                prepared.rightPartGripActive ? g_rockConfig.rockGrabReleaseHandCollisionDelaySeconds : 0.0f);
         }
 
         /*
