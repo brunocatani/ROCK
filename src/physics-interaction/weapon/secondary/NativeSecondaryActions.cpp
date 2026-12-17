@@ -274,10 +274,15 @@ namespace rock::native_secondary_actions
             ~Scope() { t_context = previous; }
         };
 
-        bool same(const State& s, const View& view)
+        bool sameEquippedData(const State& s, const View& view)
         {
             return view.weapon && view.weapon == s.item.object && view.instance == s.item.instanceData.get() &&
-                view.data == s.data && view.root == s.model.get();
+                view.data == s.data;
+        }
+
+        bool same(const State& s, const View& view)
+        {
+            return sameEquippedData(s, view) && view.root == s.model.get();
         }
 
         void releaseModelGraphs(State& s, bool restore)
@@ -1042,7 +1047,8 @@ namespace rock::native_secondary_actions
 
         void attackState(State& s, std::uint32_t value)
         {
-            if (same(s, native_hand_equipment::equippedViews()[1]))
+            const auto view = native_hand_equipment::equippedViews()[1];
+            if (value == 0 ? sameEquippedData(s, view) : same(s, view))
                 native<void (*)(RE::Actor*, std::uint32_t, std::uint32_t)>(0xE51910)(f4vr::getPlayer(), 1, value);
         }
 
@@ -1063,7 +1069,7 @@ namespace rock::native_secondary_actions
             // loop outlives its weapon.
             const auto view = native_hand_equipment::equippedViews()[1];
             std::uint32_t value{};
-            if (!same(s, view) || !view.data ||
+            if (!sameEquippedData(s, view) || !view.data ||
                 !native_memory::tryReadField(reinterpret_cast<void*>(view.data), 0x38, value) || value - 0xFu >= 3u)
                 return;
             attackState(s, 0);
@@ -1658,13 +1664,17 @@ namespace rock::native_secondary_actions
             // a suppressed or stale trigger never freezes a reload, drops its
             // reloadComplete/reloadEnd, or cuts its sounds.
             if (s.reload) {
-                s.reload = false;
-                if (!menu && !s.reloading && dispatch(s, RE::DEFAULT_OBJECT::kActionReload)) {
-                    s.reloading = true;
-                    (void)s.trigger.cancel();
+                if (menu || s.reloading) {
+                    s.reload = false;
+                } else if (!s.drawing) {
+                    s.reload = false;
+                    if (dispatch(s, RE::DEFAULT_OBJECT::kActionReload)) {
+                        s.reloading = true;
+                        (void)s.trigger.cancel();
+                    }
                 }
             }
-            if (allowed && fresh && s.trigger.wantsStart() && !s.reloading) {
+            if (allowed && fresh && s.trigger.wantsStart() && !s.reloading && !s.drawing) {
                 if (data->ammo && !loaded(view) && !data->flags.any(RE::WEAPON_FLAGS::kChargingReload)) {
                     if (emptyTrigger(s))
                         s.trigger.accepted(false);
