@@ -326,4 +326,20 @@ int main()
         control::reset();
         control::gameMask(true, 0);
     }
+    {
+        // A short bound Scope press that releases before the frame tick must not
+        // misfire as Reload or leave the state machine stuck in ScopeHeld.
+        manual_scope_input_policy::RuntimeState scope;
+        manual_scope_input_policy::Input in;
+        in.gameplayInputAllowed = true;
+        in.weaponDrawn = true;
+        in.firingHandIsLeft = false;
+        in.immersiveScopesEnabled = true;
+        in.rightButton = { .available = true, .held = false, .pressed = true, .released = true };
+        in.rightTag = function_binding_policy::Function::Scope;
+        const auto decision = manual_scope_input_policy::update(scope, in);
+        assert(!decision.dispatchReload);
+        assert(!decision.scopeRequested);
+        assert(decision.state == manual_scope_input_policy::State::Idle);
+    }
 }

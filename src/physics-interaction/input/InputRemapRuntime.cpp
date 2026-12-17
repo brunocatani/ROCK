@@ -263,6 +263,16 @@ namespace rock::input_remap_runtime
         using NativeJumpShouldHandleEvent_t = bool (*)(void*, const RE::InputEvent*);
         using QuickContainerInputEventHandler_t = void (*)(void*, RE::InputEvent*);
 
+        constexpr std::uint8_t kNoFunctionTag = static_cast<std::uint8_t>(function_binding_policy::Function::Count);
+        constexpr std::array<int, button_layout_policy::kSlotCount> kSlotOpenVrBits = {
+            button_layout_policy::kTriggerBit,
+            button_layout_policy::kGripBit,
+            button_layout_policy::kLowerFaceBit,
+            button_layout_policy::kUpperFaceBit,
+            button_layout_policy::kStickBit,
+        };
+        static_assert(button_layout_policy::kSlotCount == 5);
+
         struct ControllerTracker
         {
             std::atomic<std::uint64_t> rawPressed{ 0 };
@@ -270,6 +280,11 @@ namespace rock::input_remap_runtime
             std::atomic<std::uint64_t> pressedEdges{ 0 };
             std::atomic<std::uint64_t> releasedEdges{ 0 };
             std::atomic<std::uint64_t> rearmPressedMask{ 0 };
+            // Function tag latched when a slot's press edge is recorded so a
+            // press+release before the frame tick keeps its bound function.
+            std::array<std::atomic<std::uint8_t>, button_layout_policy::kSlotCount> pressedFunctionTags{
+                kNoFunctionTag, kNoFunctionTag, kNoFunctionTag, kNoFunctionTag, kNoFunctionTag
+            };
             // Last raw analog trigger (Axis1) sample; feeds the left-hand
             // fire remap which presents it on the other wand's state.
             std::atomic<float> triggerAxisX{ 0.0f };
@@ -1073,6 +1088,11 @@ namespace rock::input_remap_runtime
         {
             tracker.pressedEdges.fetch_and(~mask, std::memory_order_acq_rel);
             tracker.releasedEdges.fetch_and(~mask, std::memory_order_acq_rel);
+            for (std::size_t slot = 0; slot < button_layout_policy::kSlotCount; ++slot) {
+                if ((mask & button_layout_policy::bit(kSlotOpenVrBits[slot])) != 0) {
+                    tracker.pressedFunctionTags[slot].store(kNoFunctionTag, std::memory_order_release);
+                }
+            }
         }
 
         void captureControllerState(vr::TrackedDeviceIndex_t deviceIndex, vr::VRControllerState_t* state,
@@ -1087,7 +1107,8 @@ namespace rock::input_remap_runtime
                 return;
             }
 
-            auto& tracker = s_controllers[controllerIndex(hand)];
+            const std::size_t handIndex = controllerIndex(hand);
+            auto& tracker = s_controllers[handIndex];
             const std::uint64_t rawPressed = state->ulButtonPressed;
             const std::uint64_t rawTouched = state->ulButtonTouched;
             std::uint64_t axes{};
@@ -1109,6 +1130,17 @@ namespace rock::input_remap_runtime
             const auto rawTransition =
                 input_remap_policy::evaluateEdgeTransition(hadPrevious, previousRawPressed, rawPressed);
             if (hadPrevious) {
+                if (rawTransition.pressedEdges != 0) {
+                    const bool identityBindings = s_functionBindingsIdentity.load(std::memory_order_acquire);
+                    for (std::size_t slot = 0; slot < button_layout_policy::kSlotCount; ++slot) {
+                        if ((rawTransition.pressedEdges & button_layout_policy::bit(kSlotOpenVrBits[slot])) != 0) {
+                            const std::uint8_t tag = identityBindings
+                                ? kNoFunctionTag
+                                : s_functionTags[handIndex][slot].load(std::memory_order_acquire);
+                            tracker.pressedFunctionTags[slot].store(tag, std::memory_order_release);
+                        }
+                    }
+                }
                 tracker.pressedEdges.fetch_or(rawTransition.pressedEdges, std::memory_order_acq_rel);
                 tracker.releasedEdges.fetch_or(rawTransition.releasedEdges, std::memory_order_acq_rel);
             }
@@ -3413,7 +3445,12 @@ namespace rock::input_remap_runtime
                 s_functionPadLatches = {};
                 for (auto& hand : s_functionTags) {
                     for (auto& tag : hand) {
-                        tag.store(static_cast<std::uint8_t>(fb::Function::Count), std::memory_order_release);
+                        tag.store(kNoFunctionTag, std::memory_order_release);
+                    }
+                }
+                for (auto& tracker : s_controllers) {
+                    for (auto& tag : tracker.pressedFunctionTags) {
+                        tag.store(kNoFunctionTag, std::memory_order_release);
                     }
                 }
                 for (auto& presented : s_functionsPresented) {
@@ -3666,8 +3703,29 @@ namespace rock::input_remap_runtime
         const bool gameplayAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire);
         const bool menuActive = isInputBlockingMenuActive();
         const bool weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire);
-        const auto leftLowerTag = functionTag(true, button_layout_policy::Slot::LowerFace);
-        const auto rightLowerTag = functionTag(false, button_layout_policy::Slot::LowerFace);
+        const auto consumePressedOrLiveFunctionTag = [](bool isLeft, button_layout_policy::Slot slot, bool pressed) {
+            const auto index = static_cast<std::size_t>(slot);
+            if (s_functionBindingsIdentity.load(std::memory_order_acquire) ||
+                index >= button_layout_policy::kSlotCount) {
+                return function_binding_policy::Function::Count;
+            }
+            if (pressed) {
+                const auto latched = s_controllers[isLeft ? 0 : 1].pressedFunctionTags[index].exchange(
+                    kNoFunctionTag, std::memory_order_acq_rel);
+                if (latched < function_binding_policy::kFunctionCount) {
+                    return static_cast<function_binding_policy::Function>(latched);
+                }
+            }
+            return functionTag(isLeft, slot);
+        };
+        const bool leftLowerPressed =
+            leftAcceptState.pressed || (routing.slotOneEquipped && routing.slotOneLeft && slotOneAccept.pressed);
+        const bool rightLowerPressed =
+            rightAcceptState.pressed || (routing.slotOneEquipped && !routing.slotOneLeft && slotOneAccept.pressed);
+        const auto leftLowerTag =
+            consumePressedOrLiveFunctionTag(true, button_layout_policy::Slot::LowerFace, leftLowerPressed);
+        const auto rightLowerTag =
+            consumePressedOrLiveFunctionTag(false, button_layout_policy::Slot::LowerFace, rightLowerPressed);
         const bool primaryRightAcceptPressed = (!firingHandIsLeft && rightAcceptState.pressed) ||
             (routing.slotOneEquipped && !routing.slotOneLeft && slotOneAccept.pressed);
         const bool primaryUseTarget = gameplayAllowed && !menuActive && weaponDrawn && primaryRightAcceptPressed &&

@@ -172,7 +172,14 @@ namespace rock::manual_scope_input_policy
             const auto& button = buttonForHand(input, left);
             const auto tag = left ? input.leftTag : input.rightTag;
             if (tag != Function::Count && button.available && button.pressed) {
+                const bool releasedBeforeTick = button.released || !button.held;
                 if (tag == Function::Scope && input.immersiveScopesEnabled) {
+                    if (releasedBeforeTick) {
+                        finishGesture(state);
+                        decision.state = state.state;
+                        decision.reason = "bound-scope-released";
+                        return decision;
+                    }
                     state.state = State::ScopeHeld;
                     state.heldSeconds = 0.0f;
                     state.gestureHandIsLeft = left;
@@ -182,13 +189,21 @@ namespace rock::manual_scope_input_policy
                     return decision;
                 }
                 if (tag == Function::Use && !left) {
-                    state.state = State::NativeActivation;
-                    state.gestureHandIsLeft = false;
+                    if (releasedBeforeTick) {
+                        finishGesture(state);
+                    } else {
+                        state.state = State::NativeActivation;
+                        state.gestureHandIsLeft = false;
+                    }
                     decision.state = state.state;
                     decision.reason = "bound-use";
                     return decision;
                 }
-                blockUntilRelease(state);
+                if (releasedBeforeTick) {
+                    finishGesture(state);
+                } else {
+                    blockUntilRelease(state);
+                }
                 decision.dispatchReload = tag == Function::Reload;
                 decision.state = state.state;
                 decision.reason = tag == Function::Reload ? "bound-reload" : "bound-other";
