@@ -221,11 +221,6 @@ namespace rock::provider::runtime
 
     std::mutex s_offhandReservationMutex;
     OffhandReservationSlot s_offhandReservationSlot{};
-    std::atomic<std::uint64_t> s_offhandReservationOwner{ 0 };
-    std::atomic<std::uint64_t> s_offhandReservationExpiry{ 0 };
-    std::atomic<std::uint32_t> s_offhandReservationHand{ static_cast<std::uint32_t>(api::Hand::None) };
-    std::atomic<std::uint32_t> s_offhandReservation{ static_cast<std::uint32_t>(
-        api::grab::HandReservationKind::Normal) };
 
     // ROCK's runtime firing hand (left-hand fire); published each frame by
     // PhysicsInteraction so primary/offhand resolution tracks who fires.
@@ -777,18 +772,17 @@ namespace rock::provider::runtime
 
     std::uint64_t currentProviderFrameIndex() { return s_frameClock.leaseBoundary(); }
 
-    void publishOffhandReservationLocked(const OffhandReservationSlot& slot)
-    {
-        s_offhandReservationOwner.store(slot.ownerToken, std::memory_order_release);
-        s_offhandReservation.store(static_cast<std::uint32_t>(slot.reservation), std::memory_order_release);
-        s_offhandReservationHand.store(static_cast<std::uint32_t>(slot.hand), std::memory_order_release);
-        s_offhandReservationExpiry.store(slot.expiresAfterFrame, std::memory_order_release);
-    }
-
     void clearOffhandReservationLocked()
     {
         s_offhandReservationSlot = {};
-        publishOffhandReservationLocked(s_offhandReservationSlot);
+    }
+
+    api::grab::HandReservationKind currentHandReservationLocked(const api::Hand hand)
+    {
+        if (s_offhandReservationSlot.ownerToken == 0 || s_offhandReservationSlot.hand != hand) {
+            return api::grab::HandReservationKind::Normal;
+        }
+        return s_offhandReservationSlot.reservation;
     }
 
     void pruneExpiredOffhandReservationLocked(const std::uint64_t frameIndex)
@@ -1664,7 +1658,6 @@ namespace rock::provider::runtime
             .skeletonGeneration = request.skeletonGeneration,
             .providerGeneration = request.providerGeneration,
         };
-        publishOffhandReservationLocked(s_offhandReservationSlot);
         return api::Status::Ok;
     }
 
@@ -1903,8 +1896,8 @@ namespace rock::provider
         {
             std::scoped_lock lock(s_offhandReservationMutex);
             pruneExpiredOffhandReservationLocked(snapshot.frameIndex);
+            snapshot.handReservation = currentHandReservationLocked(snapshot.offhandHand);
         }
-        snapshot.handReservation = currentHandReservation(snapshot.offhandHand);
 
         // Source keys resolve while this frame owns the live catalog; task
         // readers copy the published values without touching scene nodes.
@@ -2337,14 +2330,12 @@ namespace rock::provider
 
     api::grab::HandReservationKind currentHandReservation(const api::Hand hand)
     {
-        if (static_cast<api::Hand>(s_offhandReservationHand.load(std::memory_order_acquire)) != hand) {
+        if (hand != api::Hand::Left && hand != api::Hand::Right) {
             return api::grab::HandReservationKind::Normal;
         }
-        const auto expiry = s_offhandReservationExpiry.load(std::memory_order_acquire);
-        if (expiry != 0 && !provider_lease_policy::isActive(currentProviderFrameIndex(), expiry)) {
-            return api::grab::HandReservationKind::Normal;
-        }
-        return static_cast<api::grab::HandReservationKind>(s_offhandReservation.load(std::memory_order_acquire));
+        std::scoped_lock lock(s_offhandReservationMutex);
+        pruneExpiredOffhandReservationLocked(currentProviderFrameIndex());
+        return currentHandReservationLocked(hand);
     }
 
     void setEquippedWeaponFiringHandIsLeft(const bool isLeft)
