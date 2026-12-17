@@ -310,10 +310,14 @@ namespace rock::input_remap_runtime
         std::array<function_binding_policy::HandSample, 2> s_functionSamples{}; // Guarded.
         std::array<button_layout_policy::PadLatch, 2> s_functionPadLatches{};   // Guarded.
         std::atomic<bool> s_functionBindingsIdentity{ true };
-        std::atomic<bool> s_useTargetAvailable{ false }; // Frame thread -> readers.
+        std::atomic<bool> s_useTargetAvailable{ false };      // Frame thread -> readers.
+        std::atomic<bool> s_immersiveScopesEnabled{ false };  // Frame thread -> readers.
         std::array<std::array<std::atomic<std::uint8_t>, button_layout_policy::kSlotCount>, 2> s_functionTags{};
         std::array<std::atomic<std::uint32_t>, 2> s_functionsPresented{};
-        function_binding_policy::Bindings s_configuredBindings{};             // Guarded: the composer's.
+        function_binding_policy::Bindings s_configuredBindings{}; // Guarded: the composer's.
+        std::array<float, function_binding_policy::kFunctionCount> s_configuredBindingSeconds{}; // Guarded.
+        std::array<float, function_binding_policy::kFunctionCount> s_publishedBindingSeconds{};  // Frame thread only.
+        bool s_bindingSecondsPublished = false;                                                  // Frame thread only.
         // A primary Activate press stopped for a bound Reload or Scope: its release is stopped too.
         std::atomic<bool> s_stopPrimaryActivateUntilRelease{ false };
         std::atomic<bool> s_gameplayInputAllowed{ false };
@@ -970,15 +974,16 @@ namespace rock::input_remap_runtime
             if (!s_useTargetAvailable.load(std::memory_order_acquire)) {
                 context.eligible &= ~fb::functionBit(fb::Function::Use);
             }
-            if (!g_rockConfig.rockEnableImmersiveScopes || !s_weaponDrawn.load(std::memory_order_acquire)) {
+            if (!s_immersiveScopesEnabled.load(std::memory_order_acquire) ||
+                !s_weaponDrawn.load(std::memory_order_acquire)) {
                 context.eligible &= ~fb::functionBit(fb::Function::Scope);
             }
             context.seconds = steadySeconds();
-            context.gestureSeconds = g_rockConfig.rockBindingSeconds;
 
             std::array<fb::HandOutput, 2> output{};
             {
                 std::scoped_lock lock(s_functionBindingMutex);
+                context.gestureSeconds = s_configuredBindingSeconds;
                 // Trackpad regions latch at the press, as the layout's do.
                 auto& latch = s_functionPadLatches[side];
                 if ((physical.ulButtonPressed & layout::bit(layout::kStickBit)) == 0) {
@@ -3386,11 +3391,15 @@ namespace rock::input_remap_runtime
                 layout.identity() ? " (default)" : "");
         }
 
+        s_immersiveScopesEnabled.store(g_rockConfig.rockEnableImmersiveScopes, std::memory_order_release);
+
         namespace fb = function_binding_policy;
         {
             std::scoped_lock lock(s_functionBindingMutex);
-            // Reconfiguring drops the gestures in progress, so a reload of any other option keeps them. A
-            // binding's time is read every frame and needs no reconfiguring.
+            s_configuredBindingSeconds = g_rockConfig.rockBindingSeconds;
+            s_publishedBindingSeconds = g_rockConfig.rockBindingSeconds;
+            s_bindingSecondsPublished = true;
+            // Reconfiguring drops the gestures in progress, so a reload of any other option keeps them.
             if (firstPublication || resetGestures || s_configuredBindings != g_rockConfig.rockFunctionBindings) {
                 s_configuredBindings = g_rockConfig.rockFunctionBindings;
                 s_functionBindings.configure(g_rockConfig.rockFunctionBindings);
@@ -3452,6 +3461,13 @@ namespace rock::input_remap_runtime
     void setGameplayInputAllowed(bool allowed)
     {
         refreshBlockingInputContextFromControlMap();
+        s_immersiveScopesEnabled.store(g_rockConfig.rockEnableImmersiveScopes, std::memory_order_release);
+        if (!s_bindingSecondsPublished || s_publishedBindingSeconds != g_rockConfig.rockBindingSeconds) {
+            std::scoped_lock lock(s_functionBindingMutex);
+            s_configuredBindingSeconds = g_rockConfig.rockBindingSeconds;
+            s_publishedBindingSeconds = g_rockConfig.rockBindingSeconds;
+            s_bindingSecondsPublished = true;
+        }
         const bool wasAllowed = s_gameplayInputAllowed.exchange(allowed, std::memory_order_acq_rel);
         if (!allowed) {
             native_grenade_throw_runtime::cancel();
