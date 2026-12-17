@@ -29,9 +29,6 @@ namespace rock::native_secondary_actions
     // rendered pose, for a carrier that moves only its root, and the private
     // graph retires.
     void handOffModelPose() noexcept;
-    // Diagnostic: traces the next 3 s of a dispatched primary (index 0)
-    // reload, which a restored two-weapon save plays without animation.
-    void tracePrimaryReload() noexcept;
     // Called by the existing physical A/X arbiter, after UI suppression.
     bool requestReload() noexcept;
     // Uses the secondary item's native recoil and the existing physical-hand
