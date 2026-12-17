@@ -479,27 +479,15 @@ namespace rock::native_secondary_actions
             if (g_rockConfig.rockEmergencyDisableRecoil)
                 return;
             using namespace weapon_recoil_policy;
-            float percent = 100.0f;
-            switch (s.recoilFamily) {
-            case Family::Laser:
-                percent = g_rockConfig.rockLaserRecoilPercent;
-                break;
-            case Family::Pistol:
-                percent = g_rockConfig.rockPistolOneHandRecoilPercent;
-                break;
-            case Family::Rifle:
-                percent = g_rockConfig.rockRifleOneHandRecoilPercent;
-                break;
-            case Family::Shotgun:
-                percent = g_rockConfig.rockShotgunOneHandRecoilPercent;
-                break;
-            case Family::Heavy:
-                percent = g_rockConfig.rockHeavyOneHandRecoilPercent;
-                break;
-            default:
-                percent = g_rockConfig.rockDefaultOneHandRecoilPercent;
-                break;
-            }
+            const float percent = selectFamilyPercent(s.recoilFamily, true,
+                FamilyPercents{
+                    .laser = g_rockConfig.rockLaserRecoilPercent,
+                    .pistolOneHand = g_rockConfig.rockPistolOneHandRecoilPercent,
+                    .rifleOneHand = g_rockConfig.rockRifleOneHandRecoilPercent,
+                    .shotgunOneHand = g_rockConfig.rockShotgunOneHandRecoilPercent,
+                    .heavyOneHand = g_rockConfig.rockHeavyOneHandRecoilPercent,
+                    .defaultOneHand = g_rockConfig.rockDefaultOneHandRecoilPercent,
+                });
             const auto profile = selectProfile(f4vr::isInPowerArmor(), false, false);
             const auto gains = g_rockConfig.rockImmersiveRecoil ? effectiveGains(s.recoilFamily, profile, percent)
                                                                 : ProfileGains{ 1, 1 };

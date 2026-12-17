@@ -159,22 +159,8 @@ namespace rock::native_secondary_actions
                 if (trampoline.free_size() < 64)
                     return false;
                 for (std::size_t i = 0; i < calls.size(); ++i) {
-                    const auto address = REL::Offset(calls[i]).address();
-                    (void)trampoline.write_call<5>(address, hooks[i]);
-                    std::array<std::uint8_t, 5> call{};
-                    std::array<std::uint8_t, 14> relay{};
-                    std::int32_t displacement{};
-                    std::uintptr_t destination{};
-                    bool valid = native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(address), call.data(),
-                                     call.size()) &&
-                        call[0] == 0xE8;
-                    std::memcpy(&displacement, call.data() + 1, 4);
-                    valid = valid &&
-                        native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(address + 5 + displacement),
-                            relay.data(), relay.size());
-                    std::memcpy(&destination, relay.data() + 6, 8);
-                    constexpr std::array<std::uint8_t, 6> jump{ 0xFF, 0x25, 0, 0, 0, 0 };
-                    if (!valid || std::memcmp(relay.data(), jump.data(), jump.size()) || destination != hooks[i])
+                    (void)trampoline.write_call<5>(REL::Offset(calls[i]).address(), hooks[i]);
+                    if (!native_code::verifyTrampolineRedirect(calls[i], hooks[i]))
                         throw std::runtime_error("native recoil call redirect failed");
                 }
                 if (!FlushInstructionCache(GetCurrentProcess(), nullptr, 0))
@@ -356,24 +342,10 @@ namespace rock::native_secondary_actions
                 if (trampoline.free_size() < calls.size() * 14)
                     return false;
                 for (std::size_t i = 0; i < calls.size(); ++i) {
-                    const auto address = REL::Offset(calls[i]).address();
                     ++patched;
-                    (void)trampoline.write_call<5>(address, &variableCache);
-                    std::array<std::uint8_t, 5> call{};
-                    std::array<std::uint8_t, 14> relay{};
-                    std::int32_t displacement{};
-                    std::uintptr_t destination{};
-                    bool valid = native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(address), call.data(),
-                                     call.size()) &&
-                        call[0] == 0xE8;
-                    std::memcpy(&displacement, call.data() + 1, 4);
-                    valid = valid &&
-                        native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(address + 5 + displacement),
-                            relay.data(), relay.size());
-                    std::memcpy(&destination, relay.data() + 6, 8);
-                    constexpr std::array<std::uint8_t, 6> jump{ 0xFF, 0x25, 0, 0, 0, 0 };
-                    if (!valid || std::memcmp(relay.data(), jump.data(), jump.size()) ||
-                        destination != reinterpret_cast<std::uintptr_t>(&variableCache))
+                    (void)trampoline.write_call<5>(REL::Offset(calls[i]).address(), &variableCache);
+                    if (!native_code::verifyTrampolineRedirect(calls[i],
+                            reinterpret_cast<std::uintptr_t>(&variableCache)))
                         throw std::runtime_error("native variable cache redirect failed");
                 }
                 if (!FlushInstructionCache(GetCurrentProcess(), nullptr, 0))

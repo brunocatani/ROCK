@@ -250,25 +250,7 @@ namespace rock::native_secondary_model
 
         bool redirectMatches(const Patch& patch, std::uintptr_t target, bool branch) noexcept
         {
-            const auto address = REL::Offset(patch.rva).address();
-            std::array<std::uint8_t, 8> actual{};
-            if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(address), actual.data(),
-                    patch.length) ||
-                actual[0] != (branch ? 0xE9 : 0xE8))
-                return false;
-            for (std::size_t i = 5; i < patch.length; ++i)
-                if (actual[i] != 0x90)
-                    return false;
-            std::int32_t displacement = 0;
-            std::memcpy(&displacement, actual.data() + 1, 4);
-            const auto relay = address + 5 + displacement;
-            std::array<std::uint8_t, 14> code{};
-            std::uintptr_t destination = 0;
-            constexpr std::array<std::uint8_t, 6> indirectJump{ 0xFF, 0x25, 0, 0, 0, 0 };
-            if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(relay), code.data(), code.size()))
-                return false;
-            std::memcpy(&destination, code.data() + 6, 8);
-            return std::memcmp(code.data(), indirectJump.data(), 6) == 0 && destination == target;
+            return native_code::verifyTrampolineRedirect(patch.rva, target, branch ? 0xE9 : 0xE8, patch.length);
         }
     }
 

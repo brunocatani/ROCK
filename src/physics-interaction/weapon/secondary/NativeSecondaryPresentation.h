@@ -7,7 +7,6 @@
 #include <array>
 #include <cstdint>
 
-#include "RE/NetImmerse/NiAVObject.h"
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripPose.h"
 #include "physics-interaction/weapon/authored/HoldingGripMath.h"
 

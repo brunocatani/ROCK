@@ -136,6 +136,40 @@ namespace rock::weapon_recoil_policy
         return oneHanded ? oneHandPercent : twoHandPercent;
     }
 
+    struct FamilyPercents
+    {
+        float laser{ 100.0f };
+        float pistolOneHand{ 100.0f };
+        float pistolTwoHand{ 100.0f };
+        float rifleOneHand{ 100.0f };
+        float rifleTwoHand{ 100.0f };
+        float shotgunOneHand{ 100.0f };
+        float shotgunTwoHand{ 100.0f };
+        float heavyOneHand{ 100.0f };
+        float heavyTwoHand{ 100.0f };
+        float defaultOneHand{ 100.0f };
+        float defaultTwoHand{ 100.0f };
+    };
+
+    [[nodiscard]] inline constexpr float selectFamilyPercent(const Family family, const bool oneHanded,
+        const FamilyPercents& percents) noexcept
+    {
+        switch (family) {
+        case Family::Laser:
+            return percents.laser;
+        case Family::Pistol:
+            return selectHoldPercent(oneHanded, percents.pistolOneHand, percents.pistolTwoHand);
+        case Family::Rifle:
+            return selectHoldPercent(oneHanded, percents.rifleOneHand, percents.rifleTwoHand);
+        case Family::Shotgun:
+            return selectHoldPercent(oneHanded, percents.shotgunOneHand, percents.shotgunTwoHand);
+        case Family::Heavy:
+            return selectHoldPercent(oneHanded, percents.heavyOneHand, percents.heavyTwoHand);
+        default:
+            return selectHoldPercent(oneHanded, percents.defaultOneHand, percents.defaultTwoHand);
+        }
+    }
+
     // Percent has already been validated by ROCK's central settings loader.
     // A latched bipod is always 10% of the native kick. Armor retains its
     // fixed profile for non-lasers; lasers use their own strength in armor.

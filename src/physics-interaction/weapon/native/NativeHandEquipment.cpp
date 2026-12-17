@@ -745,24 +745,9 @@ namespace rock::native_hand_equipment
 
         bool callRedirectMatches(std::uintptr_t rva, std::uintptr_t destination, std::uint8_t opcode = 0xE8) noexcept
         {
-            const auto address = REL::Offset(rva).address();
-            std::array<std::uint8_t, 5> call{};
-            if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(address), call.data(),
-                    call.size()) ||
-                call[0] != opcode)
-                return false;
-            std::int32_t displacement = 0;
-            std::memcpy(&displacement, call.data() + 1, sizeof(displacement));
-            const auto stubAddress = address + 5 + displacement;
-            std::array<std::uint8_t, 14> stub{};
-            if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(stubAddress), stub.data(),
-                    stub.size()))
-                return false;
-            constexpr std::array<std::uint8_t, 6> jump{ 0xFF, 0x25, 0, 0, 0, 0 };
-            std::uintptr_t target = 0;
-            std::memcpy(&target, stub.data() + jump.size(), sizeof(target));
-            return std::memcmp(stub.data(), jump.data(), jump.size()) == 0 && target == destination &&
-                FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<const void*>(stubAddress), stub.size());
+            std::uintptr_t relayAddress = 0;
+            return native_code::verifyTrampolineRedirect(rva, destination, opcode, 5, &relayAddress) &&
+                FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<const void*>(relayAddress), 14);
         }
 
         struct Identity

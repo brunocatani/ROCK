@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <source_location>
 #include <span>
 
@@ -41,5 +42,48 @@ namespace rock::native_code
     {
         const auto text = REL::Module::get().segment(REL::Segment::text);
         return address >= text.address() && address < text.address() + text.size();
+    }
+
+    // True when the 5-byte relative call/jmp (and optional trailing 0x90 NOP
+    // padding up to `patchLength`, <= 8) at `moduleOffset` jumps to an F4SE
+    // trampoline `FF 25 00 00 00 00 <destination>` relay.
+    [[nodiscard]] inline bool verifyTrampolineRedirect(const std::uintptr_t moduleOffset,
+        const std::uintptr_t destination, const std::uint8_t opcode = 0xE8, const std::size_t patchLength = 5,
+        std::uintptr_t* outRelayAddress = nullptr,
+        const std::source_location& site = std::source_location::current()) noexcept
+    {
+        if (patchLength < 5 || patchLength > 8) {
+            return false;
+        }
+        const auto address = REL::Offset(moduleOffset).address();
+        std::array<std::uint8_t, 8> call{};
+        if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(address), call.data(), patchLength,
+                site) ||
+            call[0] != opcode) {
+            return false;
+        }
+        for (std::size_t i = 5; i < patchLength; ++i) {
+            if (call[i] != 0x90) {
+                return false;
+            }
+        }
+        std::int32_t displacement = 0;
+        std::memcpy(&displacement, call.data() + 1, sizeof(displacement));
+        const auto relayAddress = address + 5 + displacement;
+        std::array<std::uint8_t, 14> relay{};
+        if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(relayAddress), relay.data(),
+                relay.size(), site)) {
+            return false;
+        }
+        constexpr std::array<std::uint8_t, 6> indirectJump{ 0xFF, 0x25, 0, 0, 0, 0 };
+        std::uintptr_t target = 0;
+        std::memcpy(&target, relay.data() + indirectJump.size(), sizeof(target));
+        if (std::memcmp(relay.data(), indirectJump.data(), indirectJump.size()) != 0 || target != destination) {
+            return false;
+        }
+        if (outRelayAddress) {
+            *outRelayAddress = relayAddress;
+        }
+        return true;
     }
 }

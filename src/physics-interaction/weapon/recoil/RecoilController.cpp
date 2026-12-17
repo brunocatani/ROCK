@@ -35,31 +35,20 @@ namespace rock
         identity.nativePrimaryIsLeft = nativePrimaryIsLeft;
         identity.fullTwoHanded = fullTwoHanded;
         identity.oneHanded = _session.state != TwoHandedState::Gripping && _session.state != TwoHandedState::PartCarry;
-        switch (identity.family) {
-        case weapon_recoil_policy::Family::Laser:
-            identity.familyPercent = g_rockConfig.rockLaserRecoilPercent;
-            break;
-        case weapon_recoil_policy::Family::Pistol:
-            identity.familyPercent = weapon_recoil_policy::selectHoldPercent(identity.oneHanded,
-                g_rockConfig.rockPistolOneHandRecoilPercent, g_rockConfig.rockPistolTwoHandRecoilPercent);
-            break;
-        case weapon_recoil_policy::Family::Rifle:
-            identity.familyPercent = weapon_recoil_policy::selectHoldPercent(identity.oneHanded,
-                g_rockConfig.rockRifleOneHandRecoilPercent, g_rockConfig.rockRifleTwoHandRecoilPercent);
-            break;
-        case weapon_recoil_policy::Family::Shotgun:
-            identity.familyPercent = weapon_recoil_policy::selectHoldPercent(identity.oneHanded,
-                g_rockConfig.rockShotgunOneHandRecoilPercent, g_rockConfig.rockShotgunTwoHandRecoilPercent);
-            break;
-        case weapon_recoil_policy::Family::Heavy:
-            identity.familyPercent = weapon_recoil_policy::selectHoldPercent(identity.oneHanded,
-                g_rockConfig.rockHeavyOneHandRecoilPercent, g_rockConfig.rockHeavyTwoHandRecoilPercent);
-            break;
-        default:
-            identity.familyPercent = weapon_recoil_policy::selectHoldPercent(identity.oneHanded,
-                g_rockConfig.rockDefaultOneHandRecoilPercent, g_rockConfig.rockDefaultTwoHandRecoilPercent);
-            break;
-        }
+        identity.familyPercent = weapon_recoil_policy::selectFamilyPercent(identity.family, identity.oneHanded,
+            weapon_recoil_policy::FamilyPercents{
+                .laser = g_rockConfig.rockLaserRecoilPercent,
+                .pistolOneHand = g_rockConfig.rockPistolOneHandRecoilPercent,
+                .pistolTwoHand = g_rockConfig.rockPistolTwoHandRecoilPercent,
+                .rifleOneHand = g_rockConfig.rockRifleOneHandRecoilPercent,
+                .rifleTwoHand = g_rockConfig.rockRifleTwoHandRecoilPercent,
+                .shotgunOneHand = g_rockConfig.rockShotgunOneHandRecoilPercent,
+                .shotgunTwoHand = g_rockConfig.rockShotgunTwoHandRecoilPercent,
+                .heavyOneHand = g_rockConfig.rockHeavyOneHandRecoilPercent,
+                .heavyTwoHand = g_rockConfig.rockHeavyTwoHandRecoilPercent,
+                .defaultOneHand = g_rockConfig.rockDefaultOneHandRecoilPercent,
+                .defaultTwoHand = g_rockConfig.rockDefaultTwoHandRecoilPercent,
+            });
         if (identity.profile == weapon_recoil_policy::Profile::Bipod ||
             (identity.profile == weapon_recoil_policy::Profile::PowerArmor &&
                 identity.family != weapon_recoil_policy::Family::Laser)) {

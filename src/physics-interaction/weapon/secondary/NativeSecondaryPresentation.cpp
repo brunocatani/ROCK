@@ -34,6 +34,7 @@
 #include "physics-interaction/weapon/secondary/NativeSecondaryActions.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryMelee.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryPose.h"
+#include "physics-interaction/VectorMath.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryPoseTransport.h"
 #include "rock_support/Fo4VrRuntime.h"
 
@@ -582,7 +583,6 @@ namespace rock::native_secondary_presentation
             s_state.dropGrip = {};
             s_state.traceFrame = false;
             clearClaims();
-            restoreBody(view);
             if (auto* attachment = currentAttachment(view); s_state.ownsLocal && attachment) {
                 attachment->local = s_state.originalLocal;
                 f4vr::updateTransformsDown(attachment, true);
@@ -604,15 +604,10 @@ namespace rock::native_secondary_presentation
             if (!attachment || !attachment->parent || !usable(attachment->parent->world))
                 return false;
             if (nativePass && usable(attachment->world)) {
-                const auto difference = attachment->world.translate - s_state.targetWorld.translate;
                 s_state.maxOverwriteDistance = (std::max)(s_state.maxOverwriteDistance,
-                    std::sqrt(difference.x * difference.x + difference.y * difference.y + difference.z * difference.z));
-                float trace = 0;
-                for (int i = 0; i < 3; ++i)
-                    for (int j = 0; j < 3; ++j)
-                        trace += attachment->world.rotate.entry[i][j] * s_state.targetWorld.rotate.entry[i][j];
+                    vector_math::length(attachment->world.translate - s_state.targetWorld.translate));
                 s_state.maxOverwriteAngle = (std::max)(s_state.maxOverwriteAngle,
-                    std::acos(std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f)) * 57.2957795f);
+                    transform_math::rotationDeltaDegrees(attachment->world.rotate, s_state.targetWorld.rotate));
                 ++s_state.nativeRepairs;
             }
             // Native animation/OMOD output owns descendants' evaluated worlds.
@@ -985,7 +980,7 @@ namespace rock::native_secondary_presentation
                 s_state.frame);
             return "placement-stale";
         }
-        if (grip.role == loose_weapon_authored_grab_policy::Role::None || !grip.weaponFormId)
+        if (!grip.weaponFormId)
             return "grip-unset";
         if (grip.fingerMask != 0x7FFFu)
             return "fingers-incomplete";

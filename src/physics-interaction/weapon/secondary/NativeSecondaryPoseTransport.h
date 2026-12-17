@@ -18,11 +18,7 @@ namespace rock::native_secondary_pose_transport
     inline Quality inspect(const RE::NiTransform& pose) noexcept
     {
         Quality out;
-        out.finite = std::isfinite(pose.scale) && std::isfinite(pose.translate.x) && std::isfinite(pose.translate.y) &&
-            std::isfinite(pose.translate.z);
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                out.finite &= std::isfinite(pose.rotate.entry[r][c]);
+        out.finite = transform_math::isFiniteTransform(pose);
         const auto& m = pose.rotate.entry;
         out.determinant = double(m[0][0]) * (double(m[1][1]) * m[2][2] - double(m[1][2]) * m[2][1]) -
             double(m[0][1]) * (double(m[1][0]) * m[2][2] - double(m[1][2]) * m[2][0]) +
