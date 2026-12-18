@@ -7,6 +7,7 @@
 #include "physics-interaction/hand/HandGrabFingerPoseApply.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
 #include "physics-interaction/hand/HandGrabHeldBodyMotion.h"
+#include "physics-interaction/native/NativeMemory.h"
 
 namespace rock
 {

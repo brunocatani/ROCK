@@ -311,7 +311,7 @@
         return api::Status::Ok;
     }
 
-    api::Status getHandTargetDetails(std::uint64_t ownerToken,
+    api::Status getHandTargetDetails(std::uint64_t /*ownerToken*/,
         api::Hand hand, api::grab::HandTargetDetails& out)
     {
         out = {};

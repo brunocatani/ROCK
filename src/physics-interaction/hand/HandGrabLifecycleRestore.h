@@ -62,7 +62,7 @@ namespace rock::hand_grab_internal
                 return true;
             }
             if (auto* node = current->IsNode()) {
-                for (std::uint32_t i = 0; i < node->children.size(); ++i) {
+                for (decltype(node->children.size()) i = 0; i < node->children.size(); ++i) {
                     if (auto* child = node->children[i].get()) {
                         stack.push_back(child);
                     }

@@ -86,9 +86,9 @@ namespace rock
             const TwoHandedGrip& _twoHandedGrip;
             const WeaponCollision& _weaponCollision;
             const WeaponCollision& _secondaryWeaponCollision;
-            const DynamicHandCollision& _dynamicHandCollision;
-            const DynamicWeaponCollision& _dynamicWeaponCollision;
-            const DynamicWeaponCollision& _secondaryDynamicWeaponCollision;
+            const DynamicHandCollisionRuntime& _dynamicHandCollision;
+            const DynamicWeaponCollisionRuntime& _dynamicWeaponCollision;
+            const DynamicWeaponCollisionRuntime& _secondaryDynamicWeaponCollision;
             const BodyBoneColliderSet& _bodyBoneColliders;
             skeleton_bone_debug_math::DebugSkeletonBoneMode skeletonBoneMode{};
             skeleton_bone_debug_math::DebugSkeletonBoneSource skeletonBoneSource{};
@@ -295,7 +295,7 @@ namespace rock
 
             bool tryResolveBodyPosition(std::uint32_t bodyId, RE::NiPoint3& outPosition) const
             {
-                if (!hknp || bodyId == INVALID_CONTACT_BODY_ID || bodyId == INVALID_BODY_ID) {
+                if (!hknp || bodyId == interaction_observers::Access::kInvalidContactBodyId || bodyId == INVALID_BODY_ID) {
                     return false;
                 }
                 return havok_runtime::tryGetBodyCenterWorld(hknp, RE::hknpBodyId{ bodyId }, outPosition);

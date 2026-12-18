@@ -72,6 +72,7 @@ namespace rock::provider::runtime
     {
         std::uint64_t token{};
         std::uint32_t providerGeneration{};
+        bool revoked{};
         InterfaceBinding interfaces[13]{};
         char modName[64]{};
     };
@@ -158,9 +159,17 @@ namespace rock::provider::runtime
         return nullptr;
     }
 
-    rock::api::Status validateRegisteredOwnerLocked(std::uint64_t owner)
+    rock::api::Status validateRegisteredOwnerLocked(std::uint64_t owner,
+        OwnerAccess access = OwnerAccess::Active)
     {
-        return findConsumerSlotLocked(owner) ? rock::api::Status::Ok : rock::api::Status::OwnerNotRegistered;
+        const auto* slot = findConsumerSlotLocked(owner);
+        if (!slot) {
+            return rock::api::Status::OwnerNotRegistered;
+        }
+        if (access == OwnerAccess::Active && slot->revoked) {
+            return rock::api::Status::OwnerRevoked;
+        }
+        return rock::api::Status::Ok;
     }
 
     void clearInteractionCommandsForOwnerLocked(std::uint64_t, rock::api::grab::InteractionFailure) {}
@@ -174,6 +183,7 @@ namespace rock::provider::runtime
     void clearWeaponPartDrivesForOwnerLocked(std::uint64_t) {}
     void clearAutomaticReloadBlockForOwner(std::uint64_t) noexcept {}
     void clearChamberMarkersForOwner(std::uint64_t) {}
+    void clearCounterPresentationsForOwner(std::uint64_t) {}
 
     void clearNativeAnimationAuthorityForOwnerLocked(std::uint64_t) {}
 
@@ -186,6 +196,51 @@ namespace rock::provider::runtime
     bool clearHandVisualAuthorityForOwner(std::uint64_t, rock::api::Hand, bool) { return true; }
 
     void clearNativeAnimationRuntimePublicationForOwner(std::uint64_t) {}
+
+    void clearOwnerOwnedSubsystems(std::uint64_t ownerToken, api::grab::InteractionFailure,
+        ::rock::api::input::SuppressionInvalidationReason, bool)
+    {
+        if (ownerToken == 0) {
+            return;
+        }
+        native_interaction_service::clearOwner(ownerToken);
+        native_idle_grip_preharvest::clearConsumerWarmSet(ownerToken);
+        loose_weapon_state::clear(ownerToken);
+        loose_item_model::clear(ownerToken);
+        physical_reload_input::clearOwner(ownerToken);
+        support_trigger_input::clearOwner(ownerToken);
+        {
+            std::scoped_lock lock(s_touchGrabMutex);
+            s_touchGrabTargets.clearOwner(ownerToken);
+        }
+        {
+            std::scoped_lock lock(s_offhandReservationMutex);
+            if (s_offhandReservationSlot.ownerToken == ownerToken) {
+                clearOffhandReservationLocked();
+            }
+        }
+        {
+            std::scoped_lock lock(s_callbackMutex);
+            for (auto& callback : s_callbacks) {
+                if (callback.ownerToken == ownerToken) {
+                    callback = {};
+                }
+            }
+        }
+        {
+            std::scoped_lock lock(s_animationPhaseCallbackMutex);
+            clearAnimationPhaseCallbacksForOwnerLocked(ownerToken);
+        }
+        (void)clearHandVisualAuthorityForOwner(ownerToken, api::Hand::None, true);
+        clearNativeAnimationRuntimePublicationForOwner(ownerToken);
+        saved_grab_offset::clearDefaultGrabPosesForOwner(ownerToken);
+        {
+            const auto access = s_physicsInteraction.borrow();
+            if (auto* pi = access.get()) {
+                pi->releaseProviderPowerArmorGrabs(ownerToken);
+            }
+        }
+    }
 
 #include "api/services/CoreService.inl"
 }

@@ -1592,7 +1592,6 @@ namespace rock
         const GrabInputHandContext& context, const GrabInputHandPrelude& prelude)
     {
         auto* hknp = context.hknp;
-        const bool ambidextrousHandoffAvailable = context.ambidextrousHandoffAvailable;
         const auto& firingGripModes = context.firingGripModes;
         const bool gripZoneSettleEquipEnabled = context.gripZoneSettleEquipEnabled;
         const auto& farHmdConeGate = context.farHmdConeGate;

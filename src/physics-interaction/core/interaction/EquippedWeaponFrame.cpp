@@ -1110,7 +1110,8 @@ namespace rock
         using equipped_weapon_roster::handFor;
         const bool sessionFiringLeft = _twoHandedGrip.isFiringHandLeft();
         bool firingLeft = sessionFiringLeft;
-        if (_equipped.transition.pendingGrip().pending) {
+        const auto& pending = _equipped.transition.pendingGrip();
+        if (pending.pending) {
             auto* weapon = currentEquippedWeaponForm();
             firingLeft = _equipped.transition
                              .resolvePendingFiringHand(sessionFiringLeft, weapon ? weapon->GetFormID() : 0u,

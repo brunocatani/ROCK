@@ -2560,7 +2560,10 @@ namespace rock::provider
         std::scoped_lock lock(s_touchGrabMutex);
         s_touchGrabTargets.acknowledgeYield(ownerToken, scopeToken, targetId, targetGeneration);
     }
+}
 
+namespace rock::provider::runtime
+{
     rock::api::Status authorize(std::uint64_t owner, rock::api::InterfaceId family, std::uint32_t permission,
         bool requireThread, OwnerAccess access)
     {

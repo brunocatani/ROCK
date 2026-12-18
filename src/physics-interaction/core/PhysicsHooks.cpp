@@ -530,9 +530,16 @@ namespace rock
                 }
                 state.applied = true;
                 const auto reapplyCount = state.reapplyCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                if (!Log::kFirstReapplyIsWarn && reapplyCount == 1) {
-                    Log::info(std::format("Set FO4VR native {} {} setting '{}' to {} (original={})", Log::kSubject,
-                        label, settingName, desiredValue ? "true" : "false", state.originalValue ? "true" : "false"));
+                if constexpr (!Log::kFirstReapplyIsWarn) {
+                    if (reapplyCount == 1) {
+                        Log::info(std::format("Set FO4VR native {} {} setting '{}' to {} (original={})", Log::kSubject,
+                            label, settingName, desiredValue ? "true" : "false",
+                            state.originalValue ? "true" : "false"));
+                    } else if (reapplyCount % 30 == 0) {
+                        Log::warn(std::format("Set FO4VR native {} {} setting '{}' to {} (original={} reapplyCount={})",
+                            Log::kSubject, label, settingName, desiredValue ? "true" : "false",
+                            state.originalValue ? "true" : "false", reapplyCount));
+                    }
                 } else if (reapplyCount == 1 || reapplyCount % 30 == 0) {
                     Log::warn(std::format("Set FO4VR native {} {} setting '{}' to {} (original={} reapplyCount={})",
                         Log::kSubject, label, settingName, desiredValue ? "true" : "false",

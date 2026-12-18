@@ -27,7 +27,7 @@
 #include "RE/Bethesda/TESForms.h"
 #include "RockConfig.h"
 #include "physics-interaction/PhysicsLog.h"
-#include "physics-interaction/RuntimeState.h"
+#include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/input/NativePipboyHandInput.h"
 #include "physics-interaction/native/NativeCodeBytes.h"
 #include "physics-interaction/native/NativeMemory.h"

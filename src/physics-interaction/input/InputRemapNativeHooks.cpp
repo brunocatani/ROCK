@@ -7,6 +7,7 @@
 #include "physics-interaction/input/NativeGrenadeThrowRuntime.h"
 #include "physics-interaction/input/NativeVatsInputSuppressionPolicy.h"
 #include "physics-interaction/input/PhysicalReloadInput.h"
+#include "physics-interaction/input/SupportTriggerInput.h"
 #include "physics-interaction/input/VatsGrenadeGesturePolicy.h"
 #include "physics-interaction/native/NativeCodeBytes.h"
 #include "physics-interaction/native/NativeMemory.h"

@@ -52,6 +52,7 @@ namespace rock
 
         struct Lifecycle
         {
+            bool initialized{ true };
             std::atomic<std::uint32_t> worldGenerationAtomic{ 6 }, skeletonGenerationAtomic{ 7 },
                 providerGenerationAtomic{ 8 }, collisionGenerationAtomic{ 9 };
         } _lifecycle;

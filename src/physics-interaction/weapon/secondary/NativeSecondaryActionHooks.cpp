@@ -9,6 +9,7 @@
 
 #include <RPS/Runtime/HookChain.h>
 #include "RockConfig.h"
+#include "api/ProviderRuntime.h"
 #include "physics-interaction/input/InputRemapRuntime.h"
 #include "physics-interaction/native/EntryTrampolineHook.h"
 #include "physics-interaction/native/NativeCodeBytes.h"

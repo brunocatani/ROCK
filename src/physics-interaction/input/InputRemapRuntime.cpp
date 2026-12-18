@@ -467,9 +467,9 @@ namespace rock::input_remap_runtime
     bool installInputRemapHooks()
     {
         const rpsui::api::input::Api* ui{};
-        if (rpsui::api::acquire(rock::rps_ui::query(), ui) == rpsui::api::Result::Ok &&
-            ui && ui->abiVersion >= 2 && ui->capturedButtons && ui->rawInputReadActive) {
-            s_uiInputApi.store(ui, std::memory_order_release);
+        if (rpsui::api::acquire(rock::rps_ui::query(), ui) == rpsui::api::Result::Ok && ui && ui->capturedButtons &&
+            ui->rawInputReadActive && s_uiInputApi.exchange(ui, std::memory_order_acq_rel) != ui) {
+            ROCK_LOG_INFO(Input, "Independent UI input cooperation connected; UI owns tracking and capture");
         }
         ensureMenuInputGateRegistered();
         detectRobCoPalm();

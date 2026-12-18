@@ -13,31 +13,6 @@ namespace rock
 {
     namespace
     {
-        void appendSurfaceTriangle(std::vector<GrabSurfaceTriangleData>* outSurfaceTriangles,
-            const TriangleData& triangle, RE::BSTriShape* sourceShape, std::uint32_t triangleIndex,
-            GrabSurfaceSourceKind sourceKind, const std::shared_ptr<GrabSurfaceSkin>* skin = nullptr,
-            const std::array<std::uint16_t, 3>& skinVertices = {})
-        {
-            if (!outSurfaceTriangles) {
-                return;
-            }
-
-            auto& surfaceTriangle = outSurfaceTriangles->emplace_back();
-            surfaceTriangle.triangle = triangle;
-            surfaceTriangle.sourceNode = sourceShape;
-            surfaceTriangle.sourceShape = sourceShape;
-            surfaceTriangle.triangleIndex = triangleIndex;
-            surfaceTriangle.sourceKind = sourceKind;
-            if (skin && *skin) {
-                surfaceTriangle.skin = *skin;
-                surfaceTriangle.skinVertices = skinVertices;
-                surfaceTriangle.hasSkinInfluences = hasAnySkinInfluence(surfaceTriangle);
-                if (!surfaceTriangle.hasSkinInfluences) {
-                    surfaceTriangle.skin.reset();
-                }
-            }
-        }
-
         bool readTriShapeRawGeometry(RE::BSTriShape* triShape, TriShapeRawGeometry& out)
         {
             if (!triShape)
@@ -241,71 +216,6 @@ namespace rock
             return true;
         }
 
-        // The caller validates the buffers and visibility mask. Cache only vertices
-        // referenced by admitted triangles; hidden/invalid triangles still do no work.
-        int appendStaticMeshTriangles(const TriShapeRawGeometry& geometry, const std::uint8_t* vertices,
-            std::uint32_t stride, std::uint32_t positionOffset, bool fullPrecision,
-            const std::vector<std::uint8_t>& visibleTriangles, const RE::NiTransform& worldTransform,
-            RE::BSTriShape* sourceShape, std::vector<TriangleData>& outTriangles,
-            std::vector<GrabSurfaceTriangleData>* outSurfaceTriangles, std::vector<TriangleData>* outLocalTriangles)
-        {
-            struct Vertex
-            {
-                RE::NiPoint3 local{}, world{};
-                bool ready = false;
-            };
-
-            std::vector<Vertex> cache(geometry.numVertices);
-            std::size_t transformed = 0;
-            const auto vertex = [&](std::uint16_t index) -> const Vertex& {
-                auto& value = cache[index];
-                if (!value.ready) {
-                    value.local = readVertexPosition(vertices + index * stride, positionOffset, fullPrecision);
-                    value.world = transformPoint(worldTransform, value.local);
-                    value.ready = true;
-                    ++transformed;
-                }
-                return value;
-            };
-            const auto visibleCount = visibleTriangles.empty()
-                ? geometry.numTriangles
-                : static_cast<std::size_t>(std::count_if(visibleTriangles.begin(), visibleTriangles.end(),
-                      [](auto value) { return value != 0; }));
-            const auto reserveAppend = [visibleCount](auto& output) {
-                const auto required = output.size() + visibleCount;
-                if (required > output.capacity())
-                    output.reserve((std::max)(required, output.capacity() * 2));
-            };
-            int added = 0;
-            for (std::uint32_t i = 0; i < geometry.numTriangles; ++i) {
-                if (!visibleTriangles.empty() && !visibleTriangles[i])
-                    continue;
-                const auto i0 = geometry.triangles[i * 3];
-                const auto i1 = geometry.triangles[i * 3 + 1];
-                const auto i2 = geometry.triangles[i * 3 + 2];
-                if (i0 >= geometry.numVertices || i1 >= geometry.numVertices || i2 >= geometry.numVertices)
-                    continue;
-                if (added == 0) {
-                    reserveAppend(outTriangles);
-                    if (outSurfaceTriangles)
-                        reserveAppend(*outSurfaceTriangles);
-                    if (outLocalTriangles)
-                        reserveAppend(*outLocalTriangles);
-                }
-                const auto& v0 = vertex(i0);
-                const auto& v1 = vertex(i1);
-                const auto& v2 = vertex(i2);
-                const TriangleData triangle{ v0.world, v1.world, v2.world };
-                outTriangles.push_back(triangle);
-                if (outLocalTriangles)
-                    outLocalTriangles->push_back({ v0.local, v1.local, v2.local });
-                appendSurfaceTriangle(outSurfaceTriangles, triangle, sourceShape, i, GrabSurfaceSourceKind::Static);
-                ++added;
-            }
-            performance_profiler::observeValue(performance_profiler::ValueMetric::MeshStaticVerticesTransformed,
-                transformed);
-            return added;
-        }
     }
 
     bool readVisibleTriangleRanges(RE::BSTriShape* shape, std::uint32_t triangleCount,

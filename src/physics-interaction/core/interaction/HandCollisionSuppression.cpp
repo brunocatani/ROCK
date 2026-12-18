@@ -5,6 +5,7 @@
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/hand/HandSkeleton.h"
+#include "physics-interaction/native/NativeMemory.h"
 #include "physics-interaction/native/havok/BodyCollisionControl.h"
 #include "physics-interaction/native/havok/PhysicsUtils.h"
 #include "physics-interaction/object/ObjectDetection.h"

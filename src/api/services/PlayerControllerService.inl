@@ -3,7 +3,7 @@
 // endpoint has already validated the caller's records.
 
     api::Status getPlayerControllerState(
-        const std::uint64_t ownerToken,
+        std::uint64_t /*ownerToken*/,
         api::playercontroller::PlayerControllerState& outState)
     {
         if (!onAnimationOwnerThread()) {
@@ -77,7 +77,7 @@
     }
 
     api::Status requestPlayerControllerJump(
-        const std::uint64_t ownerToken,
+        std::uint64_t /*ownerToken*/,
         const api::playercontroller::PlayerControllerJumpRequest& request)
     {
         if (!std::isfinite(request.heightGameUnits) ||

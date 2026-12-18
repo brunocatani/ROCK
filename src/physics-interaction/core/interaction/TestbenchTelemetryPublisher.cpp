@@ -3,10 +3,11 @@
 #include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 
 #include "RockConfig.h"
-#include "physics-interaction/core/RuntimeState.h"
+#include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/feedback/FeedbackHaptics.h"
 #include "rock_support/Fo4VrRuntime.h"
 #include "rock_support/TestbenchTelemetry.h"
+#include "rock_support/VRControllers.h"
 
 #include <array>
 #include <vector>

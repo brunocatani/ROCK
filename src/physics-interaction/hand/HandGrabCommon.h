@@ -1,6 +1,6 @@
 #pragma once
 
-#include "physics-interaction/native/frik/FrikVisualAuthority.h"
+#include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 #include "physics-interaction/object/ObjectPhysicsBodySet.h"
 
 namespace rock::hand_grab_common

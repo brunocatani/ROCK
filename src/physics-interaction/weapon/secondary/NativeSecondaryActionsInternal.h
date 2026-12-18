@@ -192,13 +192,13 @@ namespace rock::native_secondary_actions::detail
             ~Scope() { t_context = previous; }
         };
 
-        bool sameEquippedData(const State& s, const View& view)
+        inline bool sameEquippedData(const State& s, const View& view)
         {
             return view.weapon && view.weapon == s.item.object && view.instance == s.item.instanceData.get() &&
                 view.data == s.data;
         }
 
-        bool same(const State& s, const View& view)
+        inline bool same(const State& s, const View& view)
         {
             return sameEquippedData(s, view) && view.root == s.model.get();
         }
@@ -260,6 +260,7 @@ namespace rock::native_secondary_actions::detail
     }
 
     // Implemented in NativeSecondaryActionHooks.cpp
+    [[nodiscard]] bool validContext();
     void releaseModelGraphs(State& s, bool restore);
     [[nodiscard]] bool isolateModelGraphs(State& s);
     [[nodiscard]] bool dispatch(State& s, RE::DEFAULT_OBJECT object, bool conditional = false);
