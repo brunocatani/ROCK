@@ -1902,7 +1902,7 @@ namespace rock
                     "Gunstock aim retaining grip while controller baseline is unavailable or degenerate");
                 return;
             }
-            if (dynamicAcquisition && !_support.dynamicAcquisition.durationInitialized) {
+            if (dynamicAcquisition) {
                 (void)gunstock_mode::configureVirtualAim(solverInput, primaryWand, supportWand, recoilDisplacement,
                     acquisitionAlpha, centering, primaryHandIsLeft);
             }

@@ -873,11 +873,13 @@ namespace rock::input_remap_runtime
             if (!boundUse && gameplayActivation && primaryHandEvent && weaponDrawn &&
                 s_hooksInstalled.load(std::memory_order_acquire)) {
                 manual_scope_input_policy::RuntimeState* primaryScopeState = nullptr;
-                if (!routing.leftFiring &&
+                if (slotOneOwnsPrimary) {
+                    if (g_rockConfig.rockEnableImmersiveScopes) {
+                        primaryScopeState = &s_slotOneScopeInputState;
+                    }
+                } else if (routing.slotZeroReloadsWith(false) &&
                     (g_rockConfig.rockEnableImmersiveScopes || physical_reload_input::nativeActivationPriority(false))) {
                     primaryScopeState = &s_manualScopeInputState;
-                } else if (slotOneOwnsPrimary && g_rockConfig.rockEnableImmersiveScopes) {
-                    primaryScopeState = &s_slotOneScopeInputState;
                 }
                 if (primaryScopeState) {
                     const auto* button = inputEvent->As<RE::ButtonEvent>();

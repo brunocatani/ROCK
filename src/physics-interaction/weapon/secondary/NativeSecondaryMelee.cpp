@@ -251,6 +251,7 @@ namespace rock::native_secondary_melee
             ROCK_LOG_INFO(Weapon, "AKIMBO second melee native collision detached model={:#x} reason={}",
                 reinterpret_cast<std::uintptr_t>(s_model.get()), reason);
             s_modelAddress.store(0, std::memory_order_release);
+            s_pendingDetachModel.store(0, std::memory_order_release);
             s_model.reset();
             s_world = nullptr;
         }
@@ -381,14 +382,6 @@ namespace rock::native_secondary_melee
             return;
         auto* player = f4vr::getPlayer();
         void* world = worldOf(player);
-        const auto pendingDetach = s_pendingDetachModel.exchange(0, std::memory_order_acq_rel);
-        if (pendingDetach != 0 && s_model && reinterpret_cast<std::uintptr_t>(s_model.get()) == pendingDetach) {
-            detachCurrent(player, "deferred-model-retired");
-        }
-        if (s_model && s_model.get() == model && s_world == world) {
-            applyWeaponCollisionSwitch(player, world);
-            return;
-        }
         if (s_model && s_world != world) {
             // The world-change hook detaches before every move it makes. Never
             // reach a previous world that may already be gone.
@@ -396,8 +389,22 @@ namespace rock::native_secondary_melee
                 reinterpret_cast<std::uintptr_t>(s_model.get()));
             clearBodies();
             s_modelAddress.store(0, std::memory_order_release);
+            s_pendingDetachModel.store(0, std::memory_order_release);
             s_model.reset();
             s_world = nullptr;
+        }
+        const auto pendingDetach = s_pendingDetachModel.exchange(0, std::memory_order_acq_rel);
+        if (pendingDetach != 0) {
+            if (s_model && reinterpret_cast<std::uintptr_t>(s_model.get()) == pendingDetach) {
+                detachCurrent(player, "deferred-model-retired");
+            }
+            if (model && reinterpret_cast<std::uintptr_t>(model) == pendingDetach) {
+                return;
+            }
+        }
+        if (s_model && s_model.get() == model && s_world == world) {
+            applyWeaponCollisionSwitch(player, world);
+            return;
         }
         detachCurrent(player, model ? "model-changed" : "not-presented");
         if (!model || !player || !world)

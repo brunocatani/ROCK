@@ -1420,9 +1420,10 @@ namespace rock
         _firing.hasPrimaryHandWeaponLocal = true;
         rememberRightFiringHandCanonicalFrame(_firing.rightCanonicalInstanceContentKey);
         if (usesLeftFiringCarry()) {
-            (void)solveLeftFiringWeaponCarry(weaponNode, dt);
-        }
-        if (usesNativeRightCarry()) {
+            if (!solveLeftFiringWeaponCarry(weaponNode, dt)) {
+                return Result::Promoted;
+            }
+        } else if (usesNativeRightCarry()) {
             holdRightFiringHandoffStart(weaponNode);
         }
         _session.firingGripSequence = ++_session.gripCaptureSequence;

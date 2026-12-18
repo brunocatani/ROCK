@@ -149,6 +149,9 @@ namespace rock::input_remap_runtime::detail
             ROCK_LOG_ERROR(Input, "{} hook install failed: slot is null", label);
             return false;
         }
+        if (original.load(std::memory_order_acquire) != nullptr) {
+            return true;
+        }
 
         auto* const hookPtr = reinterpret_cast<void*>(hook);
         if (*slot == hookPtr) {

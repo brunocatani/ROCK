@@ -27,7 +27,6 @@
 #include "RE/Bethesda/TESForms.h"
 #include "RockConfig.h"
 #include "physics-interaction/PhysicsLog.h"
-#include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/input/NativePipboyHandInput.h"
 #include "physics-interaction/native/NativeCodeBytes.h"
 #include "physics-interaction/native/NativeMemory.h"
@@ -822,33 +821,18 @@ namespace rock::native_hand_equipment
                 view.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
             }
         }
-        // Reuse biped model lookups within the same frame when equipment
-        // identity and change revisions match, avoiding repeated SEH page
-        // probes and native model-index calls while still catching any
-        // mid-frame equip/unequip or late model attachment.
-        struct FrameViewsCache
+        // Cache only the pure native model-slot index per (player, weapon, instance, slot, index);
+        // never cache raw NiAVObject* pointers across native calls because mid-frame model
+        // retirement/rebuild or late third-person bodyRoot attachment can change them live.
+        struct ModelIndexEntry
         {
-            std::uint64_t frameIndex = 0;
             const RE::PlayerCharacter* player = nullptr;
-            std::uint64_t transaction = 0;
-            std::uint64_t equipmentRevision = 0;
-            std::array<EquippedView, 2> views{};
+            const RE::TESBoundObject* weapon = nullptr;
+            const RE::TBO_InstanceData* instance = nullptr;
+            std::uint32_t slot = 0;
+            std::uint32_t modelIndex = 44;
         };
-        thread_local FrameViewsCache t_cache{};
-        const auto frameIndex = runtime_state::currentFrame().frameIndex;
-        const auto transaction = s_transaction.load(std::memory_order_acquire);
-        const auto equipmentRevision = native_equipped_model_lifetime::equipmentChangeRevision();
-        const auto sameIdentity = [](const EquippedView& a, const EquippedView& b) noexcept {
-            return a.weapon == b.weapon && a.firearm == b.firearm && a.instance == b.instance &&
-                a.data == b.data && a.slot == b.slot;
-        };
-        if (frameIndex != 0 && t_cache.frameIndex == frameIndex && t_cache.player == player &&
-            t_cache.transaction == transaction && t_cache.equipmentRevision == equipmentRevision &&
-            sameIdentity(t_cache.views[0], views[0]) && sameIdentity(t_cache.views[1], views[1]) &&
-            (!views[0].weapon || t_cache.views[0].root != nullptr) &&
-            (!views[1].weapon || t_cache.views[1].root != nullptr)) {
-            return t_cache.views;
-        }
+        thread_local std::array<ModelIndexEntry, 2> t_modelIndexCache{};
 
         const auto* biped = playerBiped(true);
         const auto* bodyBiped = playerBiped(false);
@@ -856,7 +840,15 @@ namespace rock::native_hand_equipment
             auto& view = views[index];
             if (!view.weapon)
                 continue;
-            const auto modelIndex = s_modelIndex(player, view.weapon, index);
+            auto& cached = t_modelIndexCache[index];
+            std::uint32_t modelIndex = 44;
+            if (cached.player == player && cached.weapon == view.weapon && cached.instance == view.instance &&
+                cached.slot == view.slot && cached.modelIndex < 44) {
+                modelIndex = cached.modelIndex;
+            } else {
+                modelIndex = s_modelIndex(player, view.weapon, index);
+                cached = ModelIndexEntry{ player, view.weapon, view.instance, view.slot, modelIndex };
+            }
             if (modelIndex >= 44)
                 continue;
             const auto readModel = [&](const void* source, RE::NiAVObject*& root) {
@@ -878,9 +870,6 @@ namespace rock::native_hand_equipment
             readModel(biped, view.root);
             if (bodyBiped != biped)
                 readModel(bodyBiped, view.bodyRoot);
-        }
-        if (frameIndex != 0) {
-            t_cache = FrameViewsCache{ frameIndex, player, transaction, equipmentRevision, views };
         }
         return views;
     }

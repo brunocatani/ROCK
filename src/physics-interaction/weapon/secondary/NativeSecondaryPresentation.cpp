@@ -841,8 +841,8 @@ namespace rock::native_secondary_presentation
                 traceTransform("solve-input", "physical-hand", physicalHand);
                 traceTransform("solve-input", "authored-hand-target", hand);
             }
-            // actions::update() immediately evaluates and presents the part table below.
-            if (!writeTarget(false, false)) {
+            // Skip part presentation when actions::update() runs right below; keep it when menu suspends updates.
+            if (!writeTarget(false, menu)) {
                 waitFor(view, "model-parent-changed");
                 return;
             }
