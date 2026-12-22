@@ -1,5 +1,3 @@
-// Read-side snapshots and queries: bounds, compound geometry, contacts,
-// support-grip evidence views, surface probes, profile evidence, and emitters.
 #include "api/ProviderRuntime.h"
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/weapon/authored/AuthoredSupportGrabPolicy.h"
@@ -64,8 +62,6 @@ namespace rock
             if (!instance.body.isValid() || !instance.geometry || !instance.sourceNode) {
                 continue;
             }
-            // Registration alone is not a hover. Only the exact body selected
-            // by an available hand's current grab probe may show a marker.
             if (std::find(candidateBodyIds.begin(), candidateBodyIds.end(), instance.body.getBodyId().value) ==
                 candidateBodyIds.end()) {
                 continue;
@@ -75,14 +71,12 @@ namespace rock
                 if (grabPoints[i].pointId && candidateBodyIds[i] == instance.body.getBodyId().value)
                     authored = true;
             if (authored)
-                continue; // A missing authored frame must never fall back to a part center.
+                continue;
             const auto source = reinterpret_cast<std::uintptr_t>(instance.sourceNode);
             if (std::find(markedSources.begin(), markedSources.begin() + count, source) !=
                 markedSources.begin() + count) {
                 continue;
             }
-            // Resolve the same identity and semantic fields as contact routing.
-            // A higher-priority full-authority target must suppress an attach-only mark.
             const auto resolution = weapon_part_runtime::resolveTarget(targets,
                 {
                     .weaponGenerationKey = generation,
@@ -120,9 +114,6 @@ namespace rock
         const auto generation = getCurrentWeaponGenerationKey();
         if (!generation)
             return {};
-        // No collision update runs in a menu, so after an equip there these
-        // bodies are still the previous weapon's. A seat then takes no plane,
-        // as it does while the new weapon's collision is being built.
         if (getEquippedWeaponClassification().formID != _identity.cachedFormID)
             return {};
         if (_holdingPlaneGeneration == generation)
@@ -365,9 +356,6 @@ namespace rock
 
         outPose.shapeInWeapon = sourceInWeapon;
         outPose.shapeInWeapon.translate = shapeCenterWeaponLocal;
-        // Generated layer-44 shapes already bake their absolute source scale.
-        // The dynamic compound supplies only the live relative pose, exactly
-        // matching the per-part keyframed body convention.
         outPose.shapeInWeapon.scale = 1.0f;
         return transform_math::isFiniteTransform(outPose.shapeInWeapon);
     }
@@ -462,8 +450,6 @@ namespace rock
                 continue;
             }
 
-            // Bounds remain a safe release-only fallback for a generated body
-            // whose reduced hull point cache is unexpectedly empty.
             for (int x = 0; x < 2; ++x) {
                 for (int y = 0; y < 2; ++y) {
                     for (int z = 0; z < 2; ++z) {
@@ -521,7 +507,6 @@ namespace rock
 
     WeaponInteractionContact WeaponCollision::readPublishedContact(std::uint32_t i) const
     {
-        // Only called inside a version-checked read with a validated index.
         WeaponInteractionContact contact{};
         contact.bodyId = _published.ids[i].load(std::memory_order_acquire);
         contact.valid = contact.bodyId != INVALID_BODY_ID;
@@ -728,17 +713,6 @@ namespace rock
             }
         }
 
-        /*
-         * Authored-pose validity is a surface claim, not a part-AABB claim:
-         * animation-zero/default hands can land inside a broad receiver box
-         * while remaining nowhere near rendered weapon geometry. AABBs only
-         * reject unrelated parts before the exact cached-triangle test.
-         *
-         * The bounded batch form is also used by the opt-in authored-grip
-         * visualizer every frame. It allocates nothing, walks each body's
-         * triangle index (built with the body bank), and retains the true
-         * nearest witness per supplied point.
-         */
         for (const auto& instance : activeWeaponBodies()) {
             if (!instance.body.isValid() || !instance.geometry || !instance.indices) {
                 continue;
@@ -842,12 +816,6 @@ namespace rock
         std::vector<WeaponCollisionProfileEvidenceDescriptor> descriptors;
         descriptors.reserve(bankWeaponBodyCount(bank));
 
-        /*
-         * Pair slot-classified parts with the installed OMOD occupying that
-         * slot: resolve the equipped instance's active mods once and index
-         * them by attach-point keyword FormID. Runs once per publication on
-         * the main thread; ~a dozen form lookups.
-         */
         const auto omodByAttachPointFormId = readEquippedOmodsByAttachPointFormId(&outComposition, _equipIndex);
         outComposition.weaponGenerationKey = _identity.cachedBodySetKey;
         outComposition.weaponFormId = _identity.cachedFormID;
@@ -944,10 +912,6 @@ namespace rock
     void WeaponCollision::updateWeaponEmitterSnapshot(RE::NiAVObject* weaponNode, std::uint64_t equippedWeaponKey)
     {
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::WeaponEmitterRefresh);
-        // Emitters describe the weapon, not its colliders, so they publish from
-        // the moment it is drawn, under its interaction key. The colliders
-        // arriving change that key, which collects them again from the tree ROCK
-        // has by then seen stay stable.
         const std::uint64_t weaponGenerationKey = getCurrentWeaponInteractionKey();
         if (!weaponNode || equippedWeaponKey == 0 || weaponGenerationKey == 0) {
             clearWeaponEmitterSnapshot();
@@ -998,8 +962,6 @@ namespace rock
             }
         }
         if (!pathsValid && snapshot.count != 0) {
-            // A changed path gets one bounded rediscovery pass for the whole
-            // snapshot. No stored address is dereferenced, even during recovery.
             for (auto& path : _emitterPaths) {
                 path.transform.clear();
                 path.effect.clear();
@@ -1176,7 +1138,6 @@ namespace rock
                 RE::NiTransform world{};
                 if (!source || !f4vr::isNodeVisible(source))
                     continue;
-                // Points follow the currently driven pose of their source.
                 if (!operatingPose || !operatingPose->world(source, world))
                     continue;
                 const RE::NiPoint3 local{ rules[p].point.pointInSource.x, rules[p].point.pointInSource.y,
@@ -1246,8 +1207,6 @@ namespace rock
         }
 
         weapon_interaction_query::Selection selection;
-        // Grab points take part only in operating queries; ordinary queries
-        // still exclude their groups' parts (pointRestricted).
         const auto pointSelection = operatingOnly
             ? weapon_part_points::nearest(std::span(batch.points).first(batch.pointCount), hand,
                   { probeWorldPoint.x, probeWorldPoint.y, probeWorldPoint.z }, probeRadiusGame, extraProbes,
@@ -1293,8 +1252,6 @@ namespace rock
             selection.boundsCandidates);
         performance_profiler::observeValue(performance_profiler::ValueMetric::WeaponProbeSurfaceCandidates,
             selection.surfaceCandidates);
-        // A point held through its own source: the hand follows that node, and no
-        // collider, before or after the colliders exist, has any say in it.
         const auto fillGrabPoint = [&](WeaponInteractionContact& contact, const RE::NiAVObject* attachment) {
             const auto& point = batch.points[picked].rule.point;
             contact.grabPoint = { batch.points[picked].rule.owner, point.groupId, point.sourceKey, point.pointId,

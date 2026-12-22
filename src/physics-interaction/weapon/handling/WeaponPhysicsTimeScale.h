@@ -1,4 +1,3 @@
-// Rescales weapon handling for slow motion: time scale and velocity rebasing.
 #pragma once
 
 #include "RE/NetImmerse/NiTransform.h"
@@ -24,8 +23,6 @@ namespace rock::weapon_physics_time_scale
         if (enabled) {
             if (!std::isfinite(timing.timeMultiplier) || timing.timeMultiplier <= 0.0f)
                 return result;
-            // Compensation is for slow motion. Speed-up and the disabled
-            // option retain the existing simulation-time handling profile.
             result.velocity = 1.0f / (std::min)(timing.timeMultiplier, 1.0f);
         }
         result.force = result.velocity * result.velocity;
@@ -35,9 +32,6 @@ namespace rock::weapon_physics_time_scale
         return result;
     }
 
-    // v_sim = v_real / s, a_sim = a_real / s^2. Rebase the existing
-    // velocity only when the compensation changes, including hot disable.
-    // Applying the absolute scale each step would compound velocity forever.
     inline float velocityRebase(float previousScale, float nextScale)
     {
         if (!std::isfinite(previousScale) || previousScale <= 0.0f || !std::isfinite(nextScale) || nextScale <= 0.0f)
@@ -54,8 +48,7 @@ namespace rock::weapon_physics_time_scale
         if (!std::isfinite(lengthSquared) || std::abs(lengthSquared - 1.0f) > 0.01f || !std::isfinite(ratio) ||
             ratio <= 0.0f)
             return false;
-        // havokQuaternionToNiRows returns the generated-body matrix. Convert
-        // its columns to Ni's stored local axes before local -> world rotation.
+        // havokQuaternionToNiRows returns column-axis layout; transpose to Ni row axes.
         const auto rotation =
             transform_math::transposeRotation(transform_math::havokQuaternionToNiRows<RE::NiMatrix3>(quaternion));
         world = transform_math::rotateLocalVectorToWorld(rotation,

@@ -1,5 +1,3 @@
-// The compiled firing seat for pipe weapons: recognizes their vanilla firing
-// poses and supplies the calibrated weapon-in-hand transform.
 #pragma once
 
 #include <array>
@@ -16,8 +14,7 @@ namespace rock::pipe_firing_grip_policy
         float scale{ 1.0f };
     };
 
-    // User calibration from Pipe.json. FRIK's
-    // Weapon-in-Hand convention; canonical for the shared pipe firing poses.
+    // Calibrated FRIK Weapon-in-Hand transform for vanilla pipe weapons.
     inline constexpr Transform kWeaponInHand{ { -0.122000001f, 0.99000001f, 0.0689999983f, 0.986999989f, 0.114f,
                                                   0.108999997f, 0.100000001f, 0.0810000002f, -0.991999984f },
         { 10.3997459f, -1.45530391f, -6.33630705f }, 0.999999881f };
@@ -29,10 +26,6 @@ namespace rock::pipe_firing_grip_policy
         std::array<Transform, 15> fingers;
     };
 
-    // Original FO4VR idle samples. These are identity
-    // witnesses only, not replacement poses. Compare the full right-hand pose
-    // regardless of weapon ID or clip filename, so copied animations qualify
-    // while replacements with a different pose supply their own grip.
     inline constexpr std::array<VanillaPose, 4> kVanillaPoses{ {
         { "Actors/Character/_1stPerson/Animations/PipeRifle/WPNIdleReady.hkx",
             { { -0.00433182716f, 0.702639163f, -0.711533308f, 0.998639166f, 0.0400210619f, 0.0334412754f, 0.0519735515f,
@@ -264,9 +257,7 @@ namespace rock::pipe_firing_grip_policy
     template <class T>
     [[nodiscard]] bool matches(const T& actual, const Transform& expected) noexcept
     {
-        // The Syringer's shared pose differs by up to 0.000092 game units
-        // after sampling. Allow that translation precision, not visual
-        // similarity; rotation and scale retain the original strict limit.
+        // Syringer's shared pose drifts up to 0.000092 gu after sampling.
         const auto same = [](float a, float b, float tolerance) {
             return std::isfinite(a) && std::abs(a - b) <= tolerance;
         };

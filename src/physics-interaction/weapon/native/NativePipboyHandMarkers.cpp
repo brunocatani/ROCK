@@ -1,5 +1,3 @@
-// Shows "R" or "L" on the Pip-Boy inventory rows of equipped weapons, in
-// place of the native equipped square. Display only.
 #include "physics-interaction/weapon/native/NativePipboyHandMarkers.h"
 
 #include <REL/Relocation.h>
@@ -18,44 +16,17 @@ namespace rock::native_pipboy_hand_markers
 {
     namespace
     {
-        // FO4VR 1.2.72, raw disassembly (ghidra_fo4vr):
-        // 140C21450 fills one Pip-Boy inventory entry. Members it sets reach
-        //   the AS3 entry, but an extra member added there does not (observed at
-        //   runtime), so the hand is read from native members only.
-        // 140C1E9A0 computes "equipState". For a weapon (form type 0x2B) it
-        //   counts the stack's equip-slot bits (flags +0x24 & 7): one bit
-        //   without bit 0 gives 2 (140C1EA7C), bit 0 gives 3 or 4
-        //   (140C1EAB7/140C1EAC3), several bits give 4 (140C1EA70).
-        //   Equipment index 1 sets a non-zero slot bit, so 2 is index 1 and
-        //   3/4 is index 0.
-        // "formID" is the entry's base form (TESForm+0x14 at 140C2147B).
-        // InvListEntry.SetEntryText (Pipboy_InvPage.swf, ABC bytecode) draws
-        //   the equipped square only as EquipIcon_mc.visible = equipState > 0
-        //   and sets EquipIcon_mc.transform.colorTransform to the row's
-        //   SelectedColorTransform (multipliers 1, offsets -255: black) or
-        //   UnselectedColorTransform (identity), both built in its <init>.
-        //   A white letter inside the icon therefore turns black on the
-        //   highlighted row and keeps the square's screen green otherwise.
+        // equipState (140C1E9A0): 2 = slot 1, 3/4 = slot 0. White letter inside EquipIcon_mc inherits selection tint.
         constexpr const char* kLetterName = "rockHandLetter";
         constexpr double kLetterColor = 0xFFFFFF;
-        constexpr double kLetterScale = 2.0; // Letter font size per square height.
+        constexpr double kLetterScale = 2.0;
 
         using Value = RE::Scaleform::GFx::Value;
 
         bool s_installed = false;
 
-        // ---- Inventory list presentation (Pip-Boy movie thread) ----------
-        //
-        // Each visible InvListEntry's EquipIcon_mc gets one TextField child
-        // holding the hand letter; while the entry has a hand, the icon's
-        // own square children are hidden. The icon itself stays under the
-        // native script, so the letter shows exactly when the square would
-        // and takes the same selection tint. Nothing else in the row moves.
-
         std::atomic<std::uint32_t> s_reports{ 0 };
 
-        // Deepest point the per-frame walk reached in the current movie,
-        // logged once per new depth so a stop in the chain names itself.
         enum class Stage : std::uint8_t
         {
             None,
@@ -69,7 +40,7 @@ namespace rock::native_pipboy_hand_markers
         };
         constexpr const char* kStageNames[]{ "none", "menu", "inventory-page", "list", "visible-row", "equipped-row",
             "hand-resolved", "letter-shown" };
-        Stage s_deepest = Stage::None; // Movie thread only.
+        Stage s_deepest = Stage::None;
 
         void reach(Stage stage, std::uint32_t a = 0, std::uint32_t b = 0)
         {
@@ -80,7 +51,6 @@ namespace rock::native_pipboy_hand_markers
                 kStageNames[static_cast<int>(stage)], a, b);
         }
 
-        // AS3 int and uint members arrive as Int/UInt values, not Number.
         bool isNumeric(const Value& value) { return value.IsNumber() || value.IsInt() || value.IsUInt(); }
 
         double numeric(const Value& value)
@@ -91,7 +61,7 @@ namespace rock::native_pipboy_hand_markers
                                     : 0.0;
         }
 
-        // AS3 Array or Vector length; GFx's array size does not cover Vectors.
+        // GFx GetArraySize does not cover AS3 Vectors.
         std::uint32_t lengthOf(const Value& value)
         {
             Value length;
@@ -110,7 +80,6 @@ namespace rock::native_pipboy_hand_markers
             return value.IsString() && value.GetString() ? value.GetString() : std::string{};
         }
 
-        // The icon's square children: every display child except the letter.
         void showSquare(Value& icon, bool visible)
         {
             Value count;
@@ -133,8 +102,6 @@ namespace rock::native_pipboy_hand_markers
             const Value name(kLetterName);
             if (icon.Invoke("getChildByName", &out, &name, 1) && out.IsObject())
                 return true;
-            // First use on this row: size the letter to the square and copy
-            // the row's own font so it renders through the menu's font set.
             Value bounds, field, format, embed, x, y, w, h;
             if (!icon.Invoke("getBounds", &bounds, &icon, 1) || !member(bounds, "x", x) || !member(bounds, "y", y) ||
                 !member(bounds, "width", w) || !member(bounds, "height", h) || !isNumeric(x) || !isNumeric(h) ||
@@ -146,8 +113,6 @@ namespace rock::native_pipboy_hand_markers
                 return false;
             const double squareHeight = numeric(h);
             const double size = std::max(8.0, squareHeight * kLetterScale);
-            // The row's format carries the row's text colour, which is not
-            // the square's; the icon transform alone must decide the colour.
             format.SetMember("size", Value(size));
             format.SetMember("bold", Value(true));
             format.SetMember("color", Value(kLetterColor));
@@ -174,14 +139,6 @@ namespace rock::native_pipboy_hand_markers
             return true;
         }
 
-        // An equipped weapon row's hand label. The native slot from
-        // equipState picks the equipment index; formID must match the weapon
-        // worn there, so other equipped weapon-type items (grenades) get
-        // none. Two identical weapons share a formID and still resolve by
-        // slot. "L"/"R": the hand holds the weapon's firing grip. "OL"/"OR":
-        // the hand carries it by another grip (offhand), so it cannot fire.
-        // Last label per weapon row, to log each change (a letter that goes
-        // blank included). Movie thread only.
         struct ReportedRow
         {
             std::uint32_t form = 0;
@@ -225,7 +182,6 @@ namespace rock::native_pipboy_hand_markers
                 bool firing = true, supported = false;
                 const auto hand = native_hand_equipment::wornRowHand(formID, slot, firing, supported);
                 const bool left = hand == native_hand_equipment::WornHand::Left;
-                // Firing hand first, then the support hand.
                 label = hand == native_hand_equipment::WornHand::None ? ""
                     : supported                                       ? (left ? "LR" : "RL")
                     : firing                                          ? (left ? "L" : "R")
@@ -235,8 +191,6 @@ namespace rock::native_pipboy_hand_markers
             return label;
         }
 
-        // The label was centred on the square at creation; autoSize resizes
-        // it with the text, so a new label keeps that centre.
         void setLabel(Value& letter, const char* label)
         {
             Value x, width;
@@ -249,10 +203,8 @@ namespace rock::native_pipboy_hand_markers
                 letter.SetMember("x", Value(centre - numeric(newWidth) * 0.5));
         }
 
-        // GetMember reaches only public AS3 traits: PipboyMenu.PageA/GetPage
-        // and BSScrollingList.uiNumListItems are private/protected (ABC trait
-        // namespaces), so the walk uses CurrentPage and numListItems.
-        const char* s_reportedStop = nullptr; // Movie thread only.
+        // AS3 GetMember only sees public traits (CurrentPage/numListItems, not PageA/uiNumListItems).
+        const char* s_reportedStop = nullptr;
 
         void stop(const char* step)
         {
@@ -321,7 +273,6 @@ namespace rock::native_pipboy_hand_markers
             reach(Stage::Menu);
             if (!member(menu, "CurrentPage", page) || !page.IsObject())
                 return stop("CurrentPage");
-            // Only the inventory page has the paper doll; other tabs are skipped.
             if (!member(page, "PaperDoll_mc", doll) || !doll.IsObject())
                 return;
             if (!member(page, "List_mc", list) || !list.IsObject())
@@ -330,16 +281,13 @@ namespace rock::native_pipboy_hand_markers
             updateList(movie, list);
         }
 
-        // PipboyMenu::AdvanceMovie (vtable 142D58418 slot 4 = 140BA09D0; it
-        // ends in IMenu::AdvanceMovie 142198D40, which advances the movie
-        // held at menu+0x40). The letters are refreshed on the movie's own
-        // thread right after its frame scripts ran.
+        // PipboyMenu::AdvanceMovie (vtable 0x2D58418 slot 4 = 0xBA09D0, movie at menu+0x40).
         constexpr std::uintptr_t kAdvanceSlot = 0x2D58438;
         constexpr std::uintptr_t kAdvanceOriginal = 0xBA09D0;
         constexpr std::ptrdiff_t kMenuMovieOffset = 0x40;
         using Advance = void (*)(void*, float, std::uint64_t);
         Advance s_advance = nullptr;
-        void* s_lastMovie = nullptr; // Movie thread only.
+        void* s_lastMovie = nullptr;
 
         void refresh(RE::Scaleform::GFx::Movie* movie, const char* source)
         {
@@ -383,9 +331,6 @@ namespace rock::native_pipboy_hand_markers
 
     bool install() noexcept
     {
-        // The advance slot holds the native function or another plugin's (Backpack
-        // replaces it too); the markers call through whichever is there. The
-        // native advance's movie call is the layout witness.
         const auto slot = REL::Offset(kAdvanceSlot).address();
         const auto resolved = RPS::Runtime::HookChain::resolveSlot(slot, REL::Offset(kAdvanceOriginal).address());
         const std::uintptr_t current = resolved.callee;

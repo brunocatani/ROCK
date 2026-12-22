@@ -16,9 +16,6 @@ namespace rock::equipped_weapon_visual_state
 namespace rock::trigger_equip_readiness_trace
 {
     void install() noexcept;
-    // Temporary investigation of delayed trigger-equip firing. Uses the existing
-    // debug-logging switch, at most five seconds per explicit trigger equip,
-    // fixed storage, and the owning game thread. Remove after diagnosis.
     void begin(std::uint32_t form, std::uint32_t reference) noexcept;
     void stage(const char* name) noexcept;
     bool partCaptureActive() noexcept;

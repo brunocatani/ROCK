@@ -1,5 +1,3 @@
-// Pure rules for the idle grip preharvest: when to start, which first-person
-// graph and idle clip to sample, and when a sampled pose is stable enough.
 #pragma once
 
 #include <array>
@@ -22,13 +20,6 @@ namespace rock::native_idle_grip_preharvest_policy
     inline constexpr float kMaximumStableFingerTranslationDelta = 0.02f;
     inline constexpr float kMaximumStableFingerRotationDeltaDegrees = 1.0f;
     inline constexpr float kMaximumStableScaleDelta = 0.001f;
-    /*
-     * The support hand is not rigidly attached to the Weapon bone, so an
-     * idle's breathing sway moves it relative to the weapon across the
-     * clip. Tolerate the same sway the runtime value witness accepts
-     * (1gu, ~3deg); a support arm that actually travels across the idle
-     * fails closed and leaves the record without a support relation.
-     */
     inline constexpr float kMaximumStableSupportHandTranslationDelta = 1.0f;
     inline constexpr float kMaximumStableSupportHandRotationDeltaDegrees = 3.0f;
     inline constexpr std::size_t kMaxBoneChainLength = 64;
@@ -53,13 +44,6 @@ namespace rock::native_idle_grip_preharvest_policy
         std::size_t graphIndex{ 0 };
     };
 
-    /*
-     * A sole-form fallback is sufficient while the candidate graph is still
-     * generic (variant key zero), but a resolved nonzero stock variant must be
-     * harvested under its own exact key. A live-equipped fallback never
-     * suppresses native-idle work because it cannot carry the exact finger
-     * locals.
-     */
     [[nodiscard]] constexpr bool shouldStartNativeIdleHarvest(const bool lookupFound, const bool lookupIsNativeIdle,
         const bool lookupUsedVariantFallback, const std::uint64_t candidateVariantKey) noexcept
     {
@@ -69,14 +53,7 @@ namespace rock::native_idle_grip_preharvest_policy
         return lookupUsedVariantFallback && candidateVariantKey != 0;
     }
 
-    /*
-     * Bethesda builds the background actor manager in paired graph order:
-     * third person first, first person second. RequestAnimationSubGraph visits
-     * those same graphs in order and appends matching handles and identifiers
-     * in lockstep.
-     * Never fall back to graph zero: that would silently harvest a flat/third-
-     * person relation instead of the FO4VR first-person grip.
-     */
+    // Background actor manager order: [0] third-person, [1] first-person; never fall back to [0].
     [[nodiscard]] constexpr FirstPersonSelection selectFirstPersonGraph(const std::size_t graphCount,
         const std::size_t handleCount, const std::size_t identifierCount) noexcept
     {
@@ -90,11 +67,6 @@ namespace rock::native_idle_grip_preharvest_policy
         };
     }
 
-    /*
-     * hkaAnimationBinding uses an empty transformTrackToBoneIndices array to
-     * mean identity mapping. A non-empty mapping must cover every sampled
-     * transform track; truncated or malformed bindings fail closed.
-     */
     [[nodiscard]] constexpr int findTransformTrackForBone(const int boneIndex, const int transformTrackCount,
         const std::span<const std::int16_t> transformTrackToBoneIndices) noexcept
     {
@@ -123,11 +95,7 @@ namespace rock::native_idle_grip_preharvest_policy
             parentIndices[static_cast<std::size_t>(weaponBoneIndex)] == handBoneIndex;
     }
 
-    /*
-     * AnimationFileManagerSingleton only dereferences a BShkbHkxDB entry's
-     * BSAnimationDBData pointer in resource states 3 and 4. Mirror that exact
-     * native gate before ROCK inspects the retained off-screen idle handle.
-     */
+    // BShkbHkxDB BSAnimationDBData is only valid in resource states 3 and 4.
     [[nodiscard]] constexpr std::uint32_t animationResourceState(const std::uint32_t flags) noexcept
     {
         return (flags & kAnimationResourceStateMask) >> kAnimationResourceStateShift;
@@ -169,9 +137,6 @@ namespace rock::native_idle_grip_preharvest_policy
         if (clipPathHasStem(path, "WPNIdle")) {
             return IdleClipPriority::Idle;
         }
-        // First-person melee subgraphs use Idle.hkx (1HM, 2HM, Board).
-        // Callers search only the requested weapon's first-person subgraph;
-        // a weapon-specific WPN idle still takes precedence when present.
         if (clipPathHasStem(path, "Idle")) {
             return IdleClipPriority::GenericIdle;
         }
@@ -236,15 +201,6 @@ namespace rock::native_idle_grip_preharvest_policy
             maxSupportScaleDelta <= kMaximumStableScaleDelta;
     }
 
-    /*
-     * Walk hkaSkeleton parent indices from a bone to its root, leaf first.
-     * The support relation is composed from graph-local bone transforms
-     * along both arm chains, exactly like the live capture composes
-     * logical model transforms; the shared ancestors cancel in the
-     * inverse(primary) * support product. Fails closed (length 0) on an
-     * out-of-range parent, a chain longer than the caller's buffer, or a
-     * cycle, so a malformed skeleton can never drive an unbounded walk.
-     */
     [[nodiscard]] constexpr std::size_t collectBoneChainToRoot(const int leafBoneIndex,
         const std::span<const std::int16_t> parentIndices, const std::span<int> outChain) noexcept
     {
@@ -261,7 +217,6 @@ namespace rock::native_idle_grip_preharvest_policy
         return length;
     }
 
-    // Common animated ancestors (spine/root) do not author an offhand grip.
     [[nodiscard]] constexpr std::optional<bool> supportBranchHasAnimation(int primaryHand, int supportHand,
         std::span<const std::int16_t> parents, int trackCount, std::span<const std::int16_t> mapping) noexcept
     {

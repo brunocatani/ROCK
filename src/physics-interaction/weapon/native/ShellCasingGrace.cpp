@@ -35,11 +35,6 @@ namespace rock::shell_casing_grace
         Attach s_attach{};
         bool s_installed{};
 
-        // Explicit process-lifetime service. Native birth and pre-collide
-        // expiry are writers. Worker pair filters read atomic value snapshots;
-        // no native object pointer is retained for later dereferencing. Slot
-        // writers claim an odd version with one CAS and never wait. Atomic
-        // payloads make failed seqlock reads legal even during world teardown.
         constexpr std::size_t kSlots = 256;
         constexpr std::size_t kProbes = 8;
 
@@ -156,7 +151,7 @@ namespace rock::shell_casing_grace
         std::atomic<Failure> s_failure{};
         std::atomic<std::uint32_t> s_lastBody{ kInvalidBody }, s_lastRestoredBody{ kInvalidBody };
         std::atomic<double> s_lastRestoreMs{};
-        std::uint64_t s_nextReportMs{}; // Game thread only.
+        std::uint64_t s_nextReportMs{};
 
         void fail(Failure stage) noexcept
         {
@@ -207,10 +202,6 @@ namespace rock::shell_casing_grace
             }
             const auto layer = live.collisionFilterInfo & collision_layer_policy::FO4_LAYER_FILTER_MASK;
             s_lastCandidateLayer.store(layer, std::memory_order_relaxed);
-            // The verified native ejection scope owns this body. Casing assets
-            // can use other layers (including PROJECTILE); requiring layer 25
-            // here silently leaves those shells colliding with their weapon.
-            // Retain the exact body identity and source generation instead.
             const auto epoch = s_epoch.load();
             Record born{ identity(live), reinterpret_cast<std::uintptr_t>(world), epoch,
                 s_birthContext.weaponGeneration, s_birthContext.birth,
@@ -293,13 +284,8 @@ namespace rock::shell_casing_grace
         bool attachHook(RE::bhkWorld* world, RE::NiAVObject* physicsRoot, RE::NiAVObject* visualRoot)
         {
             const bool result = s_attach(world, physicsRoot, visualRoot);
-            // FO4VR 71DAD9 acquires the world write lock; 71DAF2 attaches the
-            // bodies; 71DB44 releases it. Capture here, before that release.
+            // Runs under FO4VR 71DAD9..71DB44 world write lock; R8 (visualRoot) is the full debris scene.
             if (s_birthContext.weaponGeneration) {
-                // 71DAE9 passes the complete debris scene in R8; 1DF9250
-                // retains that third argument and traverses it at 1DF9370.
-                // RDX may be only one child selected by 71D9B0. Capture the
-                // same full scene that native attachment actually processes.
                 recordAttachedTreeGuarded(world, visualRoot);
             }
             return result;
@@ -310,8 +296,6 @@ namespace rock::shell_casing_grace
             const auto previous = std::exchange(s_birthContext, BirthContext{});
             if (actor == RE::PlayerCharacter::GetSingleton() && s_milliseconds.load() > 0.0f) {
                 RE::TESObjectWEAP* weapon{};
-                // 330C96 loads instance[0]; 330CE1 resolves its weapon data.
-                // The caller 0FF41C1/0FF41D9 supplies that same native instance.
                 if (native_memory::tryReadField(instance, 0, weapon) && weapon) {
                     s_birthContext.weaponGeneration = weaponGenerationFor(weapon->GetFormID());
                     s_birthContext.birth = s_birth.fetch_add(1) + 1;
@@ -351,9 +335,6 @@ namespace rock::shell_casing_grace
             return true;
         constexpr std::array<std::uint8_t, 22> ejectPrefix{ 0x4C, 0x8B, 0xDC, 0x45, 0x89, 0x43, 0x18, 0x55, 0x41, 0x56,
             0x48, 0x8D, 0x6C, 0x24, 0x88, 0x48, 0x81, 0xEC, 0x78, 0x01, 0x00, 0x00 };
-        // The attach call reaches the native function or another plugin's detour,
-        // which the observer calls through (write_call returns it). Both entries
-        // may carry another plugin's jump; the eject hook then chains behind it.
         const auto attach = RPS::Runtime::HookChain::resolveCall(REL::Offset(0x71DAF2).address(),
             REL::Offset(0x1DF9250).address());
         std::array<std::uint8_t, 5> attachCall{};
@@ -369,8 +350,6 @@ namespace rock::shell_casing_grace
                 "Shell casing grace unavailable: native ejection/locked attachment bytes differ from FO4VR");
             return false;
         }
-        // Install the passive attachment observer first. Without the ejection
-        // scope it does nothing, so failure of the second hook stays native.
         try {
             s_attach = reinterpret_cast<Attach>(
                 F4SE::GetTrampoline().write_call<5>(REL::Offset(0x71DAF2).address(), &attachHook));
@@ -444,8 +423,6 @@ namespace rock::shell_casing_grace
     {
         s_world.store(nullptr);
         s_epoch.fetch_add(1);
-        // Epoch invalidation is sufficient for readers; the next pre-collide
-        // reclaims old slots without touching the previous world's bodies.
     }
 
     void beforeCollide(RE::hknpWorld* world, const havok_physics_timing::PhysicsTimingSample& timing) noexcept
@@ -477,11 +454,7 @@ namespace rock::shell_casing_grace
                 s_stale.fetch_add(1);
                 continue;
             }
-            // Pair rejection can leave a cached exclusion. Reconsider this
-            // casing before collision so contacts really resume at expiry.
-            // A coordinator reset can preserve the live world: an old epoch
-            // still restores a matching CURRENT-world body. The saved world
-            // address is only compared; it is never dereferenced.
+            // Rebuild collision caches so pair-filter exclusions end on expiry.
             static REL::Relocation<Rebuild> rebuild{ REL::Offset(offsets::kFunc_RebuildBodyCollisionCaches) };
             rebuild(world, record.body.id);
             s_restored.fetch_add(1);

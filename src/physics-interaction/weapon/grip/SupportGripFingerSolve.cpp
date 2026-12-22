@@ -1,5 +1,3 @@
-// Per-finger surface solve for support grip capture, called from
-// capturePartGrip (SupportGrip.cpp) after the hand is seated on the grip.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 #include "physics-interaction/grab/GrabFingerCapsuleSweep.h"
@@ -24,8 +22,6 @@ namespace rock
         fingerScratch.spatialIndex.clear();
 
         if (grip.pinchHold) {
-            // The hand stays where the fingers found the point: thumb and index
-            // oppose each other on it and the other fingers stay relaxed.
             grab_finger_pose_runtime::SolvedGrabFingerPose pinchPose{};
             applyStableWeaponOppositionPose(pinchPose, currentWeaponOppositionPocketConfig(), 1);
             ROCK_LOG_INFO(Weapon,
@@ -37,12 +33,7 @@ namespace rock
             return;
         }
 
-        /*
-         * Capture the root-flattened fingers once for this transaction. The
-         * compact sweep snapshot and any exact-local thumb/surface correction
-         * must describe the same pre-authority hand, not two scene reads split
-         * by grip publication.
-         */
+        // Capture once before grip publication so sweep and corrections see the same hand.
         auto& capturedFingerBoneSnapshot = fingerScratch.capturedBones;
         const bool capturedFingerBoneSnapshotValid = rootFlattenedTwoHandedReader().capture(
             skeleton_bone_debug_math::DebugSkeletonBoneMode::HandsAndForearmsOnly,
@@ -151,16 +142,6 @@ namespace rock
             static_cast<std::uint64_t>(fingerScratch.localTriangles.size()));
 
         if (capsuleProbes) {
-            /*
-             * Testing mode (FingerPoses.WeaponGrabCapsuleProbes): the fingers
-             * are posed by the loose-object probes. Each finger's capsules
-             * close until they meet the weapon mesh, then a thumb or index
-             * that met nothing on its arc bends its joints separately to
-             * bring its tip onto the mesh, so a bolt handle or slide smaller
-             * than the fingers is held between them. Only the finger pose
-             * differs: which part is grabbed and where the hand sits are
-             * unchanged.
-             */
             namespace sweep = grab_finger_capsule_sweep;
             const auto started = std::chrono::steady_clock::now();
             grab_finger_pose_runtime::SolvedGrabFingerPose capsulePose{};
@@ -170,7 +151,6 @@ namespace rock
             sweep::PinchReach thumbReach{};
             sweep::PinchReach indexReach{};
             if (rigValid && indexBuilt) {
-                // The mesh stands where it will be once the hand is seated.
                 const RE::NiTransform meshWorld = weapon_two_handed_grip_math::virtualizeMeshForSeatedHand(
                     weaponNode->world, handTransform, adjustedHandTransform);
                 const sweep::Options options{
@@ -204,7 +184,6 @@ namespace rock
                 indexReach.afterGameUnits, indexReach.applied ? "reached" : "kept", sourceTriangleCount,
                 fingerScratch.localTriangles.size(),
                 std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count());
-            // Fail closed: an unsolved pose takes the closed fallback like the mesh solve.
             setSupportGripPose(isLeft, capsulePose.solved ? &capsulePose : nullptr, nullptr,
                 SupportGripPoseFallback::FullyClosed);
             return;
@@ -230,11 +209,6 @@ namespace rock
                 grab_finger_pose_runtime::makeSharedGripPoseTarget(frozenGripPoint, frozenGripNormal);
             fingerPoseTargets.useSeatPointForMissingTargets = false;
             fingerPoseTargets.useWholeMeshForMissingTargets = true;
-            /*
-             * Equipped support keeps the indexed frozen base, but owns its
-             * presentation policy. Loose-grab thumb/index clearing and generic
-             * pad-probe refinement erased useful weapon-surface opposition.
-             */
             auto frozenSolve = grab_finger_pose_runtime::solveFrozenMeshFingerPoseBase(fingerScratch.localTriangles,
                 frozenMeshWorld, handTransform, isLeft, solveAnchorWorld, fingerPoseTargets, fingerScratch.spatialIndex,
                 fingerScratch.worldTriangles,

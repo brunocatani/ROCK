@@ -47,16 +47,13 @@ namespace rock::bipod_frozen_retirement
         bool s_installed{};
         bool s_attempted{};
 
-        // Immutable from Armed publication until the terminal initializer has
-        // returned. Stage release/acquire publishes the copied values. Only
-        // the game thread may recycle the slot; CAS serializes initializers.
         std::atomic<Stage> s_stage{ Stage::Empty };
         std::atomic<std::uint32_t> s_reference{};
         std::atomic<bool> s_cancelled{};
         std::uint32_t s_weapon{};
         std::uintptr_t s_world{};
         RE::NiTransform s_pose{};
-        bool s_scriptStarted{}, s_recoveryAttempted{}, s_completed{}; // Game thread only.
+        bool s_scriptStarted{}, s_recoveryAttempted{}, s_completed{};
         thread_local bool s_removing{};
         thread_local bool s_creating{};
 
@@ -181,7 +178,6 @@ namespace rock::bipod_frozen_retirement
             auto* bhk = cell ? cell->GetbhkWorld() : nullptr;
             auto* world = bhk ? havok_runtime::getHknpWorldFromBhk(bhk) : nullptr;
             if (!world || reinterpret_cast<std::uintptr_t>(bhk) != s_world) {
-                // Do not attach a pending item into an unqualified world.
                 ROCK_LOG_WARN(Weapon,
                     "Bipod native retirement rejected ref={:08X} stage=world-qualification cell={} bhk={} world={} "
                     "expectedBhk={:X} actualBhk={:X}",
@@ -190,9 +186,7 @@ namespace rock::bipod_frozen_retirement
                 s_stage.store(Stage::Quarantined, std::memory_order_release);
                 return;
             }
-            // The native writer is recursive for its owning thread
-            // (141B93345..141B93357); native attachment already nests it.
-            // Physics-step callers already own the world and skip locking.
+            // Native writer lock is recursive (141B93345); skip if already in physics step.
             const bool locked = !havok_world_lock::detail::currentThreadInsidePhysicsStep();
             const auto started = std::chrono::steady_clock::now();
             if (locked)
@@ -210,16 +204,12 @@ namespace rock::bipod_frozen_retirement
                 trace.stage = "initialization-exception";
             }
             if (!frozen && ref->Get3D()) {
-                // Failure after RemoveItem cannot restore equipped ownership.
-                // Remove the new Havok representation BEFORE releasing the
-                // writer. The game thread recovers this exact item to inventory.
+                // Detach before releasing world write lock; game thread recovers to inventory.
                 (void)s_detach(ref, ref->Get3D());
             }
             if (locked)
                 s_unlock(world);
             const auto finished = std::chrono::steady_clock::now();
-            // One record per initializer, outside the native world writer.
-            // Distinguish scan/identity/anchor rejection from an actual hitch.
             ROCK_LOG_INFO(Weapon,
                 "Bipod native retirement ref={:08X} frozen={} stage={} before-first-unlocked-solve=true lockMs={:.3f} "
                 "nativeMs={:.3f} freezeMs={:.3f} nodes={} collisionObjects={} bodies={} validated={} complete={} "
@@ -244,8 +234,6 @@ namespace rock::bipod_frozen_retirement
 
         void positionHook(RE::TESObjectREFR* ref, const RE::NiPoint3& position)
         {
-            // 14011C23D is in the exact drop factory, before its cell/3D
-            // publication. The factory scope excludes unrelated position writes.
             if (s_creating && s_stage.load(std::memory_order_acquire) == Stage::Armed && ref &&
                 ref->GetObjectReference() && ref->GetObjectReference()->GetFormID() == s_weapon) {
                 s_reference.store(ref->GetFormID(), std::memory_order_release);
@@ -264,8 +252,6 @@ namespace rock::bipod_frozen_retirement
         }
 
 
-        // What the call reaches: the native function, or another plugin's detour
-        // the hook then calls through. Zero when neither.
         std::uintptr_t callee(std::uintptr_t rva, std::uintptr_t target)
         {
             const auto resolved =
@@ -282,15 +268,11 @@ namespace rock::bipod_frozen_retirement
         if (s_attempted)
             return s_installed;
         s_attempted = true;
-        // These three call paths were checked in raw FO4VR disassembly:
-        // drop factory 3E2AC1 -> 11BD80, factory pose 11C23D -> 3F4370,
-        // and reference initialization 3EA980 (locked attachment at 3EAB75).
+        // FO4VR 1.2.72: drop factory 3E2AC1->11BD80, pose 11C23D->3F4370, InitHavok 3EA980.
         constexpr std::array<std::uint8_t, 9> prefix{ 0x40, 0x53, 0x48, 0x81, 0xEC, 0xD0, 0, 0, 0 };
         constexpr std::array<std::uint8_t, 9> detachPrefix{ 0x40, 0x55, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x01 };
         const auto factory = callee(0x3E2AC1, 0x11BD80);
         const auto position = callee(0x11C23D, 0x3F4370);
-        // The initializer entry: its prologue, or another plugin's jump there,
-        // which the hook then chains behind.
         const auto initialize = RPS::Runtime::HookChain::resolveEntry(REL::Offset(0x3EA980).address(), prefix);
         if (!REL::Module::IsVR() || !native_object_placement::available() || !factory || !position || !initialize ||
             !RPS::Runtime::HookChain::resolveEntry(REL::Offset(0x3EA820).address(), detachPrefix)) {
@@ -308,8 +290,7 @@ namespace rock::bipod_frozen_retirement
                 ROCK_LOG_INFO(Init, "Bipod reference initialization chains behind {}", initialize.owner);
                 s_initialize = reinterpret_cast<Initialize>(initialize.callee);
             } else {
-                // Nine complete position-independent prologue bytes; the relative call
-                // beginning at +12 is deliberately left in its original location.
+                // 9-byte PI prologue; relative call starts at +12.
                 auto* original = static_cast<std::uint8_t*>(trampoline.allocate(prefix.size() + 14));
                 std::memcpy(original, prefix.data(), prefix.size());
                 const std::array<std::uint8_t, 6> jump{ 0xFF, 0x25, 0, 0, 0, 0 };
@@ -331,8 +312,6 @@ namespace rock::bipod_frozen_retirement
             ROCK_LOG_INFO(Init, "Bipod frozen retirement native creation guard installed");
             return true;
         } catch (...) {
-            // Any installed observer remains a passive original-call forwarder;
-            // arming stays disabled unless all three hooks were installed.
             ROCK_LOG_ERROR(Init, "Bipod frozen retirement hook installation failed");
             return false;
         }

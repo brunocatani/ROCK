@@ -1,5 +1,3 @@
-// Part-carry sessions: baseline construction, transition, per-frame update, and
-// part-carry weapon authority solve.
 #include <chrono>
 #include "physics-interaction/weapon/collision/DynamicWeaponCollision.h"
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
@@ -32,8 +30,6 @@ namespace rock
         const bool firingGripReleased = isFiringGripOccupied();
         if (firingGripReleased)
             beginHandVisualReturn(isFiringHandLeft(), reason);
-        // The retained pose owns the weapon, never an invented hand grip.
-        // Surface retention may keep operating AttachOnly grips unless both release.
         for (const bool left : { false, true }) {
             if (partGrip(left).active && (releaseBoth || !partGrip(left).attachOnly))
                 releasePartGrip(left, reason, true);
@@ -43,8 +39,6 @@ namespace rock
         }
         clearDynamicSupportAcquisition(reason, true);
         clearSupportInputBaselines(reason);
-        // A cancelled return may own this same primary-pose blocker. Keep it
-        // continuously held for the retained weapon instead of restoring native carry.
         clearWeaponVisualReturn(reason, true, false);
         releaseFiringHandWeaponNodeOwnership(_session.weaponNode);
         clearWeaponPoseHandoffBlend(reason, true);
@@ -117,8 +111,6 @@ namespace rock
         SupportInputBaselineState baseline{};
         const char* failure = nullptr;
         if (!tryBuildPartCarryInputBaseline(nextCarrierIsLeft, baseline, failure)) {
-            // Do not release the owner or fall back to the visual wrist's
-            // orientation when the new physical driver cannot be calibrated.
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000,
                 "TwoHandedGrip: authored support carry handoff deferred hand={} reason={}",
                 nextCarrierIsLeft ? "left" : "right", failure);
@@ -131,8 +123,6 @@ namespace rock
         _partCarry.gripSeparationWorld = 0.0f;
         _partCarry.lastSolveSource = nullptr;
         _partCarry.driverInWandValid = false;
-        // The new baseline already reproduces the last rendered pose exactly.
-        // An earlier transition blend must not offset that calibrated result.
         clearWeaponPoseHandoffBlend("authored-support-carry-handoff", true);
         ROCK_LOG_INFO(Weapon,
             "TwoHandedGrip: authored support carry handoff from={} to={} poseSource=last-rendered grip={} "
@@ -175,14 +165,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * The raw driver and authored grip target are intentionally different
-         * frames. A gunstock may keep the controller upright while the authored
-         * support hand lies sideways under the weapon. Capture both the
-         * driver-to-authored-target and driver-to-weapon relations from ROCK's
-         * final rendered two-hand pose. PartCarry then applies only later raw
-         * driver deltas without rewriting the authored hand-in-weapon frame.
-         */
         const RE::NiTransform authoredGripTargetWorld = weapon_visual_authority_math::weaponLocalFrameToWorld(
             _visuals.lastRenderedWeaponWorld, carryGrip.handWeaponLocal);
         RE::NiTransform driverToGripTargetLocal{};
@@ -218,13 +200,6 @@ namespace rock
             return true;
         }
 
-        /*
-         * The carrying hand keeps the weapon exactly where it was rendered:
-         * its raw driver is calibrated against the last rendered two-hand
-         * pose, and later driver motion moves the weapon from there. Without
-         * that calibration the detach waits and retries next frame, like the
-         * authored support carry handoff.
-         */
         const bool carryHandIsLeft = isSupportHandLeft();
         SupportInputBaselineState partCarryBaseline{};
         const char* poseHandoffFailure = nullptr;
@@ -241,10 +216,6 @@ namespace rock
             return false;
         }
         clearDynamicSupportAcquisition("transition-to-part-carry", true);
-        // PartCarry has no firing/support role split. Clear the Gripping
-        // calibration, then install only the freshly captured integrated
-        // driver baseline below. A later return to Gripping recaptures its own
-        // paired support calibration.
         clearSupportInputBaselines("primary-detach-part-carry");
         beginHandVisualReturn(isFiringHandLeft(), "primary-detach-part-carry");
         clearPrimaryGripFingerPose(isFiringHandLeft());
@@ -264,8 +235,6 @@ namespace rock
         _partCarry.gripSeparationWorld = 0.0f;
         _partCarry.lastSolveSource = nullptr;
         _partCarry.driverInWandValid = false;
-        // The calibrated baseline already reproduces the last rendered pose;
-        // an earlier transition blend must not offset it.
         clearWeaponPoseHandoffBlend("primary-detach-part-carry", true);
         _session.state = TwoHandedState::PartCarry;
         recordFiringGripDetachedHaptic();
@@ -321,19 +290,6 @@ namespace rock
             (partGrip(true).active && partGrip(true).attachOnly) ||
             (partGrip(false).active && partGrip(false).attachOnly);
 
-        /*
-         * Firing-grip reattach is the squeeze gesture: a held grab with a
-         * free palm inside the reattach zone (the lateral cylinders from the
-         * grip point) re-takes the grip. Nothing attaches to an open
-         * hand, and the gesture cannot re-capture a fresh detach because the
-         * detach requires the grab to be open. A hand
-         * already part-gripping is never converted; open it first, then
-         * squeeze the grip. With ambidextrous takeover available, EITHER free
-         * hand can squeeze the firing grip - whichever hand takes it becomes
-         * the firing hand (the grip point itself stays weapon-relative). The
-         * current firing hand is tested first so same-frame ties keep today's
-         * behavior.
-         */
         struct FiringGripReattachCandidate
         {
             bool isLeft;
@@ -351,9 +307,6 @@ namespace rock
         firing_grip_reattach_zone_policy::ZoneInput reattachInput{};
         const bool reattachInputValid = tryBuildFiringGripZoneInput(weaponNode, currentWeaponGenerationKey,
             _session.equippedWeaponOwnershipKey, _handlingSettings.firingGripReattachRadiusGameUnits, reattachInput);
-        // Diagnostic: the first check that stops a squeezing hand from
-        // re-taking the firing grip (left reattach refused after a menu,
-        // observed at runtime).
         const auto traceReattachRefusal = [&](const FiringGripReattachCandidate& candidate, const char* stage,
                                               const firing_grip_reattach_zone_policy::ZoneResult* zone) {
             if (!candidate.gripHeld)
@@ -387,7 +340,6 @@ namespace rock
                 continue;
             }
             _firing.reattachDebugSnapshot.hands[candidate.isLeft ? 0u : 1u].gripHeld = candidate.gripHeld;
-            // Station reattachment stays inside its zone.
             const bool reattachRequested =
                 weapon_two_handed_grip_math::shouldReattachFiringGripOnGrab(candidate.gripHeld, reattachZone.inside);
             if (!_firing.reattachHoverInsideZone &&
@@ -416,8 +368,6 @@ namespace rock
                     _handlingSettings.firingGripReattachCylinderRadiusGameUnits);
                 const bool newSupportHandIsLeft = isSupportHandLeft();
                 if (partGrip(newSupportHandIsLeft).active) {
-                    // Re-lock the two-hand separation against the (possibly
-                    // swapped) support grip and re-blend the support target in.
                     const RE::NiPoint3 supportGripWorld =
                         resolvePartGripWorld(partGrip(newSupportHandIsLeft), weaponNode);
                     const RE::NiPoint3 firingGripWorld = weaponLocalToWorld(_firing.primaryGripLocal, weaponNode);
@@ -431,8 +381,6 @@ namespace rock
                     }
                     _session.state = TwoHandedState::Gripping;
                     _partCarry.detachAuthority = immersive_weapon_policy::DetachAuthority::None;
-                    // Fresh two-hand configuration: the just-taken firing grip
-                    // gets the same release-defer window as a fresh support grab.
                     WeaponPartGrip& reattachedSupportGrip = partGrip(newSupportHandIsLeft);
                     if (weapon_support_authority_policy::shouldUseDynamicSupportAcquisition(_session.authorityMode,
                             reattachedSupportGrip.authoredSupportGrip,
@@ -466,20 +414,12 @@ namespace rock
             equipped_weapon_drop_policy::canStartAutoDrop(occupancy.left.carriesWeapon(),
                 occupancy.right.carriesWeapon(), false);
 
-        /*
-         * Open-hand releases are evaluated support hand first, so a same-frame
-         * double release honors the support hand and the free hand becomes
-         * the last carrier. A last carry grip releases only when that release
-         * may drop the weapon; otherwise the hand keeps its grip.
-         */
         const auto gripCarries = [](const WeaponPartGrip& grip) {
             return weapon_part_grip_report_policy::partGripCountsAsCarry(grip.active, grip.attachOnly);
         };
 
         WeaponPartGrip& supportGrip = partGrip(supportHandIsLeft);
         WeaponPartGrip& freeHandGrip = partGrip(firingHandIsLeft);
-        // A reservation may remove either authored seat after a carry handoff.
-        // Preserve the other seat when it can still own the weapon safely.
         if (hasAuthoredSupportCarryPair()) {
             for (const bool isLeft : { supportHandIsLeft, firingHandIsLeft }) {
                 const auto& runtime = isLeft ? leftRuntimeState : rightRuntimeState;
@@ -500,11 +440,6 @@ namespace rock
         if (supportGrip.active) {
             if (!providerPartAuthorityStillCurrent(supportGrip, currentWeaponGenerationKey) ||
                 !supportRuntimeState.supportGripAllowed) {
-                /*
-                 * Provider revocation and offhand reservation are policy
-                 * changes, not a player release: return the weapon to
-                 * FRIK-native carry instead of dropping it.
-                 */
                 if (isHandsFreeRetained()) {
                     releasePartGrip(supportHandIsLeft, "retained-operating-authority-lost", true);
                 } else {
@@ -562,19 +497,6 @@ namespace rock
             }
         }
 
-        /*
-         * Mid-hold conversion, part-carry flavor: a part grip captured
-         * WITHOUT provider authority whose own part now resolves to a
-         * matched provider target (consumer armed its whitelist while the
-         * hand was already holding — per-hand trigger arming) recaptures
-         * immediately under the new resolution. Gated on the OTHER grip
-         * holding carry authority: converting the last carry grip to
-         * attach-only glue would drop the weapon through the fail-closed
-         * all-grips check below. The free hand recaptures in the same
-         * update rather than release-to-recapture because its capture path
-         * is press-edged; the support hand gets the same treatment for
-         * symmetry (no one-frame glue gap).
-         */
         if (freeHandGrip.active && !freeHandGrip.providerPartAuthority.active &&
             firingRuntimeState.providerPartAuthority.active &&
             firingRuntimeState.providerPartAuthority.bodyId == freeHandGrip.contactBodyId &&
@@ -643,14 +565,6 @@ namespace rock
                 } else if (authored_support_grab_policy::captured(
                                capturePartGrip(firingHandIsLeft, weaponNode, freeHandDecision, weaponCollision,
                                    firingRuntimeState.providerPartAuthority, false, false))) {
-                    /*
-                     * AttachOnly keeps its authored source frames so the glued
-                     * hand follows provider-driven part motion; it never joins
-                     * the carry solve, so it cannot feed part animation back
-                     * into the carry (the drift lockPartGripToWeaponRoot
-                     * prevents). Separation/blend only matter for a two-anchor
-                     * carry, which needs both grips to hold carry authority.
-                     */
                     if (freeHandGrip.attachOnly) {
                         ROCK_LOG_INFO(Weapon,
                             "TwoHandedGrip: free-hand part grip captured as provider attach-only glue");
@@ -667,15 +581,11 @@ namespace rock
         }
 
         if (!supportGrip.active && supportHandAvailableForAcquisition) {
-            // Reuse the controller's authored-zone admission here as well;
-            // an authored seat does not require a mesh contact while carrying.
             const auto& supportDecision = supportAcquisitionDecision;
             if (supportDecision.kind == WeaponInteractionKind::SupportGrip &&
                 weapon_two_handed_grip_math::canStartSupportGrip(true, supportGripHeld, supportHandHoldingObject)) {
                 if (authored_support_grab_policy::captured(capturePartGrip(supportHandIsLeft, weaponNode,
                         supportDecision, weaponCollision, supportRuntimeState.providerPartAuthority, false, false))) {
-                    // Symmetric to the free-hand capture above: attach-only
-                    // glue keeps source frames and stays out of the carry.
                     if (supportGrip.attachOnly) {
                         ROCK_LOG_INFO(Weapon,
                             "TwoHandedGrip: support-hand part grip captured as provider attach-only glue");
@@ -691,9 +601,6 @@ namespace rock
             }
         }
 
-        // Player last-hand releases were handled while their pose still
-        // existed. Revoked carry authority returns to native ownership;
-        // provider AttachOnly grips cannot inherit it or cause an auto-drop.
         if (!gripCarries(supportGrip) && !gripCarries(freeHandGrip)) {
             if (isHandsFreeRetained()) {
                 (void)publishHandsFreeWeaponPose(weaponNode, dt);
@@ -712,8 +619,6 @@ namespace rock
             clearWeaponPoseHandoffBlend("retained-carrier-acquired", true);
         }
 
-        // The pivot must always be a carry-authority grip; after the check
-        // above, the other hand is guaranteed to hold one.
         if (!weapon_part_grip_report_policy::partGripCountsAsCarry(partGrip(_partCarry.pivotIsLeft).active,
                 partGrip(_partCarry.pivotIsLeft).attachOnly)) {
             _partCarry.pivotIsLeft = !_partCarry.pivotIsLeft;
@@ -743,8 +648,6 @@ namespace rock
         const bool pivotIsLeft = _partCarry.pivotIsLeft;
         WeaponPartGrip& pivotGrip = partGrip(pivotIsLeft);
         const WeaponPartGrip& aimGrip = partGrip(!pivotIsLeft);
-        // Provider glue and the second authored handguard seat follow the
-        // pivot's result; neither contributes an aim axis or wrist rotation.
         const bool authoredVisualSupport = hasAuthoredSupportCarryPair();
         const bool aimGripCarries = !authoredVisualSupport &&
             weapon_part_grip_report_policy::partGripCountsAsCarry(aimGrip.active, aimGrip.attachOnly);
@@ -859,17 +762,7 @@ namespace rock
 
             _support.rotationBlend = (std::min)(1.0f, _support.rotationBlend + dt * ROTATION_BLEND_SPEED);
 
-            /*
-             * The two-anchor solve must be closed over the captured
-             * weapon-root-local grip points. Part-carry feeds its own solved
-             * transform back as the next frame's base, so re-resolving grips
-             * through live part-node chains lets any per-frame part animation
-             * integrate into a steady carry drift (verified by telemetry:
-             * rigid-weapon grip separation grew frame over frame). The
-             * trade-off is that a two-anchor carry does not follow externally
-             * driven part motion; provider part revocation releases the grip
-             * in that case.
-             */
+            // Use captured weapon-local points; live animated part nodes integrate into carry drift.
             const RE::NiPoint3 pivotPalm = computeGrabPalmPointWorldFromHandBasis(pivotHandTransform, pivotIsLeft);
             const RE::NiPoint3 aimPalm = computeGrabPalmPointWorldFromHandBasis(aimHandTransform, !pivotIsLeft);
             const RE::NiPoint3 currentAimGripWorld = weaponLocalToWorld(aimGrip.gripLocal, weaponNode);
@@ -899,8 +792,7 @@ namespace rock
                 return true;
             }
 
-            // Break the rotation feedback loop's orthonormality decay before
-            // the solved transform becomes next frame's base.
+            // Re-orthonormalize: part-carry feeds its own rotation back each frame.
             RE::NiTransform stabilizedWeaponWorld = solved.weaponWorldTransform;
             stabilizedWeaponWorld.rotate = orthonormalizeStoredRotation(stabilizedWeaponWorld.rotate);
             stabilizedWeaponWorld = resolveWeaponPoseHandoffBlend(stabilizedWeaponWorld, dt);
@@ -951,8 +843,6 @@ namespace rock
                 transitionToInactive(false);
                 return false;
             }
-            // Firing-grip detach: ease the rendered two-hand pose into the
-            // support hand's carry relation.
             solvedWeaponWorld = resolveWeaponPoseHandoffBlend(solvedWeaponWorld, dt);
 
             if (!applyWeaponVisualAuthority(weaponNode, solvedWeaponWorld)) {
@@ -974,11 +864,6 @@ namespace rock
             }
         }
 
-        /*
-         * Visual followers publish after the weapon solve. Provider glue also
-         * follows this frame's part drives. Failure only loses the follower;
-         * the carry pivot survives it.
-         */
         if (aimGrip.active && (aimGrip.attachOnly || authoredVisualSupport)) {
             RE::NiTransform attachHandTransform{};
             const RE::NiTransform* liveAttachHandWorld =

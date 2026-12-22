@@ -1,5 +1,3 @@
-// Pure rules for draw and put-away acceleration: clip classification, lease
-// matching and timestep scaling.
 #pragma once
 
 #include "physics-interaction/weapon/equip/HeldWeaponEquipStatePolicy.h"
@@ -59,8 +57,6 @@ namespace rock::weapon_transition_animation_acceleration_policy
         return direction == Direction::Draw ? isDrawClip(path) : isSheatheClip(path);
     }
 
-    // A put-away lease outlives its weapon's unequip: it stays matched while
-    // no weapon is equipped and ends when another one is.
     [[nodiscard]] inline constexpr bool leaseIdentityMatches(const Direction direction, const bool sameIdentity,
         const bool currentIdentityValid) noexcept
     {
@@ -108,10 +104,7 @@ namespace rock::weapon_transition_animation_acceleration_policy
             return LifecycleAction::Cancel;
         }
         if (nativeState == terminalState(direction)) {
-            // HK417 capture: Drawn at 19 ms, replacement WPNEquipFast starts
-            // at 41 ms and runs 1.5 seconds if we drop the lease here. Keep
-            // the existing bounded identity lease to admit delayed draw clips.
-            // Registration filters draw filenames; idle/fire/reload never enter.
+            // Delayed draw clips can start shortly after Drawn; keep the lease open until timeout.
             if (direction == Direction::Draw && elapsedSeconds < kLeaseTimeoutSeconds)
                 return LifecycleAction::KeepPending;
             return LifecycleAction::Complete;

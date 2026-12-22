@@ -1,5 +1,3 @@
-// Keeps a node's last final presented pose, which native arm passes may
-// overwrite several times in one frame.
 #pragma once
 
 #include <cstdint>
@@ -7,9 +5,6 @@
 
 namespace rock::native_secondary_pose_transport
 {
-    // Intermediate native arm passes can overwrite NiAVObject::previousWorld
-    // several times in one frame. Retain the prior final presentation, while
-    // allowing later corrections in the current frame to replace its sample.
     class PresentedHistory
     {
         RE::NiTransform _current{}, _previous{};

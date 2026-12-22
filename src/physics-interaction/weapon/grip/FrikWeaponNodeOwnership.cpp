@@ -1,6 +1,3 @@
-// TwoHandedGrip's ownership of FRIK's weapon node: engages FRIK's primary
-// weapon-node write block on the frame ROCK writes the node, holds it while
-// needed and releases it when ROCK stops writing.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 #include "physics-interaction/weapon/grip/WeaponNodeWriteBlockPolicy.h"
 
@@ -15,8 +12,7 @@ namespace rock
     {
         _frikWeaponNode.writtenThisFrame = true;
         _frikWeaponNode.framesSinceWrite = 0;
-        // Engage on the write, not at the end of the callback: FRIK's re-glue
-        // and weapon pass must skip the node from this frame on.
+        // Engage immediately so FRIK's weapon pass skips the node on this frame.
         engageFrikWeaponNodeWriteBlock();
     }
 
@@ -41,11 +37,6 @@ namespace rock
     void TwoHandedGrip::finalizeFrikWeaponOwnershipForFrame(const std::uint64_t equippedWeaponOwnershipKey)
     {
         if (equippedWeaponOwnershipKey != _frikWeaponNode.ownershipKey) {
-            /*
-             * A tail bridges a missed write on the weapon it was written for.
-             * Carried across an equip it keeps FRIK's weapon pass, so its
-             * first offset write and its grip clearing, off the new weapon.
-             */
             _frikWeaponNode.ownershipKey = equippedWeaponOwnershipKey;
             _frikWeaponNode.framesSinceWrite = write_block_policy::kNeverWritten;
             _frikWeaponNode.secondsSinceRecoilWrite = write_block_policy::kNeverWrittenSeconds;
@@ -57,7 +48,6 @@ namespace rock
             write_block_policy::advanceSecondsSinceWrite(_frikWeaponNode.secondsSinceRecoilWrite,
                 _frikWeaponNode.recoilWrittenThisFrame, runtime_state::currentFrame().deltaSeconds);
         _frikWeaponNode.recoilWrittenThisFrame = false;
-        // Right-firing PrimaryOnly is lifecycle/input ownership only and stays with FRIK.
         const write_block_policy::OwnershipInput input{
             .framesSinceWrite = _frikWeaponNode.framesSinceWrite,
             .secondsSinceRecoilWrite = _frikWeaponNode.secondsSinceRecoilWrite,
@@ -71,8 +61,6 @@ namespace rock
         const bool heldByTail =
             reason == write_block_policy::HoldReason::WriteTail || reason == write_block_policy::HoldReason::RecoilTail;
         if (heldByTail && reason != _frikWeaponNode.lastHoldReason) {
-            // The tail is a backstop: it says when it acts, so a hold that no
-            // ownership predicate explains is visible in the log.
             ROCK_LOG_DEBUG(Weapon,
                 "TwoHandedGrip: FRIK weapon-node write block held by {} tail (framesSinceWrite={} "
                 "secondsSinceRecoilWrite={:.3f})",
@@ -102,13 +90,7 @@ namespace rock
         const bool active = _session.state == TwoHandedState::Gripping || _session.state == TwoHandedState::PartCarry;
         const bool supportIsLeft = isSupportHandLeft();
         const std::uint64_t weaponKey = _session.equippedWeaponOwnershipKey;
-        /*
-         * Run after FRIK's weapon pass, which drops reports on a drawn weapon
-         * change. Report on ROCK's state, support-hand and weapon-instance
-         * edges only after that invalidation has finished. FRIK's
-         * isOffHandGrippingWeapon is the union over every reporter and its
-         * own detector, so it is not consulted here.
-         */
+        // Run after FRIK's weapon pass, which clears reports on a weapon change.
         const bool changed = active != _frikWeaponNode.gripReported ||
             (active &&
                 (supportIsLeft != _frikWeaponNode.gripReportedSupportIsLeft ||

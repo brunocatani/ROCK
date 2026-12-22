@@ -1,5 +1,3 @@
-// Classifies weapon parts from the assembled weapon's structure (attach-point
-// anchors and OMOD records) instead of mesh names.
 #pragma once
 
 #include <cstdint>
@@ -8,25 +6,6 @@
 #include "physics-interaction/weapon/classification/WeaponSemantics.h"
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
 
-/*
- * Structure/record-authored part classification. NIF mesh names are author
- * discretion and misclassify modded parts (a "PMag" drum is not a "magazine"
- * token). Two structural signals in the assembled FO4VR weapon tree outrank
- * them, verified against in-game OMOD-DUMP evidence (AK-104, G18, MP7, M4A1,
- * Colt 605):
- *
- *  - Slot anchors: connect-point nodes named "P-<slot>" host exactly the
- *    model subtree of the OMOD installed in that slot (P-Mag -> the magazine
- *    OMOD's mesh). The game's mod-attachment system depends on these names,
- *    so they are functional, not decorative.
- *  - Rig anchors: engine-animated weapon rig nodes (WeaponBolt,
- *    WeaponMagazine/WeaponMagazineChildN) that the game moves during
- *    fire/reload. Parts under them share that function.
- *
- * The nearest anchor above a mesh decides; slot anchors override name tokens
- * (except the receiver catch-all and action-named parts), rig anchors only
- * fill gaps where the name matched nothing gameplay-critical.
- */
 namespace rock::weapon_part_record_identity_policy
 {
     enum class StructureAnchor : std::uint8_t
@@ -45,11 +24,6 @@ namespace rock::weapon_part_record_identity_policy
         RigMagazineDisplay,
     };
 
-    /*
-     * Fallout4.esm attach-point keyword FormIDs for the vanilla slots,
-     * observed directly in the equipped-instance OMOD records of multiple
-     * weapons (vanilla and modded weapons share these for standard slots).
-     */
     inline constexpr std::uint32_t kAttachPointMagazine = 0x0005D4D7;
     inline constexpr std::uint32_t kAttachPointBarrel = 0x0002249D;
     inline constexpr std::uint32_t kAttachPointMuzzle = 0x0002249C;
@@ -59,11 +33,6 @@ namespace rock::weapon_part_record_identity_policy
 
     [[nodiscard]] inline constexpr StructureAnchor resolveStructureAnchor(std::string_view nodeName)
     {
-        // Exact matches for the CK-standard connect points observed in
-        // assembled trees. "P-Scope"/"P-Muzzle" follow the same standard.
-        // Bipod slots are mod-added but retain a consistent functional Bipod
-        // token in current runtime evidence; other unknown "P-*" names still
-        // resolve None so the name classifier keeps authority there.
         if (nodeName == "P-Mag") {
             return StructureAnchor::SlotMagazine;
         }
@@ -118,8 +87,6 @@ namespace rock::weapon_part_record_identity_policy
             return kAttachPointGripStock;
         case StructureAnchor::SlotReceiver:
             return kAttachPointReceiver;
-        // Handguard/pistol-grip slots are mod-added attach points on the
-        // weapons that carry them; no vanilla keyword exists for pairing.
         case StructureAnchor::SlotPistolGrip:
         case StructureAnchor::SlotHandguard:
         case StructureAnchor::SlotBipod:
@@ -134,9 +101,6 @@ namespace rock::weapon_part_record_identity_policy
         if (slotAnchor == StructureAnchor::None) {
             return rigAnchor;
         }
-        // P-Receiver is the catch-all owner of the assembled weapon. A nearer
-        // engine rig is more specific there; dedicated attachment slots such
-        // as P-Mag remain authoritative over their internal animation rigs.
         if (slotAnchor == StructureAnchor::SlotReceiver && rigAnchor != StructureAnchor::None) {
             return rigAnchor;
         }
@@ -174,14 +138,6 @@ namespace rock::weapon_part_record_identity_policy
         }
     }
 
-    /*
-     * Slot anchors carry OMOD ownership and always override name tokens,
-     * with two exceptions: parts whose name matched an action role keep it (a
-     * pump inside the handguard slot must stay a pump; a slide under the bolt
-     * rig must stay a slide), and the receiver slot is the catch-all ancestor
-     * of nearly everything, so it only fills gaps. Rig anchors likewise only
-     * fill gaps where the name classifier found nothing gameplay-critical.
-     */
     [[nodiscard]] inline constexpr bool isAmmoPieceKind(WeaponPartKind kind) noexcept
     {
         return kind == WeaponPartKind::Shell || kind == WeaponPartKind::Round || kind == WeaponPartKind::LaserCell ||
@@ -193,10 +149,6 @@ namespace rock::weapon_part_record_identity_policy
     {
         switch (anchor) {
         case StructureAnchor::SlotMagazine:
-            // Magazine rigs frequently place visible cartridges and follower
-            // meshes below the same P-Mag owner. Preserve explicit ammunition
-            // identities while allowing an otherwise unnamed shell mesh to
-            // inherit the physical magazine slot.
             return !nameHasActionRole && !isAmmoPieceKind(namePartKind);
         case StructureAnchor::SlotBarrel:
         case StructureAnchor::SlotMuzzle:
@@ -206,8 +158,6 @@ namespace rock::weapon_part_record_identity_policy
         case StructureAnchor::SlotHandguard:
             return !nameHasActionRole;
         case StructureAnchor::SlotBipod:
-            // A dedicated authored bipod connect point is stronger evidence
-            // than incidental action words inside exported mesh names.
             return true;
         case StructureAnchor::SlotReceiver:
         case StructureAnchor::RigBolt:

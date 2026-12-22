@@ -1,5 +1,3 @@
-// Finds the inventory stack a transferred weapon landed in, by exact instance
-// or by the same live stack.
 #pragma once
 
 #include <array>
@@ -24,9 +22,6 @@ namespace rock::weapon_inventory_stack_selection_policy
         bool complete{ true };
     };
 
-    // Stack IDs are list positions used for the equip request, not persistent
-    // identities across that mutation. Retain exact instance authority; for
-    // base-data stacks require the same live stack node instead.
     [[nodiscard]] inline constexpr bool matchesEquippedStack(const StackWitness& requested,
         const StackWitness& equipped) noexcept
     {
@@ -157,10 +152,6 @@ namespace rock::weapon_inventory_stack_selection_policy
             return selection;
         }
 
-        // ActivateRef is known to complete the inventory acquisition before
-        // returning on the main thread. If there is only one stack for the
-        // base form, it is unambiguous even when the engine rebuilt that stack
-        // without leaving an address/count delta that ROCK can observe.
         if (after.count == 1) {
             selection.found = true;
             selection.postIndex = 0;

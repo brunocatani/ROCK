@@ -1,5 +1,3 @@
-// Patches native VR melee to read the wand of the hand that holds each weapon
-// instead of always the right wand.
 #include "physics-interaction/weapon/native/NativeMeleeWand.h"
 #include <REL/Relocation.h>
 #include <Windows.h>
@@ -17,12 +15,10 @@ namespace rock::native_melee_wand
 {
     namespace
     {
-        // FO4VR 1.2.72, verified in ghidra_fo4vr and checked live before patching.
-        constexpr std::uintptr_t kPrimaryWand = 0x5AC8EB0; // right wand singleton
-        constexpr std::uintptr_t kSecondaryWand = 0x5AC72B8; // left wand singleton
+        constexpr std::uintptr_t kPrimaryWand = 0x5AC8EB0; // right wand
+        constexpr std::uintptr_t kSecondaryWand = 0x5AC72B8; // left wand
         constexpr std::ptrdiff_t kAveragedLinearSpeed = 0x28;
 
-        // mov reg, [rip+disp32] loads of the primary wand.
         enum class Reader
         {
             Gate,
@@ -45,8 +41,7 @@ namespace rock::native_melee_wand
         } };
         constexpr std::size_t kLoadSize = 7;
 
-        bool s_installed = false; // Plugin load owner; immutable afterwards.
-        // Frame thread writes, any thread reads. Zero means "native right wand".
+        bool s_installed = false;
         std::atomic<std::uintptr_t> s_gateWand{ 0 };
         std::atomic<std::uintptr_t> s_indexZeroWand{ 0 };
         std::atomic<std::uintptr_t> s_indexOneWand{ 0 };
@@ -74,8 +69,7 @@ namespace rock::native_melee_wand
                     .load(std::memory_order_acquire));
         }
 
-        // Replaces one 7-byte load with CALL + 2 NOPs. The native code keeps
-        // every register but the load target and reads no flags after it.
+        // Replaces 7-byte mov reg,[rip+disp32] with CALL + 2 NOPs; preserves all other regs.
         class WandLoad final : public Xbyak::CodeGenerator
         {
         public:
@@ -203,8 +197,6 @@ namespace rock::native_melee_wand
         }
         const auto zero = holders.indexZeroLeft ? left : right;
         const auto one = holders.indexOneHeld ? (holders.indexOneLeft ? left : right) : zero;
-        // A weapon in both hands: the faster hand starts the swing or bash
-        // (speeds are the wand's own 12-frame averages).
         const bool oneLeads =
             holders.indexZeroHeld && holders.indexOneHeld && one != zero && linearSpeed(one) > linearSpeed(zero);
         s_indexZeroWand.store(zero, std::memory_order_release);

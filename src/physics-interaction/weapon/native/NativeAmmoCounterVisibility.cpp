@@ -13,14 +13,7 @@ namespace rock::native_ammo_counter_visibility
 {
     namespace
     {
-        /*
-         * FO4VR 1.2.72, raw disassembly: the HUDAmmoCounter constructor
-         * (0xA0DB70) stores this class's vtable 0x2D48C98. HUDComponentBase's
-         * update (0xA22240) calls slot 7 (+0x38), the visibility predicate
-         * 0xA22520, and fades the widget out or back in from its result.
-         * Replacing this class's slot alone leaves every other HUD component
-         * on the shared predicate.
-         */
+        // FO4VR 1.2.72: HUDAmmoCounter vtable 0x2D48C98, slot 7 (+0x38) = visibility predicate 0xA22520.
         constexpr std::uintptr_t kVtable = 0x2D48C98;
         constexpr std::uintptr_t kVisibleSlot = kVtable + 7 * sizeof(std::uintptr_t);
         constexpr std::uintptr_t kVisible = 0xA22520;
@@ -31,7 +24,6 @@ namespace rock::native_ammo_counter_visibility
         using Visible = bool (*)(void*);
         Visible g_original{ nullptr };
         bool g_attempted{ false };
-        // Written on the game thread, read on the HUD update thread.
         std::atomic<std::uint64_t> g_replacedUntil{ 0 };
 
         bool visible(void* widget) noexcept
@@ -47,8 +39,6 @@ namespace rock::native_ammo_counter_visibility
         if (g_attempted)
             return false;
         g_attempted = true;
-        // The slot holds the native visibility function or another plugin's; the
-        // lease calls through whichever is there.
         const auto slot = REL::Offset(kVisibleSlot).address();
         const auto resolved = RPS::Runtime::HookChain::resolveSlot(slot, REL::Offset(kVisible).address());
         const std::uintptr_t current = resolved.callee;

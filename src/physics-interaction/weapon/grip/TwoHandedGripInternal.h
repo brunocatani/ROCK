@@ -1,5 +1,3 @@
-// Helpers shared by the TwoHandedGrip implementation files. Include only from
-// those files.
 #pragma once
 
 #include "physics-interaction/hand/SkeletonBoneNameIndex.h"
@@ -46,14 +44,6 @@
 #include <utility>
 #include <vector>
 
-/*
- * Shared internals of the TwoHandedGrip implementation, split across the
- * grip/, scope/, and telemetry/ translation units. These helpers lived in
- * the anonymous namespace of the former single TwoHandedGrip.cpp; the
- * using-directive below preserves unqualified name lookup for the moved
- * method bodies. Include only from TwoHandedGrip implementation files.
- */
-
 namespace rock
 {
     namespace two_handed_grip_internal
@@ -65,28 +55,18 @@ namespace rock
         inline constexpr const char* RETURN_HAND_TAG = "ROCK_WeaponReturn";
         inline constexpr const char* WEAPON_COLLISION_HAND_TAG = "ROCK_WeaponCollisionHand";
         inline constexpr const char* WEAPON_NODE_OWNERSHIP_TAG = "ROCK_LeftFiringCarry";
-        // FRIK v2.3 pure write block held while ROCK owns the weapon transform.
         inline constexpr const char* WEAPON_NODE_WRITE_TAG = "ROCK_WeaponAuthority";
-        // FRIK v2.3 two-handed grip report (Pip-Boy guards, isOffHandGrippingWeapon).
         inline constexpr const char* TWO_HANDED_GRIP_REPORT_TAG = "ROCK_TwoHandedGrip";
         inline constexpr const char* ONE_HAND_RECOIL_TAG = "ROCK_OneHandRecoil";
         inline constexpr const char* WEAPON_RECOIL_CONTROLLER_TAG = "ROCK_FiringGripRecoil";
         inline constexpr int GRIP_HAND_POSE_PRIORITY = 100;
-        // The right hand's native-physical base (ROCK_WeaponFiltering). It
-        // stays below the equip bridge and drop visual poses (99): a tie goes
-        // to the newest claim, and on a right trigger equip's first grip frame
-        // the base re-registered and replaced the bridge pose for one frame.
+        // Below equip-bridge/drop poses (99); ties go to newest claim.
         inline constexpr int NATIVE_PHYSICAL_HAND_PRIORITY = 98;
         inline constexpr int WEAPON_COLLISION_HAND_PRIORITY = 110;
         inline constexpr int RETURN_HAND_VISUAL_PRIORITY = 85;
         inline constexpr float SUPPORT_NORMAL_TWIST_FACTOR = 0.5f;
         inline constexpr float DYNAMIC_SUPPORT_MINIMUM_SMOOTHED_ROTATION_RADIANS = 0.5f * 0.01745329251994329577f;
         inline constexpr float RADIANS_TO_DEGREES = 57.295779513082320876f;
-        /*
-         * Clock domain: a consecutive-publication count by design. The hFRIK
-         * driver either publishes each frame or it does not; the tolerance is
-         * a number of missed publications, not an elapsed duration.
-         */
         inline constexpr std::uint32_t SCOPE_DRIVER_MISS_GRACE_FRAMES = 3;
         inline constexpr float SCOPE_ROOT_REBASE_DURATION_SECONDS = 0.075f;
         inline constexpr float WEAPON_OPPOSITION_MAX_FINGER_GAP_GAME_UNITS = 24.0f;
@@ -177,14 +157,7 @@ namespace rock
             pose.solved = true;
         }
 
-        /*
-         * The part-carry two-anchor solve feeds its own rotation back as the
-         * next frame's base, chaining several float matrix products per frame.
-         * Without re-orthonormalization the rotation's row norms decay and the
-         * matrix acquires shear, which visibly stretches the weapon mesh and
-         * collapses the grip geometry (telemetry: rigid grip separation decayed
-         * ~0.05% per frame). Rows are the stored local axes.
-         */
+        // Rows are local axes; stops float shear accumulation in part-carry feedback.
         inline RE::NiMatrix3 orthonormalizeStoredRotation(const RE::NiMatrix3& rotation)
         {
             const RE::NiPoint3 row0{ rotation.entry[0][0], rotation.entry[0][1], rotation.entry[0][2] };
@@ -208,14 +181,6 @@ namespace rock
             return result;
         }
 
-        /*
-         * Ambidextrous firing grip (left-hand fire) needs the finger-pose
-         * block (right hand must stop receiving FRIK's weapon pose), the
-         * weapon-node write block (FRIK must stop writing the weapon node)
-         * and, since FRIK API v2.3, the explicit parent-hand request (FRIK
-         * re-parents the node under LArm_Hand and keeps its own bookkeeping).
-         * Fail closed to right-only behavior when any is missing.
-         */
         inline bool leftFiringInfrastructureAvailable()
         {
             return frik_visual_authority::canBlockPrimaryHandWeaponPose() &&
@@ -330,10 +295,6 @@ namespace rock
                 return false;
             }
 
-            // The touch probe and yellow authored palm seat are points, not
-            // wrist bones. Compare them in one current Weapon frame so a ROCK
-            // physical-left reparent or world translation cannot contaminate
-            // acquisition.
             const float localDeltaX = out.liveTouchProbeWeaponLocal.x - out.authoredPalmSeatWeaponLocal.x;
             const float localDeltaY = out.liveTouchProbeWeaponLocal.y - out.authoredPalmSeatWeaponLocal.y;
             const float localDeltaZ = out.liveTouchProbeWeaponLocal.z - out.authoredPalmSeatWeaponLocal.z;
@@ -341,8 +302,6 @@ namespace rock
                 std::sqrt(localDeltaX * localDeltaX + localDeltaY * localDeltaY + localDeltaZ * localDeltaZ);
             out.weaponRelativeDistanceGameUnits = weaponLocalDistance * std::abs(weaponWorld.scale);
 
-            // Readback is diagnostic only. The Weapon-relative value above is
-            // the acquisition gate.
             const float worldDeltaX = out.liveTouchProbeWorld.x - out.authoredPalmSeatWorld.x;
             const float worldDeltaY = out.liveTouchProbeWorld.y - out.authoredPalmSeatWorld.y;
             const float worldDeltaZ = out.liveTouchProbeWorld.z - out.authoredPalmSeatWorld.z;
@@ -435,11 +394,6 @@ namespace rock
             }
             rankingScratch[kSupportGripGlobalRankingIndex].reserve(boundedLimit);
 
-            /*
-             * Each part's equip-time index replaces the scan of its triangles;
-             * the selection is identical to scanning every triangle (see
-             * SupportGripTriangleSelection.h). Ordinals follow the scan order.
-             */
             support_grip_triangle_selection::References references{};
             references.seatPoint = localReferences.seatPointWorld;
             references.lanePoints = localReferences.lanePointsWorld;
@@ -722,12 +676,6 @@ namespace rock
             return outMask == grab_finger_local_transform_math::kFullFingerLocalTransformMask;
         }
 
-        /*
-         * The controller hand for this frame. Under FRIK API v2 the root
-         * flattened bone shows ROCK's previous claim while one is active, so
-         * physical-intent readers take the isolated controller hand the
-         * PhysicsInteraction frame resolved before the grip update.
-         */
         inline bool tryGetRootFlattenedHandBoneTransform(bool isLeft, RE::NiTransform& outTransform)
         {
             outTransform = {};
@@ -741,8 +689,6 @@ namespace rock
         }
     }
 
-    // Implementation TUs resolve the helper names unqualified, exactly as
-    // they did inside the original anonymous namespace.
     using namespace two_handed_grip_internal;
 
     struct TwoHandedGrip::FingerPoseSolveScratch

@@ -1,7 +1,3 @@
-// DynamicWeaponCollisionRuntime: the dynamic Havok proxy body that makes the
-// equipped weapon collide with the world (see DynamicWeaponCollision.cpp).
-// One instance per equipped weapon; surface support lives in
-// WeaponSurfaceSupport.cpp.
 #pragma once
 
 #include "physics-interaction/weapon/handling/WeaponPhysicsTimeScale.h"
@@ -112,35 +108,19 @@ namespace rock
 
         void setPhysicsCallbackGate(PhysicsCallbackQuiescenceGate* gate) { _physicsCallbackGate = gate; }
 
-        /*
-         * Proxy of the second equipped weapon (layer 56). Its pose intent comes
-         * from native_secondary_presentation, not the two-handed grip. It owns
-         * no surface support. Native interaction extensions see it as weapon
-         * slot 1; the primary proxy is slot 0.
-         */
         void configureSecondaryWeapon() noexcept { _secondary = true; }
 
         [[nodiscard]] bool isSecondaryWeapon() const noexcept { return _secondary; }
 
-        // Collision-free intent of this frame's weapon root (between beginFrame
-        // and finishFrame). Same contract as observeWeaponVisualIntent.
         void captureIntent(RE::NiNode* weaponNode, const RE::NiTransform& requestedWeaponWorld,
             std::uint64_t weaponGenerationKey)
         {
             captureVisualIntent(weaponNode, requestedWeaponWorld, weaponGenerationKey, nullptr);
         }
 
-        // Game thread. Applies the latest post-solve deviation of the existing
-        // proxy to `intent`. False, with `resolved = intent`, when no current
-        // sample exists for this world and proxy.
         [[nodiscard]] bool resolvePresentedIntent(const RE::hknpWorld* world, const RE::NiTransform& intent,
             RE::NiTransform& resolved) const;
 
-        // Game frame only, before early returns, so clicks cannot replay later.
-        // inputLeft: the weapon's firing hand, whose stick click is the bipod's;
-        // the other hand's click is never read. placementTimesHold: an add-on
-        // times this press to place the weapon, so a latched weapon keeps its
-        // latch until the button comes up.
         void updateSurfaceSupportInput(bool inputLeft, bool placementOwnsClick = false,
             bool placementTimesHold = false);
 
@@ -150,9 +130,6 @@ namespace rock
 
         bool tryGetSurfaceAnchor(RE::NiPoint3& anchor) const;
 
-        // Game-frame observation, published through the provider snapshot: the
-        // weapon is latched or touching the fixed world, so a press acts on it.
-        // This does not depend on the bipod setting; callers apply it themselves.
         [[nodiscard]] bool surfaceSupportReservesInput(std::uintptr_t weaponNode,
             std::uint64_t generation) const noexcept
         {
@@ -160,8 +137,6 @@ namespace rock
                 weaponNode == reinterpret_cast<std::uintptr_t>(_frameWeaponNode);
         }
 
-        // Same game-thread owner as the recoil callback; no cached hand-mode
-        // flag can keep the reduced profile alive after this latch releases.
         [[nodiscard]] bool hasLatchedSurfaceSupport(std::uintptr_t weaponNode, std::uint64_t generation) const noexcept
         {
             return _surfaceSupport.latched() && generation != 0 && generation == _surfaceSupport.contact.generation &&
@@ -179,7 +154,6 @@ namespace rock
             std::uint64_t weaponGenerationKey, const WeaponCollision& weaponCollision,
             const RE::NiPoint3* primaryGripWeaponLocal, bool handsFree = false);
 
-        // This frame's compound snapshot found a generated source the weapon root no longer contains.
         [[nodiscard]] bool compoundSourcesUnavailable() const { return _compoundSourcesUnavailable; }
 
         void flushPendingPhysicsDrive(RE::hknpWorld* world, const havok_physics_timing::PhysicsTimingSample& timing);
@@ -187,7 +161,6 @@ namespace rock
             const havok_physics_timing::PhysicsTimingSample& timing);
         void finalizeCompoundPose(const WeaponCollision& weaponCollision, RE::NiNode* weaponNode,
             const PhysicsFrameContext& frame, std::uint64_t generation);
-        // Game-thread witness after the final claimed-hand presentation.
 
         bool isProxyBodyIdAtomic(std::uint32_t bodyId) const;
         void recordObstacleContactCallback(RE::hknpWorld* world, std::uint32_t proxyBodyId, std::uint32_t otherBodyId,
@@ -203,11 +176,7 @@ namespace rock
         void abandonHavokStateAfterWorldLoss();
 
         [[nodiscard]] RE::hknpBodyId proxyBodyIdForDebug() const;
-        // Main-thread debug publication only. Returns the colliding contact
-        // body's target reconstructed from the pending grip-authority target.
         bool getDebugSnapshot(DebugSnapshot& outSnapshot) const;
-        // Main-thread observation of the authoritative physics sample. This
-        // does not depend on collider visualization or its debug snapshot.
         bool tryGetContactState(RE::NiNode* weapon, std::uint64_t generation, bool& contact) const;
 
     private:
@@ -290,7 +259,6 @@ namespace rock
 
         [[nodiscard]] std::uint32_t weaponSlot() const noexcept { return _secondary ? 1u : 0u; }
 
-        // A native interaction extension drives this slot's proxy this frame.
         [[nodiscard]] bool externallyControlled() const;
 
         [[nodiscard]] const char* ownerName() const noexcept { return _secondary ? "Second-weapon" : "Primary"; }
@@ -304,17 +272,12 @@ namespace rock
         havok_compound_shape_builder::DynamicCompoundShape _compoundShape{};
         mutable std::mutex _compoundPoseMutex;
         std::vector<WeaponCollision::CompoundChildPoseSnapshot> _compoundPoseScratch;
-        // Game-thread preparation stays outside the physics publication lock.
         std::vector<havok_compound_shape_builder::ChildTransform> _preparedCompoundChildTransforms;
         std::vector<havok_compound_shape_builder::ChildTransform> _pendingCompoundChildTransforms;
         std::uint64_t _queuedCompoundPoseSequence{ 0 };
         std::uint64_t _consumedCompoundPoseSequence{ 0 };
         GeneratedKeyframedBodyDriveState _authorityDriveState{};
-        // The free body follows its grip authority rigidly (RigidTargetFeedForward.h).
-        // Physics callbacks own it; structural mutations reset it under quiescence.
         rigid_target_feed_forward::State _feedForward{};
-        // Game thread: a latched surface support moves the pivot onto the
-        // surface and owns the pose; the body is then left to the constraint.
         std::atomic<bool> _surfaceSupportOwnsPoseAtomic{ false };
         RE::hknpWorld* _createdWorld{ nullptr };
         void* _createdBhkWorld{ nullptr };
@@ -323,12 +286,8 @@ namespace rock
         RE::NiPoint3 _createdHalfExtentsWeaponLocal{};
         float _createdWeaponScale{ 1.0f };
         float _createdMass{ 0.0f };
-        // Owned by pre-collide/post-solve callbacks; cleared under quiescence
-        // on retirement. Generated bodies never transfer this state to drops.
         weapon_physics_time_scale::HandlingScale _handlingScale{};
         std::uint32_t _createdCompoundChildCount{ 0 };
-        // Structural mutations own this pivot; callbacks read it under their
-        // quiescence lease. Free carry uses the existing weapon-root pivot.
         RE::NiPoint3 _authorityPivotWeaponLocal{};
         std::size_t _createdCompoundPointCount{ 0 };
         bool _created{ false };
@@ -338,10 +297,6 @@ namespace rock
         RE::NiTransform _physicsRequestedAuthorityTarget{};
         RE::NiTransform _physicsRequestedTarget{};
         std::uint64_t _physicsSourceSequence{ 0 };
-        // Physics-thread-only persistence timer for the real colliding body.
-        // The hidden authority target may jump immediately after a tracking
-        // discontinuity, but blocked physical divergence must persist before
-        // the contact body is recovered.
         float _divergenceDwellSeconds{ 0.0f };
         std::uint64_t _consumedContactSequence{ 0 };
         float _contactRetentionSeconds{ 0.0f };
@@ -361,12 +316,10 @@ namespace rock
         RE::NiTransform _frameRequestedWeaponWorld{};
         RE::NiTransform _frameIntentDriverWorld{};
         bool _frameIntentDriverValid{ false };
-        // Toggle, latch, and return are owned by the game frame. The contact
-        // channel is the only callback-to-frame transfer for surface support.
         weapon_surface_support::ContactChannel _surfaceContacts;
         weapon_surface_support::Toggle _surfaceToggle{};
         weapon_surface_support::State _surfaceSupport{};
-        bool _surfaceInputLeft{ false }; // The hand _surfaceToggle follows.
+        bool _surfaceInputLeft{ false };
         bool _surfaceClickRequested{ false };
         bool _surfaceReleaseAwaitsButtonUp{ false };
         bool _surfaceInputReserved{ false };

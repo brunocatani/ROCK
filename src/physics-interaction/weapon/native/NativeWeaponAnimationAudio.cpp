@@ -26,8 +26,6 @@ namespace rock::native_weapon_animation_audio
         CopyEvents s_copyEvents{};
         bool s_installed{};
 
-        // Borrowed only during the native call, on its calling thread. Nested
-        // processing replaces this scope and restores it before returning.
         thread_local const void* t_playerGraph{};
 
         struct GraphScope
@@ -39,9 +37,7 @@ namespace rock::native_weapon_animation_audio
             ~GraphScope() { t_playerGraph = previous; }
         };
 
-        // 190DC60 copies a ring of 24-byte events without transferring payload
-        // ownership. 16A5F40 and the independent graph dump 16A9DF0 consume the
-        // same layout. Only the external notification copy is changed below.
+        // Native 24-byte event ring entry (190DC60 / 16A5F40).
         struct Event
         {
             std::uint32_t id, padding;
@@ -82,8 +78,6 @@ namespace rock::native_weapon_animation_audio
             return std::memchr(out.data(), '\0', out.size()) != nullptr;
         }
 
-        // Use the native BSFixedString accessor (also called by 172DB0 and
-        // 16A9DF0) so shallow strings keep their native interpretation.
         const char* fixedStringText(const void* value) noexcept
         {
             using GetText = const char* (*)(const void*);
@@ -103,8 +97,6 @@ namespace rock::native_weapon_animation_audio
             Queue queue{};
             if (!native_memory::tryReadValue(static_cast<const Queue*>(destination), queue) || !queue.count)
                 return;
-            // This cap limits work on corrupt/abnormal native queues, never a
-            // mute duration. Reject the whole copy if its bounds are unknown.
             if (!queue.events || queue.capacity <= 0 || queue.capacity > 4096 || queue.count < 0 ||
                 queue.count > queue.capacity || queue.read < 0 || queue.read >= queue.capacity || queue.write < 0 ||
                 queue.write > queue.capacity) {
@@ -114,8 +106,7 @@ namespace rock::native_weapon_animation_audio
             const void* database{};
             const void* names{};
             std::uint32_t nameCount{};
-            // 16A60B8..60FD and 16AB011..B09B independently establish
-            // graph+370 -> database, names+D8, count+E8; eight bytes per name.
+            // graph+0x370 -> database, names +0xD8, count +0xE8.
             if (!native_memory::tryReadField(t_playerGraph, 0x370, database) || !database ||
                 !native_memory::tryReadField(database, 0xD8, names) || !names ||
                 !native_memory::tryReadField(database, 0xE8, nameCount) || !nameCount || nameCount > 65536) {
@@ -130,8 +121,6 @@ namespace rock::native_weapon_animation_audio
                 std::array<char, 32> tag{};
                 if (!copyText(fixedStringText(nameSlot), tag))
                     continue;
-                // Diagnostic: which player clip culls/unculls the weapons
-                // (first gun hidden ~500 ms after a menu exit).
                 if (std::strstr(tag.data(), "ullWeapons") &&
                     s_cullEventLogs.fetch_add(1, std::memory_order_relaxed) < 256) {
                     std::uintptr_t senderVtable{}, senderPath{};
@@ -148,19 +137,14 @@ namespace rock::native_weapon_animation_audio
 
                 std::uintptr_t vtable{}, path{};
                 std::array<char, 260> clip{};
-                // 192F2F0/192F160 preserve the originating node at event+10;
-                // 17BE5F0 resolves clones to their original node. Require the
-                // concrete clip vtable. 192C660 constructs its hkStringPtr at
-                // +90; 192CC15 uses that same tagged pointer as animation name.
+                // hkbClipGenerator vtable 0x2E0FB38, hkStringPtr animationName at +0x90.
                 const bool knownClip = event.sender && native_memory::tryReadField(event.sender, 0, vtable) &&
                     vtable == REL::Offset(0x2E0FB38).address() &&
                     native_memory::tryReadField(event.sender, 0x90, path) &&
                     copyText(reinterpret_cast<const char*>(path & ~std::uintptr_t{ 1 }), clip);
                 if (!knownClip || !isEquipClip(clip.data()))
                     continue;
-                // 16A60C2 skips out-of-range IDs before accessing the payload.
-                // The original queue still drives the behavior graph; native
-                // payload cleanup, weapon events, and animation time are intact.
+                // 16A60C2 skips out-of-range IDs before reading payload.
                 constexpr std::uint32_t invalidEvent = 0xFFFFFFFF;
                 const bool muted = native_memory::tryWriteValue(&queue.events[index].id, invalidEvent);
                 if (!muted) {
@@ -172,8 +156,6 @@ namespace rock::native_weapon_animation_audio
             }
         }
 
-        // What each copy call reached: the native copy or another plugin's detour.
-        // Written before the calls are patched, then read-only.
         std::array<std::uintptr_t, 2> s_copySites{};
         std::array<std::uintptr_t, 2> s_copyCallees{};
 
@@ -188,8 +170,6 @@ namespace rock::native_weapon_animation_audio
             try {
                 filterCopiedEvents(destination);
             } catch (...) {
-                // A diagnostic allocation failure must not unwind through
-                // Havok or prevent the native queue from being processed.
                 OutputDebugStringA("ROCK: equip audio notification filtering interrupted by a C++ exception\n");
             }
         }
@@ -197,8 +177,7 @@ namespace rock::native_weapon_animation_audio
         void processEvents(void* graph, void* context, void* output)
         {
             std::uintptr_t vtable{}, owner{};
-            // F2E4C2/E0C322 pass actor to the graph constructor; 16A3429
-            // stores it at +380 and 16A8D70 uses it for the event holder.
+            // BShkbAnimationGraph vtable 0x2E00A48, actor owner at +0x380.
             const auto player = reinterpret_cast<std::uintptr_t>(f4vr::getPlayer());
             const bool playerGraph = s_installed && player && graph && output &&
                 native_memory::tryReadField(graph, 0, vtable) && vtable == REL::Offset(0x2E00A48).address() &&
@@ -236,8 +215,6 @@ namespace rock::native_weapon_animation_audio
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // Entries: the prologue or another plugin's jump (the context hook then
-        // chains behind it). Copy calls: the native copy or another plugin's detour.
         if (!native_code::entryIsNativeOrDetoured(kProcessEvents, kProcessEntry) ||
             !native_code::entryIsNativeOrDetoured(0x190DC60,
                 std::array<std::uint8_t, 16>{ 0x40, 0x53, 0x57, 0x48, 0x83, 0xEC, 0x48, 0x8B, 0x42, 0x14, 0x48, 0x8B,

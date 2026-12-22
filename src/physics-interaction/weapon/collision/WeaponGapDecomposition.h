@@ -1,5 +1,3 @@
-// Splits a weapon's mesh at its gaps and concavities into convex-friendly
-// pieces before hull building. Build-time geometry only.
 #pragma once
 
 #include "physics-interaction/weapon/collision/WeaponGeometryTask.h"
@@ -17,10 +15,6 @@
 
 namespace rock::weapon_gap_decomposition
 {
-    // Build-time geometry only. No engine pointers, native hull calls or frame state.
-    // Cuts clip the original triangles, so both children retain every surface on
-    // their side of the plane. We never replace a connected concavity with a point
-    // median split, or drop a small island to satisfy the child budget.
     struct Point
     {
         double x{}, y{}, z{};
@@ -48,7 +42,6 @@ namespace rock::weapon_gap_decomposition
 
     inline Point normal(const Triangle& t) { return cross(t[1] - t[0], t[2] - t[0]); }
 
-    // A whole source must fit the native hull-creation slice (eight hulls).
     inline constexpr std::size_t kMaxChildren = 8;
     inline constexpr std::size_t kMaxInputTriangles = 65536;
     inline constexpr std::size_t kMaxWorkingTriangles = kMaxInputTriangles * 4;
@@ -209,17 +202,12 @@ namespace rock::weapon_gap_decomposition
                 parts[slots[r]].push_back(triangles[i]);
             }
             result.islands = parts.size();
-            // Releasing a dense weld map is also linear work. Do it before
-            // final suspension, in quanta, instead of one large destructor burst.
             while (!owners.empty()) {
                 if (quantum.tick()) {
                     co_yield 0;
                 }
                 owners.erase(owners.begin());
             }
-            // Resolve globally reversed winding separately for each mesh island.
-            // For open/mixed-winding surfaces probes are only a heuristic; cuts
-            // still preserve the source surfaces and remain inside its envelope.
             for (auto& part : parts) {
                 const Point origin = part.front()[0];
                 double volume = 0.0;
@@ -406,8 +394,6 @@ namespace rock::weapon_gap_decomposition
             {
                 best = {};
                 weapon_geometry_work::Quantum quantum;
-                // Area-stratified samples prevent dense bevels from crowding out
-                // the large inner faces of a bipod. Every probe has a fixed work cap.
                 double totalArea = 0.0;
                 for (const auto& t : _mesh) {
                     if (quantum.tick()) {
@@ -444,7 +430,6 @@ namespace rock::weapon_gap_decomposition
                         co_yield 0;
                     }
                     co_yield 0;
-                    // An incomplete nearest-hit query is never evidence of a gap.
                     if (result.queryWork >= kMaxQueryWork) {
                         result.budgetLimited = true;
                         break;

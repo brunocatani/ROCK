@@ -1,5 +1,3 @@
-// The weapon's orientation in the controller (aim pitch), for guns and melee,
-// shared by both hands.
 #pragma once
 
 #include "RE/NetImmerse/NiTransform.h"
@@ -11,9 +9,6 @@ namespace rock::weapon_aim_basis
 {
     inline constexpr float kMeleeBasePitchDegrees = 30.0f;
 
-    // Controller-local pitch, shared by both physical hands. Zero adjustment
-    // keeps the calibrated 30-degree forward tilt (+Y toward -Z). Every caller
-    // seats the authored grip on the unchanged physical palm afterwards.
     [[nodiscard]] inline RE::NiTransform meleePitchInController(const float adjustmentDegrees) noexcept
     {
         auto result = transform_math::makeIdentityTransform<RE::NiTransform>();
@@ -26,10 +21,6 @@ namespace rock::weapon_aim_basis
         return result;
     }
 
-    // ROCK's firearm controller-to-weapon basis. The native pre-FRIK driver samples
-    // agree on a 59-degree pitch across weapons and world
-    // orientations. Grip translation and fingers come from the weapon's
-    // authored animation, never from a provider offset or presented node.
     [[nodiscard]] inline RE::NiTransform weaponInController() noexcept
     {
         RE::NiTransform result{};
@@ -71,10 +62,6 @@ namespace rock::weapon_aim_basis
         return tryResolveWorld(controllerWorld, weaponScale, weaponInController(), result);
     }
 
-    // Melee models have no shared barrel axis. Preserve the authored wrist
-    // relation by rotating the weapon onto the physical hand, rather than
-    // bending the presented wrist onto the firearm aim. Palm seating remains
-    // the caller's responsibility, including non-unit presentation scales.
     [[nodiscard]] inline bool tryResolveMeleeWorld(const RE::NiTransform& physicalHandWorld,
         const RE::NiTransform& authoredHandWeaponLocal, const float weaponScale, RE::NiTransform& result) noexcept
     {
@@ -122,8 +109,6 @@ namespace rock::weapon_aim_basis
                 }
             }
         }
-        // Conjugate only rotation. Controller/wrist origins and scales must
-        // not introduce a translation or become a different rotation pivot.
         auto controller = transform_math::makeIdentityTransform<RE::NiTransform>();
         controller.rotate = controllerWorld.rotate;
         auto aim = transform_math::makeIdentityTransform<RE::NiTransform>();

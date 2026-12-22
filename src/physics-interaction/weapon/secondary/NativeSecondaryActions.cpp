@@ -1,5 +1,3 @@
-// Native actions for the second equipped weapon (equipment index 1): frame
-// update, presentation, provider part drives, and recoil.
 #include "physics-interaction/weapon/secondary/NativeSecondaryActionsInternal.h"
 
 #include <algorithm>
@@ -45,15 +43,11 @@ namespace rock::native_secondary_actions
             const bool handLeft = native_hand_equipment::secondaryHandIsLeft();
             if (!syncEquipmentAndRetire(s, frame, view, handLeft))
                 return;
-            // A melee second weapon has no fire, reload or recoil, so no
-            // private firearm graph: its attack is the hand's own swing.
             if (view.weapon && !view.firearm)
                 return;
             if (!attachment || !view.weapon || !view.root || frame.localMenuBlocking || !frame.weaponDrawn ||
                 !frame.visualAuthorityAvailable) {
                 cancel(s, frame.localMenuBlocking ? "menu" : !frame.weaponDrawn ? "holstered" : "unpresented");
-                // A failed graph starts fresh on the next draw instead of leaving
-                // this gun dead until it is re-equipped.
                 if (s.failed && s.graph) {
                     s.ready = false;
                     s.retiring = true;
@@ -64,9 +58,6 @@ namespace rock::native_secondary_actions
                 input_remap_runtime::peekRawButtonState(handLeft, input_remap_policy::kOpenVrSteamVrTriggerButtonId);
             const bool providerSuppressed = input_remap_runtime::isProviderOpenVrGameInputSuppressedForHand(handLeft);
             const bool menu = input_remap_runtime::isMenuInputActive();
-            // A sample older than one normal input period (a frame hitch)
-            // neither starts nor ends a press: the held state is kept. Only a
-            // sample too old to describe the controller releases the trigger.
             constexpr std::uint64_t kFreshInputMs = 100, kLostInputMs = 500;
             const bool fresh = trigger.sampleAgeMilliseconds <= kFreshInputMs;
             const bool lost = trigger.sampleAgeMilliseconds > kLostInputMs;
@@ -126,10 +117,7 @@ namespace rock::native_secondary_actions
                     return;
                 }
                 if (!dispatch(s, RE::DEFAULT_OBJECT::kActionForceEquip)) {
-                    // Sneaking selects the sneak equip idle ('weapSneakEquip'),
-                    // which this private graph has no state for (15:33 runtime:
-                    // refused, then every action until a re-equip). It takes
-                    // the standing equip event the same action sends upright.
+                    // Sneak selects weapSneakEquip, which the private graph lacks; send standing WeapEquip.
                     static const RE::BSFixedString standingEquip{ "WeapEquip" };
                     const bool standing = s.graph->notify(standingEquip);
                     ROCK_LOG_INFO(Animation,
@@ -197,10 +185,6 @@ namespace rock::native_secondary_actions
                         view.weapon->formID, trigger.available, trigger.sampleAgeMilliseconds, lost, providerSuppressed,
                         menu, trigger.held, s.trigger.armed(), s.reloading, allowed);
             }
-            // Input admission gates only NEW actions. The graph, its part
-            // presentation and its events keep running every drawn frame, so
-            // a suppressed or stale trigger never freezes a reload, drops its
-            // reloadComplete/reloadEnd, or cuts its sounds.
             if (s.reload) {
                 if (menu || s.reloading) {
                     s.reload = false;
@@ -249,8 +233,6 @@ namespace rock::native_secondary_actions
                     view.weapon->formID);
                 return;
             }
-            // A frame without part transport still owns this graph's gameplay
-            // events (shots, magazine refill, reload end).
             if (!s.bindings.present(s.frame))
                 ROCK_LOG_SAMPLE_WARN(Animation, 1000, "AKIMBO secondary part transport unavailable form={:08X}",
                     view.weapon->formID);
@@ -357,7 +339,6 @@ namespace rock::native_secondary_actions
 
     namespace
     {
-        // Validates the caller's thread and the live binding for part access.
         [[nodiscard]] State* partState() noexcept
         {
             if (!s_installed)
@@ -468,8 +449,7 @@ namespace rock::native_secondary_actions
                     ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "AKIMBO secondary native recoil evaluation unavailable");
                     return;
                 }
-                // Native callers EF616D/EF618F pass a separate owned reference
-                // into each function; the callee consumes that reference.
+                // Native 0xEFD0B0 / 0xEFD1C0 each consume one caller-owned ref.
                 for (const auto entry : { 0xEFD0B0, 0xEFD1C0 }) {
                     auto* node = s.recoilNode.get();
                     node->IncRefCount();

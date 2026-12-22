@@ -1,5 +1,3 @@
-// Places the second equipped weapon's native model in the hand that holds it,
-// at its own firing seat, through the native arm and world passes of each frame.
 #include "physics-interaction/weapon/secondary/NativeSecondaryPresentation.h"
 
 #include <Windows.h>
@@ -47,23 +45,16 @@ namespace rock::native_secondary_presentation
 
         struct State
         {
-            // Numeric identities only. Every scene write reacquires the native
-            // equipment and biped record; no previous frame pointer is followed.
             std::uintptr_t root = 0, attachment = 0, instance = 0, data = 0;
             std::uintptr_t hiddenBody = 0, observedBody = 0;
             std::uint32_t form = 0;
             RE::NiTransform originalLocal{}, targetWorld{}, handWorld{};
             RE::NiTransform controllerWorld{};
-            // This frame's collision-free model pose: the dynamic proxy's intent.
             RE::NiTransform modelIntentWorld{};
             float modelScale = 1.0f;
             bool ownsLocal = false, claimed = false, ready = false;
-            // This frame's seat comes from a player FRIK weapon offset.
             bool userWeaponOffset = false;
-            // Physical hand of the index-1 weapon this frame, and the hand
-            // whose FRIK publications are currently claimed.
             bool left = true, claimedLeft = true;
-            // Firing grip of this frame's placement, for a drop.
             AuthoredWeaponGripPose dropGrip{};
             bool geometryChecked = false, geometryReady = false, bodyWasVisible = false;
             bool traceFrame = false;
@@ -74,14 +65,11 @@ namespace rock::native_secondary_presentation
             std::string_view reason{};
         };
 
-        State s_state{}; // FRIK frame thread; native callbacks validate the same thread.
+        State s_state{};
         std::atomic<DWORD> s_thread{ 0 };
         bool s_updatedThisFrame = false;
-        // Registered by the physics module's init/shutdown on the game thread.
         void* s_resolverContext = nullptr;
         CollisionResolver s_resolver = nullptr;
-        // Published outside menus only, so an equip in a menu finds the previous
-        // weapon's plane here; the form keeps it off any other weapon.
         holding_grip_math::MirrorOffsets s_mirrorOffsets{};
         std::uint32_t s_mirrorFormID = 0;
 
@@ -96,9 +84,6 @@ namespace rock::native_secondary_presentation
             return holding_grip_math::valid(holding_grip_math::fromNative(transform));
         }
 
-        // The model's pose in the attachment, composed from the authored
-        // locals between them. Rendered world matrices carry native float
-        // skew; inverting them at world coordinates does not stay rigid.
         bool modelInAttachment(const RE::NiAVObject* attachment, const RE::NiAVObject* model,
             RE::NiTransform& out) noexcept
         {
@@ -124,9 +109,6 @@ namespace rock::native_secondary_presentation
         {
             if (!matches(view) || !s_state.attachment)
                 return nullptr;
-            // Reacquire through the current model's ancestry, never through a
-            // retained pointer. The native resolver established this identity
-            // when the equipment/model changed; no per-frame tree search.
             auto* node = view.root;
             for (unsigned depth = 0; node && depth < 48; ++depth, node = node->parent) {
                 if (reinterpret_cast<std::uintptr_t>(node) == s_state.attachment)
@@ -207,8 +189,6 @@ namespace rock::native_secondary_presentation
                     const RE::NiTransform** worlds = nullptr;
                     RE::NiAVObject* skinRoot = nullptr;
                     std::uint32_t worldCount = 0;
-                    // Same verified palette layout as MeshGrab, not the stale
-                    // CommonLib count labels. No binding or bone is modified.
                     const bool readable = skin && nativeSkinLayoutVerified() &&
                         native_memory::tryReadField(skin, 0x28, worlds) &&
                         native_memory::tryReadField(skin, 0x38, worldCount) &&
@@ -268,9 +248,6 @@ namespace rock::native_secondary_presentation
             }
         }
 
-        // A bounded sample of the same frame at every owner boundary. The
-        // late native pass can temporarily rebuild the first-person tree in
-        // another origin; its difference from a world target is not motion.
         void tracePlacement(const char* phase) noexcept
         {
             if (!s_state.traceFrame || !s_state.ready || s_state.frame != runtime_state::currentFrame().frameIndex)
@@ -335,7 +312,6 @@ namespace rock::native_secondary_presentation
             s_state.claimed = false;
         }
 
-        // The loose model kept in the hand across an index-1 equip.
         struct Incoming
         {
             RE::NiPointer<RE::NiAVObject> model;
@@ -344,16 +320,13 @@ namespace rock::native_secondary_presentation
             std::array<RE::NiTransform, 15> fingers{};
             std::uint16_t fingerMask = 0;
             std::uint32_t form = 0, frames = 0;
-            // The equipped model hidden while the loose one stands in for it.
             std::uintptr_t culledRoot = 0;
             float seconds = 0;
             bool left = false;
         };
 
-        // Never destroyed: an engine object released in DLL detach raises R6025 during ExitProcess.
+        // Intentional leak: releasing NiPointer in DLL detach raises R6025 during ExitProcess.
         Incoming& s_incoming = *new Incoming{};
-        // Backstop only: a weapon that is never placed must not keep a
-        // visual-only model. Logged whenever it ends a bridge.
         constexpr float kIncomingMaxSeconds = 3.0f;
 
         void endIncoming(const char* reason) noexcept
@@ -365,7 +338,6 @@ namespace rock::native_secondary_presentation
                 RE::NiPointer<RE::NiAVObject> detached;
                 in.parent->DetachChild(in.model.get(), detached);
             }
-            // Unhide only the still-current equipped model hidden here.
             const auto view = native_hand_equipment::equippedViews()[1];
             if (in.culledRoot && reinterpret_cast<std::uintptr_t>(view.root) == in.culledRoot)
                 equipped_weapon_visual_state::setLocallyVisible(view.root, true);
@@ -383,7 +355,6 @@ namespace rock::native_secondary_presentation
             in = {};
         }
 
-        // Runs after this frame's placement decision, on every update path.
         void stepIncoming() noexcept
         {
             auto& in = s_incoming;
@@ -407,8 +378,6 @@ namespace rock::native_secondary_presentation
                 RE::NiTransform wand{};
                 if (!worldRoot || !frik_hand_world_authority::tryGetHandlingWandWorld(in.left, wand))
                     return endIncoming("hand-unavailable");
-                // Until ActivateRef's deferred removal orphans it, the loose
-                // reference still renders it; never take a live scene node.
                 if (!in.parent && model->parent) {
                     ++in.frames;
                     return;
@@ -425,7 +394,6 @@ namespace rock::native_secondary_presentation
                 model->local = transform_math::composeTransforms(
                     weapon_visual_authority_math::invertSceneTransform(worldRoot->world), world);
                 f4vr::updateTransformsDown(model, true);
-                // The inventory visibility handoff may re-show it; hide every frame.
                 if (view.root && equipped_weapon_visual_state::isLocallyVisible(view.root)) {
                     equipped_weapon_visual_state::setLocallyVisible(view.root, false);
                     in.culledRoot = reinterpret_cast<std::uintptr_t>(view.root);
@@ -452,23 +420,6 @@ namespace rock::native_secondary_presentation
             ~IncomingStep() { stepIncoming(); }
         };
 
-        /*
-         * ROCK owns the second weapon's visibility. Its native index-1 pose
-         * (the biped attach, a rotated draw/carry pose) is never shown: on a
-         * frame ROCK does not place it (a menu, the weapon put away, an
-         * unavailable provider or placement) its model is culled, as the
-         * primary is natively in those states. On a frame ROCK places it, it
-         * renders whenever no native hide owner is active; a menu's hold shows
-         * it regardless, as it does the first weapon. A Pip-Boy equip
-         * builds the index-1 model culled; restoring the visibility seen when
-         * it was first hidden kept it invisible (observed at runtime).
-         * A model that left the equipment belongs to native teardown and is
-         * never touched.
-         * The scope view draws no weapon: FO4VR hides its own first-person
-         * weapon while ScopeMenu is open, but not this model, so ROCK culls it
-         * for the whole menu, whichever slot is scoped. Placement continues
-         * meanwhile; index 1's scope camera follows this model's world.
-         */
         std::uintptr_t s_unplacedRoot = 0;
         std::uintptr_t s_scopeHiddenRoot = 0;
 
@@ -515,8 +466,6 @@ namespace rock::native_secondary_presentation
             }
             if (equipped_weapon_visual_state::isLocallyVisible(view.root))
                 equipped_weapon_visual_state::setLocallyVisible(view.root, false);
-            // Its body (third-person) gun, which releasing the placement
-            // shows again in the body's left hand. FRIK hides the primary's.
             if (view.bodyRoot && view.bodyRoot != view.root &&
                 equipped_weapon_visual_state::isLocallyVisible(view.bodyRoot))
                 equipped_weapon_visual_state::setLocallyVisible(view.bodyRoot, false);
@@ -529,9 +478,6 @@ namespace rock::native_secondary_presentation
 
         void restoreBody(const native_hand_equipment::EquippedView& view) noexcept
         {
-            // A removed model is the native teardown owner's responsibility.
-            // Restore only a reacquired, still-current model, never follow an
-            // address retained from the previous equipment or skeleton.
             if (view.weapon && view.weapon->formID == s_state.form && view.data == s_state.data &&
                 reinterpret_cast<std::uintptr_t>(view.instance) == s_state.instance && view.bodyRoot &&
                 reinterpret_cast<std::uintptr_t>(view.bodyRoot) == s_state.hiddenBody)
@@ -550,9 +496,6 @@ namespace rock::native_secondary_presentation
                 s_state.hiddenBody = identity;
                 s_state.bodyWasVisible = equipped_weapon_visual_state::isLocallyVisible(view.bodyRoot);
             }
-            // FRIK hides the primary body gun only. Own this exact secondary
-            // model's cull state while the complete first-person gun is placed.
-            // Use the native setter so replacement geometry caches are dirtied.
             equipped_weapon_visual_state::setLocallyVisible(view.bodyRoot, false);
         }
 
@@ -565,8 +508,6 @@ namespace rock::native_secondary_presentation
             if (s_incoming.model && (!preserveMatchingIncoming || !view.weapon || view.weapon->formID != s_incoming.form))
                 endIncoming("released");
             restoreBody(view);
-            // Only restore the still-equipped object that we changed. A removed
-            // biped node may already be destroyed or reused by the engine.
             if (auto* attachment = currentAttachment(view); s_state.ownsLocal && attachment) {
                 attachment->local = s_state.originalLocal;
                 f4vr::updateTransformsDown(attachment, true);
@@ -577,7 +518,6 @@ namespace rock::native_secondary_presentation
         void waitFor(const native_hand_equipment::EquippedView& view, const char* reason)
         {
             native_secondary_actions::suspend();
-            // An unplaced melee weapon must not strike from its native carry.
             native_secondary_melee::present(nullptr);
             s_state.ready = false;
             s_state.dropGrip = {};
@@ -610,9 +550,6 @@ namespace rock::native_secondary_presentation
                     transform_math::rotationDeltaDegrees(attachment->world.rotate, s_state.targetWorld.rotate));
                 ++s_state.nativeRepairs;
             }
-            // Native animation/OMOD output owns descendants' evaluated worlds.
-            // Rebuilding them from locals discards that output. Use the same
-            // rigid transport as the primary equipped-weapon presentation.
             const auto previousWorld = attachment->world;
             const bool moved =
                 weapon_scene_presentation::moveWeaponPresentationRigidly(attachment, s_state.targetWorld);
@@ -640,7 +577,7 @@ namespace rock::native_secondary_presentation
     {
         if (!onFrameThread())
             return;
-        // Runs last, after the incoming bridge's step.
+        // RAII destructor order: UnplacedStep runs last, after IncomingStep.
         const UnplacedStep unplaced;
         const IncomingStep incoming;
         s_updatedThisFrame = true;
@@ -648,11 +585,6 @@ namespace rock::native_secondary_presentation
         try {
             const auto& frame = runtime_state::currentFrame();
             const auto view = native_hand_equipment::equippedViews()[1];
-            // Menus keep the weapon and hand exactly as the live solve places
-            // them, without recoil, collision or actions; the native drawn
-            // state may drop meanwhile. FRIK's wrist Pip-Boy counts as a menu
-            // here (its compatibility block would release the weapon); only
-            // FRIK's own configuration modes outside a menu still do.
             const bool menu = frame.menuHoldsWeapons() || frame.wristPipboyOpen;
             if (!view.weapon || !frame.visualAuthorityAvailable || !frame.localSkeletonReady ||
                 (frame.compatibilityConfigBlocking && !menu) || (!frame.weaponDrawn && !menu)) {
@@ -701,18 +633,12 @@ namespace rock::native_secondary_presentation
                 s_state.ownsLocal = true;
             }
 
-            // This is an inventory-owned native model. The existing off-screen
-            // idle sampler supplies animation data only; it never fires or owns
-            // a loose weapon, and retains the exact native item instance itself.
             native_idle_grip_preharvest::observeInventoryDisplay(view.weapon, attachment, view.instance);
-            // The equip slot follows the weapon: index 1 is presented in the
-            // hand that holds it. A hand change moves the FRIK claims.
             const bool left = native_hand_equipment::secondaryHandIsLeft();
             if (s_state.claimed && s_state.claimedLeft != left)
                 clearClaims();
             s_state.left = left;
             const bool powerArmor = f4vr::isInPowerArmor();
-            // The same seat as the first weapon in the same hand.
             const auto nativeSeat = weapon_grip_seat::resolveNative({
                 .weapon = view.weapon,
                 .weaponRoot = attachment,
@@ -721,7 +647,6 @@ namespace rock::native_secondary_presentation
                 .inPowerArmor = powerArmor,
             });
             s_state.userWeaponOffset = nativeSeat.userOffset && nativeSeat.userOffset->replacesHandPose();
-            // FRIK's offset scale resizes the model as it does the first weapon.
             const float presentedScale =
                 s_state.modelScale * (nativeSeat.userOffset ? nativeSeat.userOffset->weaponScale() : 1.0f);
             const auto* handOverride = holding_grips::find(view.weapon, attachment, left, view.data, powerArmor);
@@ -737,10 +662,6 @@ namespace rock::native_secondary_presentation
                                                       : knife_reverse_grip::presentedSeat(firingSeat.handWeaponLocal,
                                                             left, view.weapon->formID, mirrorOffsets.z);
             const auto& fingers = firingSeat.fingers;
-            // The first weapon's firing inputs and aim: ROCK's equipped-weapon
-            // wand and hand (filtered when weapon filtering is active), its
-            // controller basis, and for the left hand the mirrored basis, the
-            // left aim trim and the left firing grip offset.
             RE::NiTransform physicalHand{}, wandWorld{};
             if (!usable(seat) || !frik_hand_world_authority::hasCalibratedRawHandFrame(left) ||
                 !frik_hand_world_authority::tryGetWeaponWandWorld(left, wandWorld) || !usable(wandWorld) ||
@@ -756,8 +677,6 @@ namespace rock::native_secondary_presentation
                                                        : RE::NiPoint3{};
             RE::NiTransform target{}, hand{};
             const auto palm = palm_point::handLocal(left);
-            // A firearm aims by the controller basis; a melee weapon follows
-            // the wrist, as the first weapon's melee carry does.
             const bool solved = view.firearm
                 ? native_secondary_pose::solve(wandWorld, physicalHand, seat, palm, presentedScale, weaponInWand,
                       handTargetOffset, target, hand)
@@ -769,7 +688,6 @@ namespace rock::native_secondary_presentation
             }
             if (!menu)
                 native_secondary_actions::applyRecoil(target, hand, wandWorld);
-            // The controller-relative grip excludes collision correction.
             const auto intentTarget = target;
             RE::NiTransform modelRelation{};
             if (!view.root || !modelInAttachment(attachment, view.root, modelRelation)) {
@@ -780,14 +698,7 @@ namespace rock::native_secondary_presentation
             RE::NiTransform modelResolved{};
             if (!menu && s_resolver && s_resolver(s_resolverContext, s_state.modelIntentWorld, modelResolved) &&
                 usable(modelResolved)) {
-                /*
-                 * Apply the collision residual in model space, where it is a
-                 * small rigid transform: target * relation * residual *
-                 * inverse(relation). A world-space delta (resolved * inverse
-                 * of intent) is built tens of thousands of units from the
-                 * origin and skews the placement past the rigid limit. The hand
-                 * keeps its pose relative to the weapon.
-                 */
+                // Apply collision residual in model space to avoid world-origin float skew.
                 const auto residual = transform_math::composeTransforms(
                     transform_math::invertTransform(s_state.modelIntentWorld), modelResolved);
                 const auto handInWeapon =
@@ -800,7 +711,6 @@ namespace rock::native_secondary_presentation
             frik_visual_authority::FingerLocalTransformOverride fingerOverride{};
             fingerOverride.enabledMask = fingers.enabledMask;
             std::copy(fingers.localTransforms.begin(), fingers.localTransforms.end(), fingerOverride.localTransforms);
-            // Mark before publication so a partial provider failure is unwound.
             s_state.claimed = true;
             s_state.claimedLeft = left;
             if (!frik_visual_authority::setAuthoredFingerPose(kTag, frikHand(left), fingerOverride, kPriority)) {
@@ -821,7 +731,6 @@ namespace rock::native_secondary_presentation
             s_state.dropGrip = AuthoredWeaponGripPose{
                 .role = loose_weapon_authored_grab_policy::Role::Firing,
                 .handWeaponLocal = seat,
-                // The controller-to-weapon placement the player sees now.
                 .placementHandWeaponLocal =
                     transform_math::composeTransforms(transform_math::invertTransform(intentTarget), physicalHand),
                 .fingerLocals = fingers.localTransforms,
@@ -841,7 +750,6 @@ namespace rock::native_secondary_presentation
                 traceTransform("solve-input", "physical-hand", physicalHand);
                 traceTransform("solve-input", "authored-hand-target", hand);
             }
-            // Skip part presentation when actions::update() runs right below; keep it when menu suspends updates.
             if (!writeTarget(false, menu)) {
                 waitFor(view, "model-parent-changed");
                 return;
@@ -852,7 +760,6 @@ namespace rock::native_secondary_presentation
                 native_secondary_actions::suspend();
             else
                 native_secondary_actions::update(attachment, frame.deltaSeconds);
-            // A placed melee second weapon strikes through native VR melee.
             native_secondary_melee::present(menu ? nullptr : view.root);
             if (s_state.reason != "ready") {
                 s_state.reason = "ready";
@@ -932,9 +839,7 @@ namespace rock::native_secondary_presentation
         if (!onFrameThread() || player != f4vr::getPlayer())
             return;
         if (!secondaryPass) {
-            // The primary arm pass leaves the left subtree near the origin.
-            // A world target there becomes a ~79,000-unit model-local offset
-            // in the captured run. Let the left native pass place it first.
+            // Primary arm pass leaves left subtree near origin; wait for secondary arm pass.
             tracePlacement("native-unrelated-no-write");
             return;
         }
@@ -954,7 +859,6 @@ namespace rock::native_secondary_presentation
         auto* attachment = currentAttachment(native_hand_equipment::equippedViews()[1]);
         if (!attachment)
             return false;
-        // The same rigid transport and part presentation as writeTarget.
         const auto previousWorld = attachment->world;
         if (!weapon_scene_presentation::moveWeaponPresentationRigidly(attachment, s_state.targetWorld))
             return false;
@@ -965,10 +869,6 @@ namespace rock::native_secondary_presentation
 
     const char* tryGetDropPose(DropPose& out) noexcept
     {
-        // Grab input runs after beginFrame clears `ready` and before this
-        // frame's update sets it, so the drop uses the last completed
-        // placement. waitFor and release clear it; it must be at most one
-        // frame old.
         if (!onFrameThread())
             return "not-frame-thread";
         const auto& grip = s_state.dropGrip;
@@ -1043,9 +943,6 @@ namespace rock::native_secondary_presentation
 
     namespace
     {
-        // The last placement still stands. waitFor and release clear the grip;
-        // frame callbacks run after beginFrame clears `ready` and before this
-        // frame's update sets it, so `ready` cannot answer for them.
         [[nodiscard]] bool lastPlacementStands() noexcept
         {
             if (!onFrameThread() || s_state.dropGrip.role == loose_weapon_authored_grab_policy::Role::None)
@@ -1109,7 +1006,6 @@ namespace rock::native_secondary_presentation
         outModelWorld = transform_math::composeTransforms(attachmentWorld, modelRelation);
         if (!usable(outModelWorld))
             return false;
-        // The equip-time projectile origin, accepted only inside this model.
         const RE::NiAVObject* projectileNode = nullptr;
         RE::NiTransform projectileInModel{};
         if (native_memory::tryReadField(reinterpret_cast<const void*>(view.data), 0x30, projectileNode) &&

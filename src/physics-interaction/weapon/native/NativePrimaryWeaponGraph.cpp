@@ -1,5 +1,3 @@
-// Redirects the native animation-equipment lookup so the player's action graph
-// stays bound to the real primary weapon while a second gun is equipped.
 #include "physics-interaction/weapon/native/NativePrimaryWeaponGraph.h"
 #include <REL/Relocation.h>
 #include <array>
@@ -39,8 +37,6 @@ namespace rock::native_primary_weapon_graph
             return false;
         using Read = RE::BGSObjectInstance* (*)(RE::Actor*, RE::BGSObjectInstance*, std::uint32_t);
         const auto read = reinterpret_cast<Read>(REL::Offset(0xE50DA0).address());
-        // Native retained index lookup is also safe during preload jobs. Never
-        // borrow ROCK's frame view or the cached animation-equipment array.
         RE::BGSObjectInstance left{ nullptr, nullptr };
         read(actor, &left, 1);
         if (!handWeapon(left))
@@ -51,15 +47,13 @@ namespace rock::native_primary_weapon_graph
             using Add = void (*)(RE::BGSObjectInstance*, RE::BSScrapArray<RE::IKeywordFormBase*>*);
             reinterpret_cast<Add>(REL::Offset(0xEDA2F0).address())(&right, output);
         }
-        // With only a secondary gun the primary weapon role has no item.
-        // Loading the left graph here would give its parts two evaluators.
         try {
             ROCK_LOG_SAMPLE_INFO(Animation, 1000,
                 "AKIMBO primary graph selection right={:08X} instance={:#x} left={:08X} keywords={} "
                 "scope=all-native-collectors",
                 right.object ? right.object->formID : 0, reinterpret_cast<std::uintptr_t>(right.instanceData.get()),
                 left.object->formID, output->size());
-        } catch (...) { /* Logging cannot interrupt a native preload job. */
+        } catch (...) {
         }
         return true;
     }
@@ -79,9 +73,6 @@ namespace rock::native_primary_weapon_graph
                 "Primary graph selection unavailable: shared collector or native instance lookup invalid");
             return false;
         }
-        // ED93E0 serves EB7840, EB81A0, C9650, C98D0 and ECEB70.
-        // A single EB78B5 redirect missed native preloading AND comparison,
-        // allowing a mixed left/right graph to replace the isolated request.
         s_installed = true;
         ROCK_LOG_INFO(Init, "Native primary firearm graph isolation active for loading, preloading and comparison");
         return true;

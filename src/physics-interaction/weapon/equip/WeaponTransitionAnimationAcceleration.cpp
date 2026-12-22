@@ -1,6 +1,3 @@
-// Speeds up the player's weapon draw and put-away animations: hooks the native
-// clip lifecycle entries, leases the matching transition clips and scales their
-// timestep.
 #include "physics-interaction/weapon/equip/WeaponTransitionAnimationAcceleration.h"
 #include "physics-interaction/weapon/secondary/NativeSecondaryActions.h"
 
@@ -36,20 +33,7 @@ namespace rock::weapon_transition_animation_acceleration
         using BlendUpdateFn = void (*)(void*, void*, float, void*);
         BlendUpdateFn s_originalBlendUpdate{};
 
-        /*
-         * PAPER's passive ClipTelemetry and ROCK's former clip harvester
-         * independently established this FO4VR 1.2.72 contract. Hook the
-         * concrete lifecycle entries instead of the hkbClipGenerator vtable:
-         * PAPER may own those slots, but its shims call these original entry
-         * addresses, so the two plugins compose in either load order.
-         *
-         * Raw FO4VR disassembly:
-         *  - activate   0x14192CA40, vtable +0x38;
-         *  - update     0x14192D0D0, vtable +0x40, timestep in XMM2;
-         *  - deactivate 0x14192D510, vtable +0x50.
-         * Each validated prefix ends on a complete, position-independent
-         * instruction boundary suitable for EntryTrampolineHook.
-         */
+        // Hook concrete hkbClipGenerator entries (not vtable) so PAPER's vtable shims compose in any load order.
         constexpr std::uintptr_t kClipGeneratorActivate = 0x192CA40;
         constexpr std::uintptr_t kClipGeneratorUpdate = 0x192D0D0;
         constexpr std::uintptr_t kClipGeneratorDeactivate = 0x192D510;
@@ -106,15 +90,7 @@ namespace rock::weapon_transition_animation_acceleration
             0x00,
         };
 
-        /*
-         * Player graph-manager access was raw-disassembly verified for the
-         * retired ROCK clip harvester and remains in active PAPER telemetry:
-         * TESObjectREFR+0x48 is IAnimationGraphManagerHolder, vtable +0x20 is
-         * GetAnimationGraphManagerImpl(out&), and the returned add-ref'd
-         * BSAnimationGraphManager has exact vtable +0x2E00550. The manager's
-         * bounded graph array yields BShkbAnimationGraph objects (exact vtable
-         * +0x2E00A48), whose hkbCharacter is inline at graph+0x1C8.
-         */
+        // FO4VR 1.2.72: TESObjectREFR+0x48 -> IAnimationGraphManagerHolder, vtable +0x20 -> BSAnimationGraphManager, graph+0x1C8 -> hkbCharacter.
         constexpr std::uintptr_t kRefrGraphHolderInterfaceOffset = 0x48;
         constexpr std::uintptr_t kGetGraphManagerVtableSlotOffset = 0x20;
         constexpr std::uintptr_t kGraphManagerRefCountOffset = 0x8;
@@ -136,19 +112,9 @@ namespace rock::weapon_transition_animation_acceleration
             RE::PlayerCharacter* player{ nullptr };
             Identity identity{};
             Direction direction{ Direction::Draw };
-            /*
-             * Wall-clock lease by contract: the acceleration supervises an
-             * asynchronous native animation request and must expire even when
-             * game-frame updates stall (menus, loading). Deliberately not
-             * gameplay time.
-             */
+            // Wall-clock (not game time): native transitions advance across stalls.
             std::chrono::steady_clock::time_point requestedAt{};
             std::uint64_t sequence{ 0 };
-            // The player's graph manager can be unavailable on the request
-            // frame (trigger equip from Sheathed, observed at runtime).
-            // The lease is then held inert (no encoded lease, so animation
-            // callbacks ignore it) and service retries the graph each frame
-            // until it is published or the lease's watchdog ends it.
             std::uintptr_t pendingEncodedLease{ 0 };
             bool active{ false };
         };
@@ -169,13 +135,10 @@ namespace rock::weapon_transition_animation_acceleration
         std::atomic<bool> s_installed{ false };
         std::atomic<DWORD> s_ownerThreadId{ 0 };
 
-        // Low pointer bits carry the exact requested native state (2/5), so
-        // animation callbacks consume one coherent lease snapshot.
+        // Low bits encode requested native weapon state (2/5).
         std::atomic<std::uintptr_t> s_encodedLease{ 0 };
         std::array<std::atomic<std::uintptr_t>, kMaxGraphSlots> s_targetCharacters{};
-        // Diagnostic address-only witnesses, never dereferenced after the
-        // callback. Per-effect admission avoids one graph's long transition
-        // suppressing evidence of a shorter transition in another graph.
+        // Address-only witnesses; never dereference.
         std::array<std::atomic<std::uintptr_t>, 32> s_observedBlends{};
         std::atomic<std::uintptr_t> s_firstPersonCharacter{};
         std::atomic<bool> s_firearmPoseGenerated{};
@@ -231,18 +194,13 @@ namespace rock::weapon_transition_animation_acceleration
                         !native_secondary_actions::ownsPlayerGraphManagerSlot(getManagerAddress) &&
                         !RPS::Runtime::HookChain::resolveSlot(holderVtable + kGetGraphManagerVtableSlotOffset, 0)
                              .foreign())) {
-                    // The second weapon's actions, or another plugin, replace this
-                    // slot with a forwarder that is called like the native getter;
-                    // refusing it kept the draw unaccelerated and every equip bridge
-                    // waiting out its lease.
                     return;
                 }
 
                 void* raw = nullptr;
                 const bool managerAvailable =
                     reinterpret_cast<GetGraphManagerFn>(getManagerAddress)(holderInterface, &raw);
-                // The engine writes an add-ref'd pointer. Retain it for RAII
-                // release even if the boolean result and pointer disagree.
+                // Engine returns an add-ref'd pointer; retain for RAII release even on false return.
                 _reference = raw;
                 if (!managerAvailable || !raw) {
                     return;
@@ -380,8 +338,7 @@ namespace rock::weapon_transition_animation_acceleration
                     continue;
                 }
                 characters[characterCount++] = character;
-                // The native player graph pair is third-person then first-person,
-                // also used by NativeIdleGripPreharvest's graph selection.
+                // Player graphs: [0] third-person, [1] first-person.
                 if (index == 1)
                     s_firstPersonCharacter.store(character, std::memory_order_relaxed);
             }
@@ -403,8 +360,7 @@ namespace rock::weapon_transition_animation_acceleration
                 return false;
             }
 
-            // PAPER's in-game telemetry established that the owning
-            // hkbCharacter is one of the first four hkbContext qwords.
+            // Owning hkbCharacter is one of the first four hkbContext qwords.
             std::array<std::uintptr_t, 4> contextSlots{};
             if (!native_memory::guardedCopyFromMemory(context, contextSlots.data(), sizeof(contextSlots))) {
                 return false;
@@ -432,11 +388,7 @@ namespace rock::weapon_transition_animation_acceleration
             const auto direction = weapon_transition_animation_acceleration_policy::directionForTransitionState(
                 static_cast<std::uint32_t>(lease & kEncodedStateMask));
             {
-                // FO4VR hkbClipGenerator animationName is hkStringPtr +90,
-                // independently decoded by existing PAPER clip telemetry.
-                // A lease spans other clips on the same character (late native
-                // model replacement on a draw, idle and hand clips during a
-                // put-away), so only the direction's own clips are admitted.
+                // hkbClipGenerator::animationName hkStringPtr at +0x90.
                 std::uintptr_t namePointer{};
                 std::array<char, 256> name{};
                 if (!native_memory::tryReadField(clipGenerator, 0x90, namePointer) ||
@@ -488,8 +440,6 @@ namespace rock::weapon_transition_animation_acceleration
             }
             for (std::size_t index = 0; index < s_transitionClips.size(); ++index) {
                 auto expected = clip;
-                // Clear every match: concurrent graph workers can observe
-                // the same activation before either publishes its slot.
                 if (s_transitionClips[index].compare_exchange_strong(expected, 0, std::memory_order_acq_rel,
                         std::memory_order_relaxed)) {
                     auto updated = clip;
@@ -548,11 +498,6 @@ namespace rock::weapon_transition_animation_acceleration
 
             float accelerated = weapon_transition_animation_acceleration_policy::scaleTransitionTimestep(timestep);
             if (direction == Direction::Draw) {
-                // Finish a loaded draw clip in its native update, crossing its
-                // own weaponDraw/00NextClip events rather than fabricating them.
-                // These read-only offsets are shared with verified PAPER clip
-                // telemetry. Before a binding is readable, retain the existing
-                // accelerated step and let the next native update resolve it.
                 void* wrapper{};
                 void* binding{};
                 void* animation{};
@@ -578,10 +523,6 @@ namespace rock::weapon_transition_animation_acceleration
 
         bool outgoingBranchHasDrawClip(void* context, void* root) noexcept
         {
-            // Native 141F7A330 resolves serialized generators through the
-            // behavior's clone map. 14194DEC0 enumerates active blender children;
-            // 141A407F0 unwraps modifier/synchronized generators at +90.
-            // Bound the walk and retain no generator pointer across callbacks.
             void* behavior{};
             if (!native_memory::tryReadField(context, 8, behavior))
                 return false;
@@ -680,8 +621,7 @@ namespace rock::weapon_transition_animation_acceleration
                 std::uintptr_t name{};
                 (void)native_memory::tryReadField(node, 0, evidence.vtable);
                 (void)native_memory::tryReadField(node, 0x43, evidence.kind);
-                // hkbNode ctor 193D7D0 initializes hkStringPtr at +38;
-                // native subgraph installation 17762E0 reads the same name.
+                // hkbNode::name hkStringPtr at +0x38.
                 if (native_memory::tryReadField(node, 0x38, name) && name &&
                     native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(name & ~std::uintptr_t{ 1 }),
                         evidence.name.data(), evidence.name.size())) {
@@ -713,14 +653,6 @@ namespace rock::weapon_transition_animation_acceleration
 
         bool admitInitialGraphHandoff(void* to) noexcept
         {
-            // A behavior graph is a native node category, not an asset name.
-            // During initial equip evaluation, finish every incoming graph
-            // blend, including interrupted/nested transitions. Close this
-            // window at the first generated firearm pose so subsequent gameplay
-            // transitions retain native timing. Clip-level equip handling is
-            // separate and keeps its existing activation-scoped registration.
-            // The caller already verified Drawing/Drawn on the exact equip
-            // lease. Root-graph admission must not depend on clip filenames.
             if (s_firearmPoseGenerated.load(std::memory_order_acquire))
                 return false;
             std::uint8_t kind{};
@@ -736,11 +668,6 @@ namespace rock::weapon_transition_animation_acceleration
             std::uintptr_t vtable{};
             bool complete = false;
             bool firearmHandoff = false;
-            // Restrict to the verified concrete blending effect, in the exact
-            // leased player graph, with an actively registered outgoing equip
-            // clip or an initial behavior-graph handoff, independent of names.
-            // Other actors and ordinary
-            // reload/fire/locomotion transitions retain their original timestep.
             if (lease &&
                 (lease & kEncodedStateMask) ==
                     weapon_transition_animation_acceleration_policy::transitionState(Direction::Draw) &&
@@ -759,8 +686,6 @@ namespace rock::weapon_transition_animation_acceleration
                     complete = true;
                 }
             }
-            // Native update owns its sync bookkeeping, elapsed/remaining clocks
-            // and later graph cleanup. Never deactivate/free a clip ourselves.
             s_originalBlendUpdate(blend, context, timestep, syncOwner);
             if (complete) {
                 float after{};
@@ -824,8 +749,6 @@ namespace rock::weapon_transition_animation_acceleration
             if (s_originalClipActivate) {
                 s_originalClipActivate(clipGenerator, context);
             }
-            // Retain only address witnesses for clips newly activated by this
-            // exact lease; an outgoing gun's already-running idle is not proof.
             const auto lease = s_encodedLease.load(std::memory_order_acquire);
             std::uintptr_t character{};
             if (lease && (lease & kEncodedStateMask) == 2 && !s_firearmPoseGenerated.load(std::memory_order_acquire) &&
@@ -976,8 +899,7 @@ namespace rock::weapon_transition_animation_acceleration
             } else {
                 ROCK_LOG_ERROR(Init, "Trigger equip firearm pose generation witness unavailable");
             }
-            // Update wrapper 141F79FA0 tail-calls this common implementation
-            // with R9=self. Prefix ends before its first relative instruction.
+            // Update wrapper 141F79FA0 tail-calls here with R9=self.
             constexpr std::array<std::uint8_t, 15> prefix{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10,
                 0x57, 0x48, 0x83, 0xEC, 0x40 };
             constexpr std::array<std::uint8_t, 14> clonePrefix{ 0x48, 0x8B, 0x89, 0x18, 0x01, 0x00, 0x00, 0x48, 0x85,

@@ -1,7 +1,3 @@
-// Firing-hand grip: canonical right frame, right weapon aim orientation,
-// left/right mirroring, authored primary firing grip canonical and finger pose,
-// reattach, support-to-firing promotion, and PrimaryOnly (persistent equipped
-// carry) sessions.
 #include "physics-interaction/weapon/authored/HoldingGripAdapter.h"
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 #include "physics-interaction/weapon/grip/WeaponGripCalibration.h"
@@ -68,9 +64,6 @@ namespace rock
             return false;
         }
 
-        // Orientation authority only: cached translate/scale are presentation
-        // state and may be collapsed (see the right-support mirror). The seat
-        // builders anchor position independently through the palm pin.
         RE::NiTransform orientationOnly = boneInWand;
         orientationOnly.translate = {};
         orientationOnly.scale = 1.0f;
@@ -136,10 +129,6 @@ namespace rock
                 currentWeaponGenerationKey, currentEquippedWeaponOwnershipKey, resolvedLeftHandWeaponLocal,
                 resolvedLeftFiringGripWeaponLocal, &canonicalFailureReason);
             if (!currentCanonicalResolved) {
-                // Only a committed equipped-weapon transfer may reuse a
-                // captured left seat. Loose-model holds include their legacy
-                // aim trim in the hand relation; accepting one here would
-                // apply that trim again to the separate native weapon aim.
                 if (!retainUntilPhysicalGrip || !capturedFiringHandWeaponLocal ||
                     !isFiniteTransform(*capturedFiringHandWeaponLocal) || !capturedFiringGripWeaponLocal ||
                     !std::isfinite(capturedFiringGripWeaponLocal->x) ||
@@ -175,14 +164,9 @@ namespace rock
             return reject("primary-only-transition-rejected");
         }
         if (firingHandIsLeft) {
-            // Install the normalized authored/transfer grip after the state
-            // transition's provisional live sample. The first right-native
-            // frame must not redefine the selected left firing seat.
             _firing.primaryGripLocal = resolvedLeftFiringGripWeaponLocal;
             _firing.primaryGripConfidence = 1.0f;
         }
-        // Only a fresh grab pulses; transitionToPrimaryOnly is also reached
-        // from support-release paths where the firing grip never changed.
         if (emitAttachHaptic) {
             _hapticEvents.firingGripAttached = true;
             _hapticEvents.firingGripAttachedHandIsLeft = isFiringHandLeft();
@@ -253,9 +237,6 @@ namespace rock
             RE::NiTransform nativeWeaponLocalBaseline = weaponNode->local;
             if (_visuals.returningWeapon.localTransition.active && _visuals.returningWeapon.weaponNode == weaponNode) {
                 nativeWeaponLocalBaseline = _visuals.returningWeapon.nativeBaselineLocal;
-                // Right-primary acquisition changes input ownership only.
-                // Its in-flight return already lands on the authored carry;
-                // cancelling it exposes the intermediate node for one frame.
                 if (!usesNativeRightCarry()) {
                     clearWeaponVisualReturn("new-primary-acquisition", true, true);
                 }
@@ -288,10 +269,6 @@ namespace rock
         clearSupportGripPose(primaryHandIsLeft);
         clearPrimaryDetachVisualAuthority(primaryHandIsLeft);
         if (usesNativeRightCarry()) {
-            // FRIK's primary weapon pose targets the game-primary RIGHT hand.
-            // During RIGHT carry that native pose remains authoritative.
-            // LEFT carry keeps it blocked and publishes its authored wrist,
-            // fingers, and normalized weapon frame through ROCK instead.
             restoreFrikPrimaryWeaponPose();
         }
         _support.partGrips = {};
@@ -305,13 +282,7 @@ namespace rock
             _lastSolvedWeaponTransform = _visuals.lastRenderedWeaponWorld;
         }
         if (usesNativeRightCarry()) {
-            /*
-             * Right firing hand: PrimaryOnly is FRIK-native carry, so ROCK
-             * deliberately holds no hand-to-weapon frame. A LEFT firing hand
-             * has no native carry - its captured frame IS the carry solve and
-             * must survive this transition (wiping it here was the "weapon
-             * snaps back to the right hand" takeover regression).
-             */
+            // Left carry has no native pose and must keep its captured frame.
             _firing.primaryHandWeaponLocal = {};
             _firing.hasPrimaryHandWeaponLocal = false;
         }
@@ -348,8 +319,6 @@ namespace rock
             });
 
         if (manualDecision.active && !lastGripReleaseAllowed && !primaryGripInput.held) {
-            // The only carrier's open hand was refused a drop; the carry
-            // continues unchanged below.
             recordGripReleaseRetained(isFiringHandLeft(), "primary-only");
         }
 
@@ -371,16 +340,11 @@ namespace rock
         }
 
         if (usesNativeRightCarry()) {
-            // Right firing hand: FRIK-native carry, ROCK bookkeeping only,
-            // except while a firing-grip takeover eases into that carry.
             _hasSolvedWeaponTransform = false;
             (void)presentNativeRightFiringHandoff(weaponNode);
             return;
         }
 
-        // Left firing hand: mirror the native right weapon aim into the left
-        // wand, translate its authored grip point onto the physical palm, and
-        // publish the authored left wrist/fingers as separate presentation.
         (void)solveLeftFiringWeaponCarry(weaponNode, dt);
     }
 
@@ -412,16 +376,6 @@ namespace rock
         if (!weaponNode || !isInvertibleTransform(weaponNode->world)) {
             return false;
         }
-        /*
-         * The lateral and DOWN axes are the native right-firing activation
-         * axes of the seated canonical RIGHT hand on this weapon, the same
-         * pair the authored support activation cone is built from. The zone
-         * is symmetric in the lateral sign and the mirror keeps DOWN, so one
-         * pair serves handoff and reattachment on both sides. Before
-         * acquisition, use the current canonical grip; an active session
-         * keeps its captured grip. Missing or stale canonical data cannot
-         * create a hover zone.
-         */
         if (!hasRightFiringHandCanonicalFrame(weaponNode, weaponGenerationKey, weaponOwnershipKey)) {
             if (_session.state == TwoHandedState::PartCarry) {
                 ROCK_LOG_SAMPLE_WARN(Weapon, g_rockConfig.rockLogSampleMilliseconds,
@@ -477,7 +431,6 @@ namespace rock
             return false;
         }
 
-        // Overlay record: values only, rebuilt every update().
         auto& debugSnapshot = _firing.reattachDebugSnapshot;
         debugSnapshot.gripWorld = { input.gripWorld.x, input.gripWorld.y, input.gripWorld.z };
         debugSnapshot.weaponLeftAxisWorld = { input.weaponLeftAxisWorld.x, input.weaponLeftAxisWorld.y,
@@ -523,11 +476,6 @@ namespace rock
         };
     }
 
-    /**
-     * Every grip zone marker the drawn weapon has, in weapon-local space, whatever hand state normally gates them:
-     * each authored support seat a free hand could take, and the firing grip marker on both sides. Mods Config's
-     * Grip Zone Marker Size preview shows them all at the size being tuned.
-     */
     std::size_t TwoHandedGrip::collectGripZonePreviewMarkers(RE::NiNode* weaponNode,
         const std::uint64_t weaponGenerationKey, const std::uint64_t weaponOwnershipKey,
         const std::span<RE::NiPoint3> outWeaponLocal) const
@@ -586,10 +534,6 @@ namespace rock
         return count;
     }
 
-    /**
-     * The firing grip's reach zone on the drawn weapon, built as the handoff and regrab paths build it, at the
-     * current handling reach. False without a current canonical right hold on this weapon.
-     */
     bool TwoHandedGrip::tryGetFiringGripReachZone(RE::NiNode* weaponNode, const std::uint64_t weaponGenerationKey,
         const std::uint64_t weaponOwnershipKey, firing_grip_reattach_zone_policy::ZoneInput& outZone) const
     {
@@ -682,15 +626,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * Reattach forces the CANONICAL per-hand hold instead of freezing the
-         * live squeeze orientation: the LEFT hand takes the canonical
-         * right-hand hold MIRRORED (authored offsets adapted to the left bone
-         * basis), the RIGHT hand re-takes its canonical native hold directly.
-         * A live squeeze capture both fired with the weapon crooked and, for
-         * the right hand, poisoned the canonical itself through the snapshot
-         * below. The live capture remains only as the no-canonical fallback.
-         */
         bool usedCanonicalHold = false;
         bool usedAuthoredCanonical = false;
         const char* holdSource = "live-capture";
@@ -715,7 +650,6 @@ namespace rock
                 : "native-canonical";
         }
         if (handIsLeft && !usedCanonicalHold) {
-            // Left carry requires the canonical mirrored hold.
             return false;
         }
         if (!usedCanonicalHold) {
@@ -727,8 +661,6 @@ namespace rock
                 transform_math::invertTransform(weaponNode->world), adjustedHandTransform);
         }
 
-        // Validated: commit. A takeover by the other hand flips the firing
-        // role only after its complete normalized hold is ready.
         _firing.transferredPrimaryGrip = {};
         if (!isFiringHand(handIsLeft)) {
             setFiringHand(handIsLeft, "firing-grip-reattach-other-hand");
@@ -781,10 +713,6 @@ namespace rock
             return false;
         }
 
-        // HandFrame helpers are frame-agnostic: feeding Hand-in-Weapon yields
-        // the configured right palm seat directly in Weapon coordinates. The
-        // mirror needs this authored seat, not _firing.primaryGripLocal (which can be
-        // a live squeeze or an older native-offset capture).
         const RE::NiPoint3 authoredGripWeaponLocal =
             computeGrabPalmPointWorldFromHandBasis(rightHandWeaponLocal, false);
         if (!std::isfinite(authoredGripWeaponLocal.x) || !std::isfinite(authoredGripWeaponLocal.y) ||
@@ -853,8 +781,6 @@ namespace rock
         const bool transferred = _session.state == TwoHandedState::Gripping && isFiringHand(isLeft) &&
             _firing.transferredPrimaryGrip.valid();
         if (firingHandDetached && _firing.authoredFingerPosePublished) {
-            // Fail closed: a detached firing hand never keeps a grip pose,
-            // whichever hand published it.
             clearAuthoredPrimaryFiringGripFingerPose();
         }
         if (_firing.authoredFingerPoseSuppressed ||
@@ -1000,9 +926,7 @@ namespace rock
             }
             return false;
         }
-        // Publish the fixed weapon after the hand: hFRIK's arm solve excludes
-        // the weapon subtree, but the weapon world must remain the final
-        // authored frame in this presentation pass.
+        // Publish weapon after hand so the arm solve cannot move it via its parent.
         if (!applyWeaponVisualAuthority(weaponNode, solvedWeaponWorld, currentWeaponGenerationKey, true, true,
                 dynamic_weapon_collision_policy::VisualIntentSource::AuthoredPrimary)) {
             clearAuthoredPrimaryFiringHandWorldAuthority();
@@ -1028,9 +952,6 @@ namespace rock
 
     void TwoHandedGrip::clearAuthoredPrimaryFiringHandWorldAuthority()
     {
-        // clearPrimaryGripWorldAuthority(false) resets the position-only
-        // state itself so every existing PrimaryGrip clear path releases
-        // this presentation through the same role machinery.
         clearPrimaryGripWorldAuthority(false);
     }
 
@@ -1073,9 +994,7 @@ namespace rock
 
     bool TwoHandedGrip::tryGetAuthoredPrimaryTrackedFiringHandWorld(RE::NiTransform& outHandWorld) const
     {
-        // A fresh skeleton needs a claim-free calibration before we can
-        // replace its tracked hand. Otherwise our first output prevents the
-        // next frame from reconstructing input and ownership oscillates.
+        // Needs a claim-free calibration first, or our output blocks input reconstruction.
         if (!frik_hand_world_authority::hasCalibratedRawHandFrame(false)) {
             outHandWorld = {};
             return false;
@@ -1084,9 +1003,7 @@ namespace rock
         if (tryResolvePhysicalHandFrame(false, outHandWorld, driverWorld)) {
             return true;
         }
-        // While ROCK presents the right firing hand, the rendered hand is
-        // ROCK's own output; reading it back would freeze the solve. The
-        // natural relation refreshes again as soon as authority releases.
+        // Rendered hand is ROCK's own output while active; reading it back freezes the solve.
         if (_firing.authoredHandWorldActive) {
             outHandWorld = {};
             return false;
@@ -1143,15 +1060,6 @@ namespace rock
         _firing.hasRightCanonicalHandWeaponLocal = true;
     }
 
-    /*
-     * The right hand's weapon-in-controller orientation, which left carry
-     * mirrors. It is computed on demand: a firearm uses ROCK's fixed
-     * controller basis and a melee weapon its authored grip, so neither
-     * depends on where the weapon node was parented. (It was once captured
-     * only during native right carry; a support-carry restore with the left
-     * firing never captured it and refused every left reattach at
-     * runtime.)
-     */
     bool TwoHandedGrip::tryResolveRightWeaponAimInWand(const RE::NiNode* weaponNode,
         const std::uint64_t weaponGenerationKey, const std::uint64_t weaponOwnershipKey,
         RE::NiTransform& outWeaponInRightWand) const
@@ -1162,8 +1070,6 @@ namespace rock
         if (!meleeWeapon) {
             return true;
         }
-        // The uncorrected authored basis. Left carry applies the current
-        // user pitch at solve time.
         auto* playerNodes = f4vr::getPlayerNodes();
         const RE::NiNode* rightWand = playerNodes ? playerNodes->primaryWandNode : nullptr;
         RE::NiTransform naturalHandWorld{}, meleeWorld{};
@@ -1272,7 +1178,6 @@ namespace rock
             *outUsedAuthoredCanonical = usedAuthoredCanonical;
         }
         if (logDiagnostic && !_holdingHasLeft) {
-            // Resolved on every frame of a left firing grip start, so it is debug detail.
             ROCK_LOG_DEBUG(Weapon,
                 "TwoHandedGrip: authored left firing seat resolved source={} generation={:016X} ownership={:016X} "
                 "capture={} handWeaponT=({:.3f},{:.3f},{:.3f}) nativeAim=ready",
@@ -1305,9 +1210,6 @@ namespace rock
         }
 
         const WeaponPartGrip& supportGrip = partGrip(supportHandIsLeft);
-        // Core support may promote only from the acquired firing station.
-        // Explicit provider carry grips retain their cylinder-tested contract;
-        // provider AttachOnly can never inherit firing authority.
         const bool coreFiringStation =
             supportGrip.acquisitionSource == WeaponInteractionAcquisitionSource::FiringGripZone;
         if (!supportGrip.active || supportGrip.attachOnly ||
@@ -1320,9 +1222,6 @@ namespace rock
             outReason = "weapon-node-unavailable";
             return Result::Blocked;
         }
-        // Releasing a forward support hold leaves that hand carrying the
-        // weapon; takeover applies only when it actually occupies the firing
-        // station. Use the captured grip point, not the offset palm of a cup.
         firing_grip_reattach_zone_policy::ZoneInput promotionInput{};
         const float reach = _handlingSettings.firingGripReattachRadiusGameUnits;
         if (!tryBuildFiringGripZoneInput(weaponNode, _session.weaponGenerationKey, _session.equippedWeaponOwnershipKey,
@@ -1330,8 +1229,6 @@ namespace rock
             outReason = "firing-zone-unavailable";
             return Result::Blocked;
         }
-        // The shared station is latched at acquisition. A pistol's authored
-        // cup is deliberately offset from that station and must not redefine it.
         const auto supportGripWorld = coreFiringStation
             ? weaponLocalToWorld(_firing.rightCanonicalGripWeaponLocal, weaponNode)
             : resolvePartGripWorld(supportGrip, weaponNode);
@@ -1357,16 +1254,6 @@ namespace rock
             return Result::Blocked;
         }
 
-        /*
-         * Prepare: the support hand takes over the SAME weapon-relative firing
-         * grip in place, forcing the CANONICAL per-hand hold: a LEFT takeover
-         * applies the canonical right-hand hold mirrored (authored offsets
-         * adapted to the left bone basis), a RIGHT takeover re-takes its
-         * canonical native hold directly - the promoted hand's live bone is
-         * still part-grip-locked here, so a live capture froze that locked
-         * angle and (for the right) poisoned the canonical snapshot below.
-         * The identity checks above validate the current canonical.
-         */
         RE::NiTransform newFiringHandWeaponLocal{};
         RE::NiPoint3 newFiringGripWeaponLocal = _firing.rightCanonicalGripWeaponLocal;
         const char* holdSource = nullptr;
@@ -1387,8 +1274,6 @@ namespace rock
                 ? "authored-canonical"
                 : "native-canonical";
         }
-        // Commit only after the receiving pose is ready. A failed preparation
-        // leaves both grips and native pose ownership intact.
         if (supportHandIsLeft && !blockFrikPrimaryWeaponPose()) {
             outReason = "native-pose-block-failed";
             return Result::Blocked;
@@ -1398,14 +1283,7 @@ namespace rock
             recordFiringGripDetachedHaptic();
         }
         setFiringHand(supportHandIsLeft, "support-grip-promotion");
-        /*
-         * The promoted hand leaves its support seat for one-hand carry, which
-         * places the weapon and that hand away from the pose on screen in
-         * every support authority mode (firing-station support is visual-only,
-         * so the old firing hand's carry was on screen). Capture the rendered
-         * pose before transitionToPrimaryOnly drops the support presentation;
-         * the new carry eases out of it with the hand kept on the weapon.
-         */
+        // Capture rendered pose before transitionToPrimaryOnly drops support presentation.
         armFiringHandoffBlend(weaponNode, supportHandIsLeft);
         if (!transitionToPrimaryOnly(weaponNode, _session.weaponGenerationKey, _session.equippedWeaponOwnershipKey,
                 "firing-grip-hand-promotion")) {

@@ -1,5 +1,3 @@
-// Decides which weapon NIF geometry is a visual effect (laser beams and dots,
-// reticles, glow effects) and must not get collision.
 #pragma once
 
 #include <array>
@@ -55,13 +53,6 @@ namespace rock::weapon_effect_geometry_policy
         return false;
     }
 
-    /*
-     * Fallback only for malformed/custom NIFs whose visual-effect geometry is
-     * not backed by BSEffectShaderProperty and is not under NiBillboardNode.
-     * Keep these tokens role-specific: broad words such as "laser", "light",
-     * "scope", and "sight" also describe the physical module that must retain
-     * collision.
-     */
     [[nodiscard]] inline constexpr bool hasKnownEffectGeometryName(std::string_view geometryName) noexcept
     {
         constexpr std::array<std::string_view, 10> tokens{

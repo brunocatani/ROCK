@@ -1,5 +1,3 @@
-// Hooks native inventory equip and unequip so each equipped weapon item is
-// owned by its hand slot, identified by its exact inventory element.
 #include "physics-interaction/weapon/native/NativeInventoryHandSlots.h"
 #include <Windows.h>
 #include <algorithm>
@@ -86,9 +84,6 @@ namespace rock::native_inventory_hand_slots
             const auto* inventory = player ? player->inventoryList : nullptr;
             const void* data{};
             std::uint32_t count{};
-            // Native item iterators retain their current inventory storage.
-            // Identify ownership by this exact element, never by a base form
-            // or shared InstanceData that another actor can also possess.
             if (!record || !inventory || !native_memory::tryReadField(inventory, 0x58, data) || !data ||
                 !native_memory::tryReadField(inventory, 0x68, count) || count > 65536)
                 return false;
@@ -166,19 +161,12 @@ namespace rock::native_inventory_hand_slots
             const Scope scope(actor);
             const Slot* selected = slot;
             if (s_installed && t_player && handWeapon(item) && heldOnRightLeaf(slot)) {
-                // This is the native construction boundary, including save
-                // reconstruction. Preserve the real item and native ammo/data
-                // constructor; canonicalize only the primary ownership leaf.
                 if (auto* right = hand(0))
                     selected = right;
                 try {
                     ROCK_LOG_SAMPLE_INFO(Weapon, 1000,
                         "AKIMBO native primary construction form={:08X} authoredSlot={:08X} actualSlot={:08X}",
                         item->object->formID, slot->formID, selected->formID);
-                    // Wrist Pip-Boy left equips (observed at runtime) reach
-                    // here with the authored slot although the execution
-                    // resolver selected the left leaf; the caller chain
-                    // names the path that drops it. Bounded per session.
                     static std::atomic<std::uint32_t> traces{ 0 };
                     if (traces.fetch_add(1, std::memory_order_relaxed) < 12) {
                         void* frames[10]{};
@@ -202,8 +190,6 @@ namespace rock::native_inventory_hand_slots
             original<void (*)(void*, RE::Actor*, const Item*, const Slot*), 0xE806B0>()(process, actor, item, selected);
         }
 
-        // Another plugin's detour on the indexed-unequip call, or 0 when the call
-        // was native. Load owner; written before the call is patched.
         std::uintptr_t s_indexedUnequipForeign = 0;
 
         Slot* indexedUnequip(const Item* item, int index, const void* callback)
@@ -216,8 +202,6 @@ namespace rock::native_inventory_hand_slots
 
         bool installIndexedUnequip()
         {
-            // The call reaches the ordinal resolver or another plugin's detour; the
-            // scoped hook calls through that detour (which reaches ROCK's ordinal).
             constexpr std::uintptr_t rva = 0xE202ED;
             const auto address = REL::Offset(rva).address();
             const auto resolved = RPS::Runtime::HookChain::resolveCall(address, REL::Offset(0x1462E0).address());
@@ -280,7 +264,6 @@ namespace rock::native_inventory_hand_slots
             return false;
         const auto expected = reinterpret_cast<std::uintptr_t>(&scoped<0xE70280, Owner::ActorSecond, bool, void*,
             RE::Actor*, const Item*, std::int32_t, const Slot*, std::uint32_t, bool, bool, bool, bool, void*>);
-        // ROCK's own absolute jump, or its chained jump through an F4SE stub.
         return RPS::Runtime::HookChain::reaches(REL::Offset(0xE70280).address(), expected);
     }
 
@@ -289,8 +272,7 @@ namespace rock::native_inventory_hand_slots
         const auto* right = hand(0);
         if (!slot || !right || slot == right || slot == hand(1))
             return false;
-        // parentSlots (BSTArray: data 0x20, size 0x30), read as in
-        // native_hand_equipment::hasHandChildren.
+        // parentSlots BSTArray: data +0x20, size +0x30.
         std::uint32_t count = 0;
         const void* storage = nullptr;
         std::array<const RE::BGSEquipSlot*, 8> entries{};
@@ -307,8 +289,6 @@ namespace rock::native_inventory_hand_slots
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // All owner callbacks preserve their native arguments/return and mask
-        // nested foreign actors. Both slot directions stay scoped together.
         const auto slotPrefix = std::to_array<std::uint8_t>(
             { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x79, 0x08 });
         if (!hook<0x146340>("Player inventory relative hand", slotPrefix, &relative) ||

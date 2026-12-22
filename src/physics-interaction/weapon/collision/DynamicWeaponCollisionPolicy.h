@@ -1,6 +1,3 @@
-// Pure decisions and math for the dynamic weapon proxy: contact retention,
-// grip recovery, visual correction, proxy mass and bounding box, and the
-// frames that map between the weapon, its grip and the proxy body.
 #pragma once
 
 #include "physics-interaction/TransformMath.h"
@@ -27,9 +24,6 @@ namespace rock::dynamic_weapon_collision_policy
     inline constexpr float kFallbackWeaponMass = 2.0f;
     inline constexpr float kMaximumWeaponMass = 50.0f;
 
-    // Preserve the former three-solve grace at 90 Hz without shortening it
-    // when Havok subdivides a frame. This is contact evidence retention, not
-    // a visual delay or permission to retain a pose after body retirement.
     inline constexpr float kContactRetentionSeconds = 3.0f / 90.0f;
 
     struct ContactMotorRecovery
@@ -41,17 +35,11 @@ namespace rock::dynamic_weapon_collision_policy
     [[nodiscard]] inline ContactMotorRecovery resolveContactMotorRecovery(float baseDamping,
         float baseConstantRecoveryVelocity, float baseTau, float contactTau, float currentTau, bool contactActive)
     {
-        // Reuse the existing motor-strength transition for both entry and
-        // release; a separate contact filter would add another response clock.
         const float tauRange = contactTau - baseTau;
         const float blend = std::abs(tauRange) > 0.000001f ? std::clamp((currentTau - baseTau) / tauRange, 0.0f, 1.0f)
                                                            : (contactActive ? 1.0f : 0.0f);
 
-        // FO4VR 0x141AFD71D-0x141AFD77C adds constantRecovery * dt
-        // to proportional error recovery, up to the entire remaining error.
-        // For a blocked barrel this keeps commanding abrupt small corrections
-        // at a long lever. Contact uses proportional recovery with full native
-        // velocity damping; free tracking restores the caller's exact profile.
+        // FO4VR 0x141AFD71D adds constantRecovery*dt up to full error; fade it out during contact.
         return {
             baseDamping + ((std::max)(baseDamping, 1.0f) - baseDamping) * blend,
             baseConstantRecoveryVelocity * (1.0f - blend),
@@ -74,7 +62,6 @@ namespace rock::dynamic_weapon_collision_policy
         const float remaining =
             std::isfinite(remainingSeconds) ? std::clamp(remainingSeconds, 0.0f, kContactRetentionSeconds) : 0.0f;
         const float next = remaining - timing.substepDeltaSeconds * inverseTimeScale;
-        // Float subtraction must not buy one extra solve at the deadline.
         return next > 0.000001f ? next : 0.0f;
     }
 
@@ -159,8 +146,6 @@ namespace rock::dynamic_weapon_collision_policy
             if (firingHandIsActuallyLeft) {
                 result.left = true;
             } else {
-                // Passive/native equipped carry is always captured from the
-                // physical right firing hand in ROCK's current topology.
                 result.right = true;
             }
         }
@@ -220,9 +205,6 @@ namespace rock::dynamic_weapon_collision_policy
             return result;
         }
 
-        // A solid box with half-extents h has principal moments
-        // I_x = m/3 * (h_y^2 + h_z^2), and cyclic permutations.
-        // hknp stores the inverse principal moments in the motion's local axes.
         const float massOverThree = mass / 3.0f;
         const float inertiaX = massOverThree *
             (result.halfExtentsHavok.y * result.halfExtentsHavok.y +
@@ -338,9 +320,6 @@ namespace rock::dynamic_weapon_collision_policy
         return result;
     }
 
-    // Preserve this frame's native local animation, but never take the world
-    // pose of the rendered hand as the physical input. Intermediate animation
-    // nodes are supported; missing or cyclic ancestry fails closed.
     template <class Node>
     inline bool reconstructNativeIntent(const Node* weapon, const Node* hand, const RE::NiTransform& physicalHandWorld,
         RE::NiTransform& result)
@@ -373,9 +352,6 @@ namespace rock::dynamic_weapon_collision_policy
             reconstructWeaponRoot(sampledRequestedProxyBodyWorld, centerWeaponLocal, sampledWeaponScale);
         const RE::NiTransform sampledLiveWeaponWorld =
             reconstructWeaponRoot(sampledLiveProxyBodyWorld, centerWeaponLocal, sampledWeaponScale);
-        // Carry the sampled physical deviation on the current target clock.
-        // Applying the new movement through the deflected sample instead would
-        // rotate locomotion translation by the weapon's collision deflection.
         const RE::NiTransform sampledResidual = transform_math::composeTransforms(
             transform_math::invertTransform(sampledRequestedWeaponWorld), sampledLiveWeaponWorld);
         return transform_math::composeTransforms(currentRequestedWeaponWorld, sampledResidual);
@@ -410,9 +386,6 @@ namespace rock::dynamic_weapon_collision_policy
             return {};
         }
 
-        // Reconstruct the current constraint pivot (weapon root for free carry,
-        // captured contact for surface support), so rotation around the body
-        // center cannot hide a large separation at that pivot.
         const RE::NiTransform liveWeaponRootWorld =
             reconstructWeaponRoot(liveContactBodyWorld, centerWeaponLocal, weaponScale);
         auto livePivotWorld = liveWeaponRootWorld;
@@ -449,7 +422,6 @@ namespace rock::dynamic_weapon_collision_policy
         VisualCorrectionDecision result{};
         result.translationGameUnits = translationDeltaGameUnits(requested, solved);
         result.rotationDegrees = rotationDeltaDegrees(requested, solved);
-        // Valid physics owns presentation continuously, including zero error.
         result.apply = std::isfinite(result.translationGameUnits) && std::isfinite(result.rotationDegrees);
         return result;
     }

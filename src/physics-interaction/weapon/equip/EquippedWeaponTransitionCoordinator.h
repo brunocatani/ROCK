@@ -1,5 +1,3 @@
-// EquippedWeaponTransitionCoordinator: held-to-equipped weapon transitions
-// (see EquippedWeaponTransitionCoordinator.cpp).
 #pragma once
 
 #include "physics-interaction/weapon/equip/EquipVisualBridge.h"
@@ -18,10 +16,8 @@ namespace rock
     class EquippedWeaponTransitionCoordinator
     {
     public:
-        // Transition seam diagnostic only.
         [[nodiscard]] const EquipVisualBridge& bridgeForTrace() const noexcept { return _bridge; }
 
-        // The equip copy shown in the hand this frame, or null. Borrowed for the frame.
         [[nodiscard]] RE::NiAVObject* presentedBridgeModel() const noexcept { return _bridge.presentedModel(); }
 
         [[nodiscard]] const RE::NiAVObject* pendingNativeCullForTrace() const noexcept
@@ -39,20 +35,12 @@ namespace rock
             weapon_grip_transfer::Pair pairedGrips{};
             weapon_grip_transfer::Support supportGrip{};
             weapon_grip_transfer::Support secondSupportGrip{};
-            // The carry with the other hand on its support grip: what a Pip-Boy
-            // support attach resumes, or the pair a detach set aside.
             weapon_grip_transfer::Pair supportAttach{};
-            // The firing hand's grip, for the menu weapon hold.
             weapon_grip_transfer::HandGrip firingGrip{};
             bool menuResume{ false };
             std::array<equipped_weapon_toggle_grab_policy::TransferReleaseState, 2> pairedRelease{};
             bool pending{ false };
-            // Originating carrier; a support-only transfer leaves the opposite firing station vacant.
             bool isLeft{ false };
-            // Zero means "the current weapon" (menu reconciliation). Held
-            // equip requests bind these fields to the accepted target and its
-            // pre-request baseline so a cloned instance may be recognized
-            // without ever starting manual ownership on an old same-base gun.
             std::uint32_t targetWeaponFormID{ 0 };
             std::uintptr_t targetWeaponInstanceData{ 0 };
             std::uint32_t previousWeaponFormID{ 0 };
@@ -61,10 +49,8 @@ namespace rock
             equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource source{
                 equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::GripInput
             };
-            // A toggle acquisition is a committed logical grab even after the
-            // physical button opens before the grip starts.
             bool toggleAcquisitionCommitted{ false };
-            const char* lastStartFailureReason{ nullptr }; // Static diagnostic reason; never an engine pointer.
+            const char* lastStartFailureReason{ nullptr };
             bool hasFiringHandWeaponLocal{ false };
             RE::NiTransform firingHandWeaponLocal{};
             bool hasFiringGripWeaponLocal{ false };
@@ -124,14 +110,7 @@ namespace rock
             bool compatibilityBlocking{ false };
             bool gripSuspended{ false };
             std::uint32_t nativeWeaponState{ 0 };
-            // Native reload/bolt animation owns the weapon presentation while
-            // this is set. Equip recovery must neither unhide nor reattach the
-            // same graph during that authority window.
             bool nativeWeaponAnimationActive{ false };
-            // Solved LEFT-carry weapon world from the latest grip update. The
-            // left-hand bridge uses it as its rotation carrier; a live weapon
-            // root read at this frame phase would return the right-hand glue
-            // or draw-animation orientation instead of the rendered carry.
             bool leftCarrySolvedWeaponWorldValid{ false };
             RE::NiTransform leftCarrySolvedWeaponWorld{};
         };
@@ -142,9 +121,7 @@ namespace rock
             std::uintptr_t instanceData{ 0 };
             std::uint32_t previousFormID{ 0 };
             std::uintptr_t previousInstanceData{ 0 };
-            // Address-only scene witness sampled before the native request.
-            // Never dereferenced; it distinguishes an old same-base visual
-            // from the replacement instance Bethesda has not built yet.
+            // Address-only identity witness; never dereference.
             std::uintptr_t previousNativeInstanceNode{ 0 };
         };
 
@@ -312,14 +289,9 @@ namespace rock
         held_weapon_transfer::State _completedInventoryTransfer{};
         PendingGrip _pendingGrip{};
         PendingGrip _continuityGrip{};
-        // Native carry resumes natively after a menu; this capture is only
-        // the base a Pip-Boy support attach turns into a two-handed resume.
         PendingGrip _nativeCarryCapture{};
         bool _gripResumePending{ false };
         RE::NiPointer<RE::NiAVObject> _pendingNativeCull{};
-        // An inventory equip has no loose model to bridge: its native model
-        // stays culled (_pendingNativeCull) until the same native handoff a
-        // bridged equip waits for, so its parts never assemble on screen.
         bool _holdNativeUntilHandoff{ false };
         float _heldWaitSeconds{ 0.0f };
         bool _heldBridgeStarted{ false };
@@ -338,12 +310,7 @@ namespace rock
         Source _source{ Source::ObservedEquip };
         Source _requestedCurrentSource{ Source::MenuExit };
         float _activeSeconds{ 0.0f };
-        /*
-         * Wall-clock recovery clock by contract: draw and presentation
-         * deadlines must expire even when the game clock stalls because the
-         * native work they supervise can continue independently. This is
-         * deliberately NOT gameplay time.
-         */
+        // Wall-clock (not game time): native equip work progresses while the game clock stalls.
         float _drawRecoveryElapsedSeconds{ 0.0f };
         std::chrono::steady_clock::time_point _drawRecoveryLastUpdateAt{};
         bool _observationInitialized{ false };

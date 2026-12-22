@@ -1,5 +1,3 @@
-// Pure rules for equipped weapon transitions: renderability confirmation,
-// draw and presentation recovery windows, and firing-hand resolution.
 #pragma once
 
 #include "physics-interaction/weapon/equip/HeldWeaponEquipStatePolicy.h"
@@ -8,13 +6,6 @@
 
 namespace rock::equipped_weapon_transition_policy
 {
-    /*
-     * Renderability confirmation uses consecutive observations. Draw,
-     * visibility, and native-attach recovery use elapsed seconds because the
-     * engine can publish many game frames before its queued equipment work has
-     * settled. A frame-count repair budget can otherwise be consumed in a few
-     * milliseconds at VR frame rates.
-     */
     constexpr std::uint8_t kStableFramesBeforeNativeHandoff = 3;
     constexpr std::uint8_t kMissingFramesBeforeRepair = 2;
     constexpr std::uint8_t kMaximumLocalVisibilityAttempts = 3;
@@ -119,17 +110,9 @@ namespace rock::equipped_weapon_transition_policy
             return true;
         }
 
-        // Some native equip paths clone the instance-data payload instead of
-        // publishing the exact inventory-stack pointer submitted to
-        // EquipObject. Accept that clone only after the current identity has
-        // moved away from the pre-request weapon. This prevents a same-base
-        // equip from accidentally binding to the old stack.
         return currentFormID != previousFormID || currentInstanceData != previousInstanceData;
     }
 
-    // Observe once per drawn inventory ownership, independently of transient
-    // grip/geometry resets. Explicit hand requests consume this boundary too:
-    // their completion must never be followed by a default-hand takeover.
     [[nodiscard]] inline constexpr bool observeDefaultLeftEquip(std::uint64_t& observedOwnershipKey,
         const std::uint64_t ownershipKey, const bool leftHandedMode, const bool handSpecificOwnership,
         const bool menuBlocked = false) noexcept
@@ -155,9 +138,6 @@ namespace rock::equipped_weapon_transition_policy
         std::uint32_t currentFormID, std::uintptr_t currentInstanceData,
         const FiringHandReservation& reservation) noexcept
     {
-        // Native draw can finish before the requested physical grip is ready.
-        // Reserve its hand only for the accepted weapon identity; an expired
-        // or replaced transfer must not override the live firing role.
         return reservation.pending &&
                 matchesExpectedIdentity(currentFormID, currentInstanceData, reservation.formID,
                     reservation.instanceData, reservation.previousFormID, reservation.previousInstanceData)
@@ -183,10 +163,6 @@ namespace rock::equipped_weapon_transition_policy
             state.stableFrames = 0;
             state.missingFrames = 0;
             resetPresentationRecoveryWindow(state);
-            // Before the first native handoff, WantToDraw/Drawing may leave a
-            // real gap which the bridge must cover. After a completed handoff,
-            // a later non-drawn state belongs to a new engine/menu transition;
-            // never resurrect the completed equip's loose model over it.
             decision.presentBridgeModel = input.bridgeModelAvailable && !state.nativeHandoffObserved;
 
             if (state.nativeHandoffObserved || !input.mutationAllowed) {
@@ -205,10 +181,6 @@ namespace rock::equipped_weapon_transition_policy
                 resetPartialDrawRecovery(state);
             }
 
-            // Ordinary Drawing is an explicit native acknowledgment and owns
-            // its progress. A partial-action recovery is different: ROCK
-            // supplied Drawing after verified clip activation, so it retains
-            // a bounded completion deadline until the graph reaches Drawn.
             if (nativeState == NativeWeaponState::Drawing) {
                 if (!state.partialDrawRecoveryActive) {
                     resetDrawRecoveryWindow(state);
@@ -229,12 +201,6 @@ namespace rock::equipped_weapon_transition_policy
                 return decision;
             }
 
-            /*
-             * A menu weapon swap first completes the old weapon's holster.
-             * FO4VR can reject ActionDraw while that transition owns the graph.
-             * Wait for stable Sheathed, then repeat the engine's equip-draw
-             * preparation before requesting the new weapon.
-             */
             if (nativeState == NativeWeaponState::WantToSheathe || nativeState == NativeWeaponState::Sheathing) {
                 resetDrawRecoveryWindow(state);
                 return decision;
@@ -290,8 +256,6 @@ namespace rock::equipped_weapon_transition_policy
                 return decision;
             }
 
-            // The coordinator repeats FO4VR's equip-draw preparation before
-            // this request. Only native state acknowledgment counts as progress.
             ++state.drawRequests;
             state.nextDrawRequestAtSeconds = input.drawRecoveryElapsedSeconds + kDrawRetryIntervalSeconds;
             decision.repair = RepairAction::RequestPreparedDraw;
@@ -326,17 +290,8 @@ namespace rock::equipped_weapon_transition_policy
         if (state.missingFrames < kMissingFramesBeforeRepair) {
             ++state.missingFrames;
         }
-        // Native recovery remains active after the equip handoff, but the
-        // loose-model bridge is equip-only and may never be resurrected.
         decision.presentBridgeModel = input.bridgeModelAvailable && !state.nativeHandoffObserved;
 
-        /*
-         * A drawn, exactly equipped weapon whose instance path is culled is
-         * shown on the first frame. Native never unculls it after a Pip-Boy,
-         * pause or workbench exit; the timed first repair below did, 0.35 s
-         * later every time (observed at runtime, eleven exits). Later
-         * attempts keep their settle timing.
-         */
         if (input.mutationAllowed && input.nativeInstanceFound && state.localVisibilityAttempts == 0 &&
             !state.presentationRecoveryWindowActive) {
             ++state.localVisibilityAttempts;

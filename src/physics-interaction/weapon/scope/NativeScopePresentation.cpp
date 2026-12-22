@@ -1,5 +1,3 @@
-// Native scope presentation: rigid frame capture/synchronization, overlay
-// calibration and target application, camera follow, and sight anchor refresh.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 namespace rock
@@ -158,8 +156,6 @@ namespace rock
         if (rest.valid && rest.scopeParentIdentity == scopeParent && rest.scopeCameraIdentity == scopeCamera)
             return;
 
-        // A rebuilt rig has a new rest. ROCK's own overlay local is never one,
-        // and a carried rig shows no rest until it returns to the wand chain.
         rest = {};
         const bool onWandChain = scopeParent->parent && scopeParent->parent == playerNodes->primaryUIAttachNode &&
             scopeCamera->parent && scopeCamera->parent == playerNodes->primaryWeaponOffsetNOde;
@@ -239,14 +235,6 @@ namespace rock
             clearNativeScopeRigidFrame();
         }
 
-        /*
-         * PlayerCharacter's native scope gate ran earlier in the frame. hFRIK
-         * has now aligned optical forward; capture that direction and scale
-         * with weapon-relative roll, then publish the complete rigid weapon-local
-         * scope frame before FO4VR's later mono render. Earlier weapon solves
-         * may only reuse this calibration, never create it. FRIK skips camera
-         * alignment for a hidden weapon, so it cannot seed a new calibration.
-         */
         const NativeScopeCameraFollowCapture capture = captureNativeScopeCameraFollow(weaponNode);
         if (!capture.valid ||
             !capturePostFrikNativeScopeRigidFrame(weaponNode, currentWeaponGenerationKey, capture.camera,
@@ -280,7 +268,6 @@ namespace rock
         if (!held) {
             if (!authority.valid)
                 return;
-            // Hand the camera and overlay back to index 0's presentation.
             const auto* nodes = f4vr::getPlayerNodes();
             auto* camera = nodes ? nodes->primaryWeaponScopeCamera : nullptr;
             if (authority.hasAppliedLocal && camera && camera == authority.scopeCameraIdentity &&
@@ -305,9 +292,6 @@ namespace rock
             return;
         if (!authority.valid || authority.weaponGenerationKey != generation || authority.weaponNodeIdentity != model ||
             authority.scopeCameraIdentity != capture.camera) {
-            // No FRIK alignment exists for this model. Its neutral basis maps
-            // camera X to weapon +Y; roll comes from weapon +Z, as captured
-            // for index 0 (tryCaptureRigidAnchorFrameWeaponLocal).
             RE::NiMatrix3 forward{};
             forward.entry[0][1] = 1.0f;
             RE::NiTransform cameraLocal{};
@@ -338,15 +322,7 @@ namespace rock
 
     void TwoHandedGrip::clearNativeScopeOverlayAuthority(const bool restoreNativeLocal)
     {
-        /*
-         * ScopeParent is a player node that outlives FRIK's skeleton, so the
-         * restore must not wait for the skeleton: a loading-screen reset clears
-         * this state before the skeleton returns, and a skipped restore left
-         * ROCK's overlay local in the node, which the next PhysicsInteraction
-         * then observed as the native rest (overlay aimed off the sight until
-         * a new game session). The identity, parent and last-write checks
-         * below decide whether the node is still ROCK's.
-         */
+        // ScopeParent outlives FRIK's skeleton; restore even during loading-screen resets.
         if (restoreNativeLocal && _scope.overlayCalibration.valid && _scope.overlayCalibration.hasAppliedLocal &&
             RE::PlayerCharacter::GetSingleton()) {
             const auto* playerNodes = f4vr::getPlayerNodes();
@@ -402,26 +378,9 @@ namespace rock
                 return true;
             }
 
-            /*
-             * A changed local transform is an engine re-authoring event (for
-             * example an equip/OMOD change), not ours to restore. A changed
-             * generation/node with our last local still present is restored
-             * before the new native baseline is captured.
-             */
             clearNativeScopeOverlayAuthority(!sameOwner && engineStillHasRockLocal);
         }
 
-        /*
-         * The calibration is the rig's native camera-to-overlay rotation on
-         * the wand chain: the unsteered camera under primaryWeaponOffsetNOde
-         * against world_scope.nif under ScopeParent at its rest local under
-         * primaryUIAttachNode. Both wand-chain nodes stay live while FRIK
-         * carries the rig for a left-held weapon, so the calibration is
-         * composed from them and the observed rest, never from the carried
-         * nodes: those keep the world they had at the carry start, which
-         * would bake the right hand's pose into the overlay (observed at runtime,
-         * excludedAim 171deg).
-         */
         const auto& rest = _scope.nativeRigRest;
         if (!rest.valid || rest.scopeParentIdentity != scopeParent || rest.scopeCameraIdentity != scopeCamera) {
             ROCK_LOG_SAMPLE_WARN(Weapon, 2000,
@@ -456,8 +415,6 @@ namespace rock
         }
         const bool rigOnWandChain = scopeCamera->parent == playerNodes->primaryWeaponOffsetNOde &&
             scopeParent->parent == playerNodes->primaryUIAttachNode;
-        // How far FRIK's aim steering turned the native camera; a carried
-        // camera aims with the other hand, so the angle means nothing there.
         const float excludedAimDegrees = rigOnWandChain ? weapon_support_acquisition_math::rotationDistanceRadians(
                                                               unsteeredCameraWorld.rotate, nativeCameraWorld.rotate) *
                 RADIANS_TO_DEGREES
@@ -510,8 +467,6 @@ namespace rock
 
         if (_scope.overlayCalibration.hasAppliedLocal &&
             !areTransformsNearlyEqual(scopeParent->local, _scope.overlayCalibration.lastAppliedScopeParentLocal)) {
-            // FO4VR reclaimed the node after our calibration. The next
-            // post-hFRIK presentation sync captures its new native baseline.
             return false;
         }
 
@@ -558,7 +513,6 @@ namespace rock
         performance_profiler::ScopedTimer gripStageTimer(performance_profiler::Scope::EquippedNativeScopeAnchor);
         if (!g_rockConfig.rockEnableImmersiveScopes) {
             clearImmersiveScopePresentation();
-            // Observe native activation for this weapon without a ROCK anchor.
             _scope.anchorGenerationKey = currentWeaponGenerationKey;
             return;
         }
@@ -628,9 +582,6 @@ namespace rock
         };
         if (snapshot.weaponGenerationKey != currentWeaponGenerationKey ||
             !native_scope_sight_anchor_policy::matchesCurrentEquippedWeapon(publishedIdentity, currentIdentity)) {
-            // A racing publication is never allowed to select either its
-            // geometry or a stale firing-grip anchor. Clear the identity so the
-            // next frame retries against one coherent body-set snapshot.
             _scope.anchorWeaponNode = nullptr;
             _scope.anchorGenerationKey = 0;
             _scope.anchorOwnershipKey = 0;

@@ -1,5 +1,3 @@
-// EquippedWeaponDropVisual: the in-hand presentation of a pending Toggle Drop
-// (see EquippedWeaponDropVisual.cpp).
 #pragma once
 
 #include "RE/NetImmerse/NiAVObject.h"
@@ -9,9 +7,6 @@
 
 namespace rock
 {
-    // Main-thread presentation owned only by a pending Toggle Drop. The exact
-    // equipped instance is retained before RemoveItem; native code must detach
-    // it before we may reuse it. No live loose-body transforms are overwritten.
     class EquippedWeaponDropVisual
     {
     public:

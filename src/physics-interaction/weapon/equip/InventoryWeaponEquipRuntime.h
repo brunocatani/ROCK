@@ -1,4 +1,3 @@
-// InventoryWeaponEquipRuntime: the one inventory weapon switch in progress.
 #pragma once
 #include <ROCK/Weapon.h>
 #include <array>
@@ -6,8 +5,6 @@
 
 namespace rock
 {
-    // Owned by PhysicsInteraction; only the ROCK frame thread accesses it.
-    // The single native equipped slot admits one switch at a time.
     struct InventoryWeaponEquipRuntime
     {
         struct Completed
@@ -21,7 +18,7 @@ namespace rock
         api::weapon::EquipResult result{};
         weapon_equip_transfer::InventorySelection selection{};
         std::uint64_t nextCommandId{ 1 };
-        std::uintptr_t previousNativeNode{}; // Comparison only; never dereferenced.
+        std::uintptr_t previousNativeNode{}; // Identity only; never dereference.
         bool cancelRequested{};
         std::array<Completed, 64> completed{};
         std::size_t nextCompleted{};

@@ -1,6 +1,3 @@
-// Classifies the equipped weapon instance: resolves the weapon keyword forms
-// once, turns an instance's keywords into flags and classifies it with
-// WeaponClassificationPolicy.h.
 #pragma once
 
 #include <array>
@@ -62,14 +59,7 @@ namespace rock::weapon_instance_classification
 
     inline const std::array<ResolvedWeaponKeywordEntry, std::size(kWeaponKeywordForms)>& resolvedWeaponKeywordForms()
     {
-        /*
-         * Lazily resolved on first use (function-local static, thread-safe
-         * magic-static init) because RE::TESForm::GetFormByID requires the
-         * game's form table to be populated, which is not guaranteed at
-         * static-initialization time. No static initialization-order
-         * dependency: this runs on first equipped-weapon identity read,
-         * well after data load.
-         */
+        // Lazy init: form table is not populated at static-init time.
         static const std::array<ResolvedWeaponKeywordEntry, std::size(kWeaponKeywordForms)> resolved = [] {
             std::array<ResolvedWeaponKeywordEntry, std::size(kWeaponKeywordForms)> table{};
             for (std::size_t i = 0; i < std::size(kWeaponKeywordForms); ++i) {
@@ -105,14 +95,6 @@ namespace rock::weapon_instance_classification
         bool resolved{ false };
     };
 
-    /*
-     * FO4VR 1.2.72 BGSKeywordForm::HasKeyword at 0x140147F50 selects
-     * TBO_InstanceData::GetKeywordData() when available. This reads the
-     * engine-assembled keyword set after installed OMOD property changes.
-     * Native instance weapon data resolves melee weapons. The effective
-     * equip slot decides when the pistol and rifle tags conflict or are both
-     * absent. A weapon in no recognized slot remains unclassified.
-     */
     inline WeaponClassificationResult classifyEquippedWeapon(const RE::TESObjectWEAP* weapon,
         const RE::TBO_InstanceData* instanceData, const std::uint32_t effectiveEquipSlotFormID)
     {

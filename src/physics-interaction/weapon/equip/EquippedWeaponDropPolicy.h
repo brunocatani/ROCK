@@ -1,13 +1,9 @@
-// What the last grip release does (WeaponHandling.WeaponReleaseMode), plus the drop and
-// shoulder-stash decisions it implies.
 #pragma once
 
 #include <cstdint>
 
 namespace rock::equipped_weapon_drop_policy
 {
-    // WeaponHandling.WeaponReleaseMode takes these values: 1 keeps the weapon equipped,
-    // 2 leaves it loose in the hand, 3 drops it.
     enum class Mode : std::uint8_t
     {
         Off = 1,
@@ -18,8 +14,6 @@ namespace rock::equipped_weapon_drop_policy
     inline constexpr int kFirstReleaseMode = 1;
     inline constexpr int kLastReleaseMode = 3;
 
-    // What the last release does. How the weapon was equipped (Auto Equip or the trigger)
-    // has no say in it.
     [[nodiscard]] inline constexpr Mode releaseMode(int release) noexcept
     {
         switch (release) {
@@ -81,13 +75,6 @@ namespace rock::equipped_weapon_drop_policy
         return shoulderStashConfigured;
     }
 
-    /*
-     * Provider/manual carry resolves to a shoulder source only when one hand
-     * currently owns the weapon's drop action. With two active holds no single
-     * release drops, so neither hand is a manual carry candidate until one grip
-     * lets go. The attached native firing-hand fallback is selected by the
-     * coordinator adapter, outside this drop policy.
-     */
     [[nodiscard]] inline constexpr SourceHand resolveEquippedWeaponStashCarryHand(bool primaryOnlyActive,
         bool partCarryActive, bool leftPartGripActive, bool rightPartGripActive, bool firingHandIsLeft) noexcept
     {
@@ -102,9 +89,6 @@ namespace rock::equipped_weapon_drop_policy
 
     [[nodiscard]] inline constexpr bool shouldAttemptPhysicalDrop(bool stashCommitSelected) noexcept
     {
-        // A selected stash is a fail-closed inventory action. If unequip fails,
-        // restoring the equipped weapon is safer than converting the same
-        // gesture into a destructive world drop.
         return !stashCommitSelected;
     }
 
@@ -116,12 +100,6 @@ namespace rock::equipped_weapon_drop_policy
 
     [[nodiscard]] inline constexpr bool physicalDropCommitted(const PhysicalDropCommitInput& input) noexcept
     {
-        /*
-         * RemoveItem has already transferred the inventory stack once it
-         * returns a handle. The handle can be valid before its reference is
-         * immediately resolvable, so DroppedReferenceUnavailable is still a
-         * committed physical drop for collider-lifecycle cleanup.
-         */
         return input.dropSucceeded || input.droppedReferenceUnavailable;
     }
 

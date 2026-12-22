@@ -50,8 +50,6 @@ namespace rock::trigger_equip_readiness_trace
             std::uint32_t previousVisual{};
         };
 
-        // No engine pointers survive a callback. Other threads never access
-        // the capture; the atomic owner check precedes every state access.
         std::atomic<DWORD> s_owner{};
         Capture s_capture{};
 
@@ -70,8 +68,6 @@ namespace rock::trigger_equip_readiness_trace
             Clock::time_point last{};
         };
 
-        // Loose, pre-handling native, final native, retained bridge. Paths store identities and
-        // slots only, resolving from each callback's live root before reads.
         std::array<PartSet, 4> s_parts{};
         using AttackRequest = void (*)(void*);
         using DispatchAction = bool (*)(void*, std::int32_t, std::uint32_t);
@@ -107,9 +103,7 @@ namespace rock::trigger_equip_readiness_trace
             auto* player = f4vr::getPlayer();
             if (!player)
                 return out;
-            // Verified FO4VR 1.2.72 preparation/update/AttackBlock fields.
-            // +12A3:80 waits for +8A8; the native update derives bit 40 from
-            // that wait and other native conditions. AttackBlock reads bit 40.
+            // FO4VR 1.2.72: +12A3:80 waits for +8A8; update derives bit 40 read by AttackBlock.
             if (native_memory::tryReadField(player, 0x134, out.stateBits))
                 out.valid |= 1;
             if (native_memory::tryReadField(player, 0x12A3, out.flags))
@@ -163,7 +157,6 @@ namespace rock::trigger_equip_readiness_trace
 
         void logHandler(const char* phase, const void* handler) noexcept
         {
-            // Verified FC7BA0 and FCB100 gate/request fields; read only.
             float holdoff{};
             std::uint32_t mode{}, flags{};
             const bool valid = native_memory::tryReadField(handler, 0x50, holdoff) &&
@@ -207,9 +200,7 @@ namespace rock::trigger_equip_readiness_trace
 
     void install() noexcept
     {
-        // Installation runs at F4SE Load, before the user's logging config is
-        // applied. Only capture/output may use that setting; gating installation
-        // here silently omitted both downstream witnesses in the prior build.
+        // Always install at Load (before logging config is loaded); gate capture at runtime.
         if (s_request || !REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return;
         constexpr std::array<std::uint8_t, 14> prefix{ 0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0x29, 0x74, 0x24, 0x30,
@@ -219,8 +210,6 @@ namespace rock::trigger_equip_readiness_trace
                 prefix.size(), reinterpret_cast<void*>(&attackRequest), original))
             return;
         s_request = reinterpret_cast<AttackRequest>(original);
-        // The dispatch call reaches the native function or another plugin's
-        // detour, which the observer calls through.
         const auto call = REL::Offset(0xFC7BE4).address();
         const auto dispatch = RPS::Runtime::HookChain::resolveCall(call, REL::Offset(0xFC07E0).address());
         if (!dispatch || F4SE::GetTrampoline().free_size() < 14) {
@@ -326,7 +315,6 @@ namespace rock::trigger_equip_readiness_trace
                         }
                     }
                 }
-                // Preserve child order; bound malformed/oversized hierarchies.
                 const auto slots = branch->children.capacity();
                 if (slots > 128)
                     continue;
@@ -336,9 +324,6 @@ namespace rock::trigger_equip_readiness_trace
                         todo[pending++] = child;
                 }
             }
-            // The first final-phase call can see only an empty Weapon root.
-            // That is not a completed discovery: its children arrive later with
-            // the same root identity. Do not spend the replacement budget on it.
             if (visited > 1 || set.count)
                 ++set.discoveries;
             ROCK_LOG_INFO(Weapon,
@@ -363,7 +348,7 @@ namespace rock::trigger_equip_readiness_trace
             if (!node) {
                 ROCK_LOG_INFO(Weapon, "EQUIP-PART missing seq={} phase={} name='{}' root={:#x}", s_capture.sequence,
                     phase, record.name.data(), set.root);
-                set.root = 0; // Rediscover next sample; never dereference old nodes.
+                set.root = 0;
                 continue;
             }
             const auto& local = node->local;

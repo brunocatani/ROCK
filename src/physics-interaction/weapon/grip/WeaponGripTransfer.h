@@ -1,5 +1,3 @@
-// Weapon-relative hand grips captured from a loose weapon, carried by value
-// into equipped ownership when it is picked up.
 #pragma once
 
 #include "RE/NetImmerse/NiTransform.h"
@@ -27,8 +25,6 @@ namespace rock::weapon_grip_transfer
         return std::isfinite(determinant) && std::abs(determinant) > 0.000001f;
     }
 
-    // Value-only hand capture. Inventory pickup destroys the loose bodies;
-    // only these weapon-relative relations cross into equipped ownership.
     struct HandGrip
     {
         RE::NiTransform handWeaponLocal{};
@@ -68,8 +64,6 @@ namespace rock::weapon_grip_transfer
         RE::NiPoint3 sourceModelTranslation{};
         std::uint32_t weaponFormID{ 0 };
         bool firingHandIsLeft{ false };
-        // Private carry-state witness, not a setting override. Preserve the
-        // actual incoming mode so adoption is not mistaken for a mode change.
         bool gunstockAim{ false };
         loose_weapon_authored_grab_policy::Arrangement arrangement{
             loose_weapon_authored_grab_policy::Arrangement::Pending
@@ -82,15 +76,11 @@ namespace rock::weapon_grip_transfer
         }
     };
 
-    // A lone support grip equips without acquiring the vacant firing station.
     struct Support
     {
         HandGrip grip{};
-        // Capture placement separately from the authored visual wrist. The
-        // controller may hold the loose weapon at any rotation on trigger-equip.
         std::optional<RE::NiTransform> weaponInDriver{};
-        // The same placement in the isolated controller hand, for a menu hold:
-        // the right driver is the native weapon offset node, which menus move.
+        // Isolated controller hand for menu holds (right driver moves during menus).
         std::optional<RE::NiTransform> weaponInRawHand{};
         RE::NiPoint3 sourceModelTranslation{};
         std::uint32_t weaponFormID{ 0 };
@@ -104,8 +94,6 @@ namespace rock::weapon_grip_transfer
                 std::isfinite(sourceModelTranslation.z);
         }
 
-        // Menu restoration also carries a previously acquired dynamic part
-        // pose. Authored loose support admission continues to require valid().
         [[nodiscard]] bool validCarry() const noexcept
         {
             return weaponFormID != 0 && grip.valid() && weaponInDriver && validFrame(*weaponInDriver) &&
@@ -133,8 +121,6 @@ namespace rock::weapon_grip_transfer
         }
     };
 
-    // Match the loose shared-pivot owner: a firing station wins; otherwise the
-    // first grab remains primary. Triggering with the support hand cannot swap it.
     [[nodiscard]] constexpr bool requesterIsPrimary(bool requesterFiring, bool peerFiring, std::uint64_t requesterGrab,
         std::uint64_t peerGrab) noexcept
     {

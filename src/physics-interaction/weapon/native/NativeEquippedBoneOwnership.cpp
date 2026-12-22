@@ -1,5 +1,3 @@
-// Hooks native bone binding so a second equipped model with the same bone
-// names cannot take over the primary graph's bones.
 #include "physics-interaction/weapon/native/NativeEquippedBoneOwnership.h"
 #include <Windows.h>
 #include <array>
@@ -17,8 +15,7 @@ namespace rock::native_equipped_bone_ownership
 {
     namespace
     {
-        // 1785010 retains this node and writes index+8; 1785340 consumes the
-        // same 0x10-byte-stride table. 17901D0 constructs/destructs its entries.
+        // Native 0x10-byte stride table (1785010 / 1785340).
         struct Binding
         {
             RE::NiPointer<RE::NiAVObject> node;
@@ -73,9 +70,6 @@ namespace rock::native_equipped_bone_ownership
             s_bind(mapper, skeleton, scene, output);
             try {
                 auto* player = s_installed ? f4vr::getPlayer() : nullptr;
-                // Private samplers and NPCs never enter this correction. The
-                // native graph/scene binding owner already retains this root;
-                // the biped models are retained only within the same callback.
                 if (!player || !scene || scene != player->firstPerson3D.get() || !output || output->size() > 768)
                     return;
                 Model right, left;
@@ -96,9 +90,6 @@ namespace rock::native_equipped_bone_ownership
                         within(binding.node.get(), right.root.get()) == Relation::Inside)
                         continue;
                     ++crossed;
-                    // Model-local NiNodes are the conflicting targets. A flattened
-                    // tree is not a model bone; reject an unexpected indexed match
-                    // rather than reinterpret or write its palette.
                     Binding replacement;
                     const auto name = binding.node->name;
                     const bool found = binding.index < 0 &&

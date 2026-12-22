@@ -17,15 +17,11 @@ namespace rock::native_one_hand_restore
     namespace
     {
         constexpr std::uintptr_t kRestoreEntry = 0xE714A0;
-        // Raw FO4VR 1.2.72: each is `call 140E714A0` (E8 rel32) inside the
-        // remembered-item loop, and no caller reads its result (the next
-        // instructions reload or advance the loop registers).
+        // FO4VR 1.2.72: call 140E714A0 sites (void return ignored by callers).
         constexpr std::array<std::uintptr_t, 4> kRestoreCallsites{ 0xE72CE9, 0xE732AA, 0xE7453D, 0xE7486D };
 
         std::atomic<bool> s_disabled{ false };
 
-        // Same register arguments as 140E714A0 (equip manager, actor, the
-        // remembered entry, its slot); restores nothing.
         void skipRestore(void*, void*, void*, void*) noexcept
         {
             ROCK_LOG_SAMPLE_INFO(Weapon, 1000, "Native one-hand item restore skipped");
@@ -68,8 +64,6 @@ namespace rock::native_one_hand_restore
             ROCK_LOG_ERROR(Init, "Native one-hand item restore left active: trampoline capacity");
             return false;
         }
-        // Every site's bytes are kept before the first write, so a failure at
-        // any point, including the flush of a site just written, restores them all.
         std::array<std::array<std::uint8_t, 5>, kRestoreCallsites.size()> originals{};
         for (std::size_t index = 0; index < kRestoreCallsites.size(); ++index) {
             if (!readCall(kRestoreCallsites[index], originals[index])) {
@@ -86,7 +80,6 @@ namespace rock::native_one_hand_restore
                     throw std::runtime_error("instruction cache flush failed");
             }
         } catch (...) {
-            // All four or none: a partial set would still restore at some sites.
             for (std::size_t index = 0; index < kRestoreCallsites.size(); ++index) {
                 const auto address = REL::Offset(kRestoreCallsites[index]).address();
                 REL::safe_write(address, originals[index].data(), originals[index].size());

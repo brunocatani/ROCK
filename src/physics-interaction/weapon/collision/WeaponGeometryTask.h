@@ -1,5 +1,3 @@
-// Cooperative, resumable geometry work that runs in bounded slices on the
-// frame thread, so a large hull build never stalls one frame.
 #pragma once
 
 #include <coroutine>
@@ -8,10 +6,6 @@
 
 namespace rock::weapon_geometry_work
 {
-    // Frame-thread-only cooperative work. The owning preparation destroys its
-    // task before the referenced output/snapshots; cancellation unwinds every
-    // suspended child through RAII. Exceptions are rethrown only to the owning
-    // preparation's catch boundary, never into the game or physics callbacks.
     class Task
     {
     public:
@@ -60,7 +54,7 @@ namespace rock::weapon_geometry_work
             }
         }
 
-        // true means suspended with more work, false means completed.
+        // true = suspended with more work, false = completed.
         bool step()
         {
             if (!_handle || _handle.done()) {

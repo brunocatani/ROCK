@@ -73,8 +73,6 @@ namespace rock::held_weapon_instant_transition_policy
         return count;
     }
 
-    // An unequip that keeps the other index's weapon drawn: the native unequip
-    // submits at most its one sheathe and never a draw.
     [[nodiscard]] inline constexpr bool isValidKeptDrawnUnequipActionTrace(const ActionTrace& trace) noexcept
     {
         return !trace.playerMismatch && !trace.unexpectedCaller && !trace.nestedScope && !trace.overflow &&

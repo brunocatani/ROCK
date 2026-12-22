@@ -46,23 +46,15 @@ namespace rock::native_secondary_actions::detail
         return reinterpret_cast<F>(REL::Offset(rva).address());
     }
 
-    // The primary's draw clips run at this multiplier
-    // (WeaponTransitionAnimationAcceleration).
     constexpr float kDrawAcceleration = 100.0f;
-    // Backstop only, logged: a graph without weaponDraw stops accelerating.
     constexpr float kDrawBackstopSeconds = 1.0f;
 
     extern bool s_installed;
-    // Physical hand of the index-1 weapon. Frame writer (update), read by
-    // the native haptic queue hooks on the game's calling thread.
     extern std::atomic<bool> s_handLeft;
-    extern std::atomic<bool> s_drawn; // Same writer/readers: index 1 equipped and drawn.
+    extern std::atomic<bool> s_drawn;
 
     inline const char* handName() noexcept { return s_handLeft.load(std::memory_order_relaxed) ? "left" : "right"; }
 
-    // Refusal: condition/idle dumps of refused actions. Separate from
-    // Lifecycle so a held trigger on a refused gun cannot suppress the
-    // reload and draw events logged in the same second.
     enum class Trace : std::size_t
     {
         Action,
@@ -87,8 +79,6 @@ namespace rock::native_secondary_actions::detail
             std::uint64_t frame{};
             DWORD thread{};
             bool retiring{}, failed{}, ready{}, reload{}, reloading{};
-            // The private graph's equip draw, run at the primary's draw
-            // acceleration until weaponDraw admits attacks.
             bool drawing{};
             float drawSeconds{};
             native_secondary_trigger::Intent trigger;
@@ -102,7 +92,6 @@ namespace rock::native_secondary_actions::detail
             weapon_recoil_policy::Family recoilFamily{ weapon_recoil_policy::Family::Default };
             std::uint32_t recoilShots{}, recoilSamples{};
             bool rootsTraced{};
-            // The owner of the part drives on this weapon's bones.
             std::uint64_t driveOwner{}, driveOwnerExpiresAfterFrame{};
 
             struct TraceWindow
@@ -137,8 +126,7 @@ namespace rock::native_secondary_actions::detail
 
     inline State& state()
     {
-        // No engine calls during DLL static destruction. Native I/O may
-        // still be running then; normal frame retirement owns all cleanup.
+        // Intentional leak: no engine calls during DLL static destruction.
         static auto* instance = new State();
         return *instance;
     }
@@ -174,7 +162,6 @@ namespace rock::native_secondary_actions::detail
             std::array<IdleQuery, 32> idles{};
             std::size_t idleCount{};
             bool traceReload{};
-            // Equipment identity resolved once per synchronous native call.
             bool identityChecked{}, identityMatched{};
         };
 
@@ -259,7 +246,6 @@ namespace rock::native_secondary_actions::detail
         return view.data && native_memory::tryReadField(reinterpret_cast<void*>(view.data), 0x18, value) ? value : 0;
     }
 
-    // Implemented in NativeSecondaryActionHooks.cpp
     [[nodiscard]] bool validContext();
     void releaseModelGraphs(State& s, bool restore);
     [[nodiscard]] bool isolateModelGraphs(State& s);

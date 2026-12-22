@@ -1,4 +1,3 @@
-// Looks up FRIK's weapon offsets for a weapon through FRIK's API.
 #include "physics-interaction/weapon/handling/FrikWeaponOffsets.h"
 
 #include "RockConfig.h"
@@ -22,7 +21,6 @@ namespace rock::frik_weapon_offsets
         using frik_visual_authority::WeaponOffsetMode;
         using frik_visual_authority::WeaponOffsetSource;
 
-        // What find() last logged for a weapon, so a change is logged once.
         struct Logged
         {
             std::string key;
@@ -37,13 +35,11 @@ namespace rock::frik_weapon_offsets
 
         struct LogSlot
         {
-            // Identity witness only; never dereferenced.
+            // Identity only; never dereference.
             const RE::TESObjectWEAP* weapon{ nullptr };
             Logged logged{};
         };
 
-        // Frame-thread state: the last log per weapon form, for the two
-        // equipped weapons and the few lookups between them.
         std::array<LogSlot, 4> s_logs{};
         std::size_t s_nextLog{ 0 };
 
@@ -67,23 +63,12 @@ namespace rock::frik_weapon_offsets
             return slot.logged;
         }
 
-        /*
-         * FRIK's name for the weapon, read from the model every call: the
-         * Weapon node stays while each weapon's model is swapped under it,
-         * and a draw attaches the stock after its first frames, so a name
-         * kept from then is the pistol's.
-         */
         [[nodiscard]] std::string weaponKey(const RE::TESObjectWEAP* weapon, const RE::NiAVObject* root)
         {
             const std::string_view name = RE::TESFullName::GetFullName(*weapon, false);
             return policy::weaponKey(name, policy::namedByStock(name) ? gripStockName(root) : std::string_view{});
         }
 
-        /*
-         * One of FRIK's offsets for the weapon, when it counts: a built-in one
-         * only while FrikBuiltInWeaponOffsets is on. source reports what FRIK
-         * had; refused is set when that offset is no hand placement.
-         */
         [[nodiscard]] std::optional<policy::Pose> offset(const std::string& key, const WeaponOffsetMode mode,
             const bool inPowerArmor, WeaponOffsetSource& source, bool& refused)
         {
@@ -121,14 +106,12 @@ namespace rock::frik_weapon_offsets
     std::optional<Override> find(const RE::TESObjectWEAP* weapon, const RE::NiAVObject* weaponRoot,
         const bool inPowerArmor)
     {
-        // Opt-in: without the setting no offset affects any weapon.
         if (!g_rockConfig.rockFrikUserWeaponOffsets || !weapon) {
             return std::nullopt;
         }
         const bool rockHandPose = g_rockConfig.rockFrikOffsetsRockHandPose;
         Logged now{ .key = weaponKey(weapon, weaponRoot), .powerArmor = inPowerArmor, .rockHandPose = rockHandPose };
         const auto weaponInHand = offset(now.key, WeaponOffsetMode::Weapon, inPowerArmor, now.weapon, now.refused);
-        // FRIK's hand rotation is a hand pose; it is not read while ROCK keeps its own.
         std::optional<policy::Pose> primaryHand;
         if (!rockHandPose) {
             primaryHand = offset(now.key, WeaponOffsetMode::PrimaryHand, inPowerArmor, now.primaryHand, now.refused);

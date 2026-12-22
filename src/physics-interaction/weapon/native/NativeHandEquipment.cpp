@@ -1,6 +1,3 @@
-// Hand-directed equipment: which hand each equipped weapon belongs to, equips
-// into the second slot, support-hand requests and restoring the hands after a
-// load. Installs the native hooks of the second weapon slot.
 #include "physics-interaction/weapon/native/NativeHandEquipment.h"
 #include "physics-interaction/input/InputRemapRuntime.h"
 #include "physics-interaction/weapon/classification/WeaponTypePolicy.h"
@@ -69,10 +66,8 @@ namespace rock::native_hand_equipment
         GetAttachment s_getAttachment = nullptr;
         ReadSelection s_readSelection = nullptr;
         QueuesEquip s_queuesEquip = nullptr;
-        bool s_installed = false; // Load owner; immutable after hook installation.
-        std::atomic<std::uint64_t> s_transaction{ 0 }; // Input/UI -> frame diagnostic publication.
-        // Directed primary equip (UI/frame writers, frame/UI readers). Guarded
-        // by SRWLOCK so multi-field tuples never tear across concurrent writers.
+        bool s_installed = false;
+        std::atomic<std::uint64_t> s_transaction{ 0 };
         struct DirectedPrimaryRecord
         {
             std::uint32_t form = 0;
@@ -85,8 +80,6 @@ namespace rock::native_hand_equipment
         SRWLOCK s_directedPrimaryLock = SRWLOCK_INIT;
         DirectedPrimaryRecord s_directedPrimary{};
 
-        // Pip-Boy support toggle (UI writer, frame/UI readers). Guarded by
-        // SRWLOCK so readers always observe a consistent (form, instance, attach, seq).
         struct SupportRequestRecord
         {
             std::uint32_t form = 0;
@@ -119,10 +112,6 @@ namespace rock::native_hand_equipment
             ReleaseSRWLockExclusive(&s_directedPrimaryLock);
         }
 
-        // Hand of the index-1 weapon. Written by the Pip-Boy transaction
-        // (UI thread) and by the frame owner when it derives a hand for an
-        // unrecorded item; read by both. The SRW lock guards only these
-        // fields; no native call is made while it is held.
         struct SecondaryHandRecord
         {
             std::uint32_t form = 0;
@@ -140,32 +129,21 @@ namespace rock::native_hand_equipment
             ReleaseSRWLockExclusive(&s_secondaryHandLock);
         }
 
-        // The first weapon's saved hand, waiting for the loaded item. Written
-        // by the save-load callbacks, consumed by the frame owner; the lock
-        // guards only these fields.
         struct PendingPrimaryRestore
         {
             std::uint32_t form = 0;
             bool left = false;
             bool supported = false;
-            std::uint64_t transaction = 0; // s_transaction when restored.
+            std::uint64_t transaction = 0;
         };
 
         SRWLOCK s_restoreLock = SRWLOCK_INIT;
         PendingPrimaryRestore s_pendingPrimary{};
 
-        /*
-         * Hand holding the index-0 weapon, written by the frame owner from
-         * its settled grip outside menus (recordPrimaryHand) and when a
-         * directed hand is applied. Menus release the live firing grip and
-         * its input routing, so Pip-Boy readers must use this record: the
-         * live routing reported every left-held weapon as right (observed at
-         * runtime). Same lock discipline as the secondary record.
-         */
+        // Settled index-0 hand (menus release the live grip, so Pip-Boy reads this record).
         SRWLOCK s_primaryHandLock = SRWLOCK_INIT;
         PrimaryHand s_primaryHand{};
 
-        // An item without instance data is identified by its form alone.
         bool sameItem(std::uint32_t form, std::uintptr_t instance, std::uint32_t otherForm,
             std::uintptr_t otherInstance) noexcept
         {
@@ -180,10 +158,6 @@ namespace rock::native_hand_equipment
 
         std::array<WornWeapon, 2> wornWeapons(RE::Actor* actor) noexcept;
 
-        // The hand of this exact index-0 item: a directed Pip-Boy hand not
-        // yet applied, else its recorded hand, else the hand the frame owner
-        // will give it (opposite a recorded second weapon, else the default
-        // hand).
         PrimaryHand resolveRecordedPrimaryHand(std::uint32_t form, std::uintptr_t instance) noexcept
         {
             const auto directed = lastDirectedPrimaryEquip();
@@ -204,7 +178,7 @@ namespace rock::native_hand_equipment
             return { form, instance, left, true };
         }
 
-        // A support toggle not yet applied to this item: 1 attach, 0 detach, -1 none.
+        // 1 = attach, 0 = detach, -1 = none.
         int pendingSupport(std::uint32_t form, std::uintptr_t instance) noexcept
         {
             AcquireSRWLockShared(&s_supportRequestLock);
@@ -216,7 +190,6 @@ namespace rock::native_hand_equipment
             return request.attach ? 1 : 0;
         }
 
-        // As above, with a support toggle not yet applied taken as done.
         PrimaryHand resolvePrimaryHand(std::uint32_t form, std::uintptr_t instance) noexcept
         {
             auto hand = resolveRecordedPrimaryHand(form, instance);
@@ -225,8 +198,6 @@ namespace rock::native_hand_equipment
             return hand;
         }
 
-        // The recorded hand for this exact index-1 item, else the hand that
-        // does not hold index 0 (recorded so it stays put afterwards).
         bool resolveSecondaryHand(std::uint32_t form, std::uintptr_t instance) noexcept
         {
             AcquireSRWLockShared(&s_secondaryHandLock);
@@ -260,11 +231,9 @@ namespace rock::native_hand_equipment
             return worn;
         }
 
-        // NativePipboyHandInput carries physical provenance through BOTH
-        // native UI and GFx input queues. Untagged commands remain native.
         struct ToggleContext
         {
-            RE::TESBoundObject* weapon = nullptr; // Borrowed for this call only.
+            RE::TESBoundObject* weapon = nullptr;
             RE::BGSEquipSlot* either = nullptr;
         };
 
@@ -278,11 +247,9 @@ namespace rock::native_hand_equipment
             RE::TBO_InstanceData* instance = nullptr;
             bool eligible = false;
             bool consumed = false;
-            bool nativeQueued = false; // UseItem would have queued it for the equip animation.
+            bool nativeQueued = false;
         };
 
-        // Borrowed only for one synchronous native inventory transaction.
-        // Nested/native unrelated equipment cannot reuse the consumed choice.
         thread_local ExecutionContext* s_execution = nullptr;
 
         template <class T>
@@ -337,17 +304,12 @@ namespace rock::native_hand_equipment
                 return false;
             s_resolveIndex(actor, &rightIndex, slots.right);
             s_resolveIndex(actor, &leftIndex, slots.left);
-            // These indices also select the native primary/shield model
-            // paths. An unfamiliar race layout is not safe to reinterpret.
             return rightIndex == 0 && leftIndex == 1;
         }
 
         RE::BGSEquipSlot* toggleSlot(RE::TESBoundObject* object, RE::TBO_InstanceData* instance) noexcept
         {
             auto* original = s_getSlot(object, instance);
-            // Consume before native permission checks or equipment callbacks
-            // can make a nested transaction. There is one resolver invocation
-            // per E70920 transaction.
             const auto context = std::exchange(s_toggle, ToggleContext{});
             if (object != context.weapon || !context.either)
                 return original;
@@ -370,10 +332,6 @@ namespace rock::native_hand_equipment
                 s_execution->instance = instance;
                 s_execution->eligible = true;
             }
-            // Only E70920's local worn-bit/toggle decision sees EitherHand.
-            // The base form/instance equip slot is never written. All native
-            // conflict resolution, stack splitting, permission checks and
-            // indexed EquippedWeaponData construction still execute normally.
             return context.either;
         }
 
@@ -408,10 +366,7 @@ namespace rock::native_hand_equipment
                 return original;
             }
             context->consumed = true;
-            // E72E4F skips the explicit request when race+1D8 bit 19 is set.
-            // Return the selected leaf at this transaction's native getter so
-            // conflict selection, EquippedWeaponData and attachment agree.
-            // No race flags, base equip slots or equipment arrays are written.
+            // E72E4F ignores the explicit slot when race+0x1D8 bit 19 is set; supply it from the getter instead.
             try {
                 const void* race = nullptr;
                 std::uint32_t flags = 0;
@@ -430,19 +385,7 @@ namespace rock::native_hand_equipment
             return context->slot;
         }
 
-        /*
-         * UseItem (E70920) asks 140DF5050 once, at 140E70A79, whether its
-         * equip waits for the actor's equip animation, and passes that answer
-         * to every EquipObject and UnequipObject of the transaction. It is
-         * yes only while no game-pausing menu is open (UI menuMode 0): the
-         * wrist Pip-Boy, never the projected one. The process drain
-         * (EC4BE0/EC4DA0) builds a queued equip later, outside this
-         * transaction, where E72DA0 ignores the queued hand leaf (race bit 19)
-         * and builds the authored slot: a left equip replaced the right gun
-         * at index 0 after the native swap had sheathed it. A hand-directed
-         * equip completes inside its transaction, as with the projected
-         * Pip-Boy; every other UseItem keeps the native answer.
-         */
+        // UseItem (E70920) queues equips when unpaused (wrist Pip-Boy), dropping the execution slot; force immediate for hand-directed equips.
         bool useItemQueuesEquip(RE::Actor* actor, RE::TESForm* object) noexcept
         {
             const bool queues = s_queuesEquip(actor, object);
@@ -455,13 +398,7 @@ namespace rock::native_hand_equipment
 
         void canonicalizeRestoredPrimary(RE::Actor* actor, const Slots& slots) noexcept
         {
-            // Every equip made while installed is constructed on its hand leaf
-            // (native_inventory_hand_slots). A saved game instead restores the
-            // primary's EquippedItem with its authored multi-hand slot
-            // (heldOnRightLeaf); the reconstruction path rebuilds data only when
-            // the item changed. That slot contains the left leaf, so a left
-            // equip's native conflict pass would unequip the primary. Re-seat
-            // it on the right leaf, the slot its construction would have used.
+            // Saves restore index 0 on its multi-hand slot; re-seat on right leaf so index-1 conflict pass won't unequip it.
             auto* middle = actor && actor->currentProcess ? actor->currentProcess->middleHigh : nullptr;
             if (!middle)
                 return;
@@ -493,9 +430,6 @@ namespace rock::native_hand_equipment
 
         bool leftBipedAvailable(RE::PlayerCharacter* player, RE::TESObjectWEAP* weapon) noexcept
         {
-            // Native secondary weapons use the race's shield biped object.
-            // Preserve existing non-weapon equipment (including wrist gear)
-            // rather than silently replacing an occupied model slot.
             const auto index = s_modelIndex(player, weapon, 1);
             const void* biped = nullptr;
             RE::TESForm* occupant = nullptr;
@@ -518,8 +452,6 @@ namespace rock::native_hand_equipment
             const native_inventory_hand_slots::Scope inventoryOwner(actor);
             auto* player = f4vr::getPlayer();
             const auto origin = native_pipboy_hand_input::current();
-            // Several weapons may always be equipped: the physical hand that
-            // pressed decides. Equips without provenance stay native.
             const auto hand = origin.hand;
             if (hand == Hand::None || !actor || actor != player || !handle || requestedSlot) {
                 try {
@@ -530,8 +462,6 @@ namespace rock::native_hand_equipment
                     OutputDebugStringA("ROCK: Pip-Boy ordinary request diagnostic failed\n");
                 }
                 const auto accepted = s_useItem(manager, actor, handle, stack, requestedSlot, toggle, force);
-                // Record actual equipment even when provenance was absent;
-                // otherwise a failed input route hides all native state.
                 s_transaction.fetch_add(1, std::memory_order_release);
                 return accepted;
             }
@@ -544,7 +474,6 @@ namespace rock::native_hand_equipment
                     !inventoryHandles)
                     return false;
                 auto* object = s_resolveForm(inventoryHandles, handle);
-                // Guns and melee weapons take a hand; throwables stay native.
                 if (!object || object->formType != RE::ENUM_FORM_ID::kWEAP ||
                     !weapon_type_policy::occupiesHandSlot(
                         static_cast<RE::TESObjectWEAP*>(object)->weaponData.type.get()))
@@ -567,24 +496,12 @@ namespace rock::native_hand_equipment
                 }
                 const auto instance = reinterpret_cast<std::uintptr_t>(selection.instance.get());
 
-                // The equip slot follows the weapon, not the hand: index 0 is
-                // the player's own graph and index 1 ROCK's second graph, in
-                // either hand. The acting hand chooses which weapon it holds.
                 const bool actingLeft = hand == Hand::Left;
                 const auto worn = wornWeapons(actor);
                 const bool secondaryLeft = worn[1].form && resolveSecondaryHand(worn[1].form, worn[1].instance);
-                // Includes a hand chosen earlier in this Pip-Boy session,
-                // applied only once the menu closes.
                 const auto primary = resolvePrimaryHand(worn[0].form, worn[0].instance);
                 namespace allocation = equip_slot_allocation;
                 const auto handOf = [](bool left) { return left ? allocation::Hand::Left : allocation::Hand::Right; };
-                /*
-                 * The pressed row is the item a slot wears when that slot's
-                 * worn stack is on the row. A worn copy has its own row
-                 * (native_pipboy_worn_rows), and identical copies share one
-                 * TBO_InstanceData, so form and instance would name the worn
-                 * copy for a press on the spare copies' row too.
-                 */
                 auto* weapon = static_cast<RE::TESObjectWEAP*>(object);
                 const auto row = weapon_equip_transfer::pipboyRowCopies(weapon, static_cast<std::uint32_t>(stack));
                 const auto wears = [&](std::uint32_t index) {
@@ -596,8 +513,6 @@ namespace rock::native_hand_equipment
                 };
                 const auto decision = allocation::decide(handOf(actingLeft),
                     { {
-                        // A support-held (detached) slot 0 has no firing hand,
-                        // only the hand carrying it.
                         { .worn = worn[0].form != 0,
                             .firingHand = primary.firing ? handOf(primary.left) : allocation::Hand::None,
                             .holdingHand = primary.firing ? allocation::Hand::None : handOf(primary.left),
@@ -607,9 +522,6 @@ namespace rock::native_hand_equipment
                 if (decision.action == allocation::Action::ToggleSupport) {
                     const int target = static_cast<int>(decision.slot);
                     const int displacedIndex = decision.displacedSlot;
-                    // Only the first weapon takes a support grip: the second is
-                    // carried by its firing grip alone, unless the weapon this
-                    // hand holds leaves index 0 and the second is promoted.
                     if (target != 0 && displacedIndex != 0) {
                         ROCK_LOG_INFO(Weapon, "AKIMBO Pip-Boy support refused hand={} weapon={:08X}: second weapon",
                             handName(hand), formID);
@@ -626,7 +538,6 @@ namespace rock::native_hand_equipment
                         }
                         native_equipped_model_lifetime::noteEquipmentChange();
                     }
-                    // A promotion re-equips the weapon, so it is then named by form.
                     const bool attach = displacedIndex >= 0 || !primary.supported;
                     publishSupportRequest(worn[target].form, target == 0 ? worn[target].instance : 0u, attach);
                     ROCK_LOG_INFO(Weapon,
@@ -638,9 +549,6 @@ namespace rock::native_hand_equipment
                 if (decision.action == allocation::Action::MoveFiringGrip) {
                     const int wornIndex = static_cast<int>(decision.slot);
                     const int actingIndex = decision.displacedSlot;
-                    // Cross-hand press: the item moves to the pressing hand
-                    // without a re-equip. A weapon whose firing grip that hand
-                    // held returns to inventory.
                     const bool displaced = actingIndex < 0 ||
                         weapon_equip_transfer::unequipEquippedIndex(static_cast<std::uint32_t>(actingIndex),
                             worn[actingIndex].form, worn[actingIndex].instance);
@@ -670,12 +578,6 @@ namespace rock::native_hand_equipment
                 const ScopedValue executionScope{ s_execution, &execution };
                 const ScopedValue context{ s_toggle, ToggleContext{ object, slots.either } };
                 const bool affectsPair = index == 1 || worn[1].form != 0;
-                /*
-                 * The native toggle mistakes a copy of the same base form in
-                 * the other hand for this one (bench: the left toggle-off
-                 * re-equipped the left copy, or emptied the right hand), so
-                 * that toggle-off unequips the exact copy on its own leaf.
-                 */
                 const bool sameFormOther = toggles && worn[1 - index].form == formID;
                 if (sameFormOther)
                     accepted = weapon_equip_transfer::unequipEquippedIndex(index, worn[index].form, worn[index].instance);
@@ -683,9 +585,6 @@ namespace rock::native_hand_equipment
                     accepted = s_useItem(manager, actor, handle, stack, selected, toggle, force);
                 if (accepted && affectsPair)
                     native_equipped_model_lifetime::noteEquipmentChange();
-                // The equip completed inside this transaction (unqueued) and
-                // the merge pass put the other copies on the worn stack: give
-                // the equipped copy its own stack and Pip-Boy row.
                 if (accepted && !toggles)
                     weapon_equip_transfer::separateSpareCopiesFromWornStacks();
                 if (accepted && !toggles) {
@@ -693,11 +592,9 @@ namespace rock::native_hand_equipment
                         publishDirectedPrimary(formID, instance, actingLeft);
                     else
                         recordSecondaryHand(formID, instance, actingLeft);
-                    // A hand that takes a second weapon leaves the first one's support grip.
                     if (index == 1 && primary.firing && primary.supported && actingLeft != primary.left)
                         publishSupportRequest(worn[0].form, worn[0].instance, false);
                 }
-                // Native return means request accepted, not model/graph ready.
                 const auto sequence = s_transaction.fetch_add(1, std::memory_order_release) + 1;
                 ROCK_LOG_INFO(Weapon,
                     "AKIMBO equip request={} inputToken={} hand={} weapon={:08X} handle={:08X} stack={} rowCopies={} "
@@ -707,21 +604,12 @@ namespace rock::native_hand_equipment
                     toggles, sameFormOther, selected->formID, accepted, execution.consumed, execution.nativeQueued);
                 return accepted;
             } catch (...) {
-                // Never retry an inventory mutation after an exception: it
-                // could already have succeeded. No exception crosses native.
                 OutputDebugStringA("ROCK: hand-directed Pip-Boy transaction diagnostic failed\n");
                 return accepted;
             }
         }
 
-        /*
-         * AttackBlockHandler (FC8340) skips the right attack of a non-automatic
-         * gun when 141133BB0 reports an equipped melee weapon. That scan visits
-         * every equipped WEAP (14113F710, type < 7), so a melee second weapon at
-         * index 1 cancelled the primary gun's trigger. For the player only the
-         * primary decides at this call site; the VR melee callers of 141133BB0
-         * keep the full scan. 141133AE0 is its unchanged empty-slot fallback.
-         */
+        // AttackBlockHandler (FC8340) calls 141133BB0 which scans all slots; restrict player to index 0 so a melee offhand doesn't block primary fire.
         using ActorTest = bool (*)(RE::Actor*);
         ActorTest s_meleeEquipped = nullptr;
         ActorTest s_defaultSlotEmpty = nullptr;
@@ -738,8 +626,6 @@ namespace rock::native_hand_equipment
 
         using native_code::bytesMatch;
 
-        // A function ROCK calls or resumes inside: its prologue, or another plugin's
-        // detour at the entry.
         using native_code::entryIsNativeOrDetoured;
 
         bool callRedirectMatches(std::uintptr_t rva, std::uintptr_t destination, std::uint8_t opcode = 0xE8) noexcept
@@ -756,8 +642,6 @@ namespace rock::native_hand_equipment
             bool operator==(const Identity&) const = default;
         };
 
-        // Frame-owned numeric observations only. Never dereference a previous
-        // observation, even when the actor/model has not apparently changed.
         std::array<Identity, 2> s_previous{};
         std::uint64_t s_observedTransaction = 0;
     }
@@ -772,9 +656,7 @@ namespace rock::native_hand_equipment
             native_memory::tryReadField(player, 0xFE0, biped);
             return biped;
         }
-        // Native 1C80CA/1C80E1 use the bool biped getter at vslot A1.
-        // Call that contract directly; the CommonLib overload declaration
-        // order does not match the VR vtable's A1/A2 ordering.
+        // FO4VR bool biped getter is vslot 0xA1 (CommonLib overload order is flat/swapped).
         using GetBiped = const void* const* (*)(RE::Actor*, bool);
         const void* vtable = nullptr;
         GetBiped getBiped = nullptr;
@@ -794,9 +676,6 @@ namespace rock::native_hand_equipment
         if (!middle)
             return views;
         {
-            // Snapshot only the up-to-2 matching weapon entries under the
-            // engine spinlock so Pip-Boy UI equips cannot reallocate equippedItems
-            // mid-iteration; resolve biped roots outside the lock.
             RE::BSAutoLock<RE::BSSpinLock> lock{ middle->equippedItemsLock };
             if (middle->equippedItems.size() > 32)
                 return views;
@@ -811,7 +690,6 @@ namespace rock::native_hand_equipment
                 if (!weapon_type_policy::occupiesHandSlot(data->type.get()))
                     continue;
                 auto& view = views[index];
-                // Duplicate native indices are ambiguous, never choose an arbitrary root.
                 if (view.weapon)
                     return {};
                 view.weapon = weapon;
@@ -821,9 +699,6 @@ namespace rock::native_hand_equipment
                 view.slot = entry.equipSlot ? entry.equipSlot->formID : 0;
             }
         }
-        // Cache only the pure native model-slot index per (player, weapon, instance, slot, index);
-        // never cache raw NiAVObject* pointers across native calls because mid-frame model
-        // retirement/rebuild or late third-person bodyRoot attachment can change them live.
         struct ModelIndexEntry
         {
             const RE::PlayerCharacter* player = nullptr;
@@ -854,8 +729,6 @@ namespace rock::native_hand_equipment
             const auto readModel = [&](const void* source, RE::NiAVObject*& root) {
                 if (!source)
                     return;
-                // One guarded copy of the record's form (+10), instance (+18)
-                // and root (+40) span: each guarded read costs a page query.
                 std::array<std::byte, 0x38> fields{};
                 const auto* record = static_cast<const std::byte*>(source) + modelIndex * 0x58;
                 if (!native_memory::guardedCopyFromMemory(record + 0x10, fields.data(), fields.size()))
@@ -944,14 +817,10 @@ namespace rock::native_hand_equipment
         const int index = worn[slot].form == form ? slot : worn[1 - slot].form == form ? 1 - slot : -1;
         if (index < 0)
             return WornHand::None;
-        // The second weapon is carried only by its firing grip, unless a
-        // support attach that promotes it is pending.
         if (index == 1) {
             outSupported = pendingSupport(worn[1].form, worn[1].instance) == 1;
             return hand(resolveSecondaryHand(worn[1].form, worn[1].instance));
         }
-        // Same hand rule as Pip-Boy allocation; a support-held primary shows
-        // the hand that holds it.
         const auto primary = resolvePrimaryHand(worn[0].form, worn[0].instance);
         outFiring = primary.firing;
         outSupported = primary.firing && primary.supported;
@@ -990,8 +859,6 @@ namespace rock::native_hand_equipment
         if (sequence > s_supportRequest.applied)
             s_supportRequest.applied = sequence;
         ReleaseSRWLockExclusive(&s_supportRequestLock);
-        // The item may have been equipped after the last record (inside the
-        // menu): record its hand with the result, or the display loses it.
         if (request.sequence != sequence)
             return;
         const auto worn = wornWeapons(f4vr::getPlayer());
@@ -1023,12 +890,10 @@ namespace rock::native_hand_equipment
 
     void restoreHands(const SavedHands& hands) noexcept
     {
-        // Instance 0 matches any instance of the form (sameItem).
         recordSecondaryHand(hands.secondaryForm, 0, hands.secondaryLeft);
         AcquireSRWLockExclusive(&s_primaryHandLock);
         s_primaryHand = {};
         ReleaseSRWLockExclusive(&s_primaryHandLock);
-        // A part-grip carry has no firing hand to direct.
         const bool primary = hands.primaryForm != 0 && hands.primaryFiring;
         AcquireSRWLockExclusive(&s_restoreLock);
         s_pendingPrimary = primary ? PendingPrimaryRestore{ hands.primaryForm, hands.primaryLeft,
@@ -1055,7 +920,6 @@ namespace rock::native_hand_equipment
             s_pendingPrimary = {};
             ReleaseSRWLockExclusive(&s_restoreLock);
         };
-        // An equip or cross-hand move chose a hand since the load.
         if (s_transaction.load(std::memory_order_acquire) != pending.transaction) {
             ROCK_LOG_INFO(Weapon, "Saved first weapon hand dropped weapon={:08X}: an equip chose a hand first",
                 pending.form);
@@ -1111,9 +975,6 @@ namespace rock::native_hand_equipment
         const void* biped = nullptr;
         if (!player || !player->currentProcess || !native_memory::tryReadField(player, 0xFE0, biped) || !biped)
             return nullptr;
-        // EC5230 selects the race's equipment-node name and searches the
-        // supplied biped root. EF5273 / EF5C1A use this same helper for the
-        // player's first-person Weapon frame before native arm placement.
         return s_getAttachment(player->currentProcess, player, &biped, index);
     }
 
@@ -1164,9 +1025,6 @@ namespace rock::native_hand_equipment
                 identity.instance = reinterpret_cast<std::uintptr_t>(entry.instance);
                 identity.data = reinterpret_cast<std::uintptr_t>(entry.data);
                 native_memory::tryReadField(entry.data, 0x18, ammo[index]);
-                // Native 1CAFC0 maps index 0 by weapon type and index 1
-                // through the actor's shield slot. This also disambiguates
-                // identical copies with the same instance-data pointer.
                 identity.bipedIndex = s_modelIndex(player, entry.weapon, index);
                 if (biped && identity.bipedIndex < 44) {
                     const auto* record = static_cast<const std::byte*>(biped) + identity.bipedIndex * 0x58;
@@ -1204,8 +1062,6 @@ namespace rock::native_hand_equipment
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // The four patched calls reach the native function or another plugin's
-        // detour; the hooks call through whichever is there.
         const auto callAt = [](std::uintptr_t site, std::uintptr_t target) {
             const auto resolved =
                 RPS::Runtime::HookChain::resolveCall(REL::Offset(site).address(), REL::Offset(target).address());
@@ -1218,7 +1074,6 @@ namespace rock::native_hand_equipment
         const auto slotCallee = callAt(0xE70A37, 0x146260);
         const auto triggerMeleeCallee = callAt(0xFC833B, 0x1133BB0);
         const auto queueCallee = callAt(0xE70A79, 0xDF5050);
-        // Each call's bytes before ROCK patched it, for rollback.
         constexpr std::array<std::uintptr_t, 4> kCallSites{ 0xE70A37, 0xB9B904, 0xFC833B, 0xE70A79 };
         std::array<std::array<std::uint8_t, 5>, kCallSites.size()> callsBefore{};
         for (std::size_t i = 0; i < kCallSites.size(); ++i)
@@ -1271,8 +1126,6 @@ namespace rock::native_hand_equipment
         s_meleeEquipped = reinterpret_cast<ActorTest>(triggerMeleeCallee);
         s_defaultSlotEmpty = reinterpret_cast<ActorTest>(REL::Offset(0x1133AE0).address());
         s_queuesEquip = reinterpret_cast<QueuesEquip>(queueCallee);
-        // A left inventory slot without its complete native first-person gun
-        // model is not a usable hand-directed equipment capability.
         if (!native_inventory_hand_slots::install() || !native_secondary_model::install() ||
             !native_equipped_model_lifetime::install() || !native_primary_weapon_graph::install() ||
             !native_secondary_actions::install() || !native_secondary_melee::install() || !native_melee_wand::install())
@@ -1287,8 +1140,7 @@ namespace rock::native_hand_equipment
             std::array<std::uint8_t, executionBytes.size()> nops{};
             nops.fill(0x90);
             REL::safe_write(REL::Offset(0xE72E19).address(), nops.data(), nops.size());
-            // JMP, not CALL: the stub replaces the original call and resumes
-            // in the existing native frame without adding a return address.
+            // JMP (not CALL): stub replaces the original call in place.
             (void)trampoline.write_branch<5>(REL::Offset(0xE72E19).address(), reinterpret_cast<std::uintptr_t>(code));
             if (!callRedirectMatches(0xE72E19, reinterpret_cast<std::uintptr_t>(code), 0xE9) ||
                 !bytesMatch(0xE72E1E, std::array<std::uint8_t, 7>{ 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 }))
@@ -1305,8 +1157,6 @@ namespace rock::native_hand_equipment
                 throw std::runtime_error("hand equipment redirect verification failed");
             if (!native_pipboy_hand_input::install())
                 throw std::runtime_error("queued Pip-Boy provenance installation failed");
-            // Without it identical copies share a Pip-Boy row as in vanilla;
-            // hand-directed equips still work.
             if (!native_pipboy_worn_rows::install())
                 ROCK_LOG_WARN(Init, "Pip-Boy worn weapon rows unavailable: identical copies share one row");
             s_installed = true;

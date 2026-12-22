@@ -5,8 +5,6 @@
 
 namespace rock::native_player_collision
 {
-    // Value identities only. The game-thread publisher sorts both bounded sets;
-    // simulation workers verify current identities before excluding an exact pair.
     struct MagazineEjectionSnapshot
     {
         std::uintptr_t world{};

@@ -1,5 +1,3 @@
-// The native subgraph metadata list passed to off-screen graph requests, so
-// they stay out of the actor's live idle roots.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -9,12 +7,7 @@
 
 namespace rock::native_subgraph_metadata
 {
-    // FO4VR 1016340 accepts this heap list as argument nine. Supplying it
-    // keeps off-screen graph requests out of the actor's live idle-root list.
-    // 10198D0 copies retained strings and allocates blocks via 1B96110. This
-    // is also the list used by native ExtraAnimGraphPreload at 0C9650/0C98D0.
-    // Its temporary source uses a different scrap allocator; do not call
-    // 101B590 (the scrap destructor) on this heap-owned destination.
+    // Heap-owned list for FO4VR 1016340 arg 9 (1B96110 allocator; do not pass to scrap dtor 101B590).
     struct List
     {
         struct Record

@@ -1,6 +1,3 @@
-// Reads from a live weapon shape the evidence WeaponEffectGeometryPolicy
-// classifies. Generated weapon collision and the far pull both use it, so they
-// agree on which geometry is the weapon's solid body.
 #pragma once
 
 #include "RE/Fallout.h"
@@ -37,7 +34,6 @@ namespace rock::weapon_effect_geometry
 
     [[nodiscard]] inline bool shapeHasBillboardAncestor(const RE::NiAVObject* node)
     {
-        // Parent links are frame-scoped engine references; nothing from this walk is retained.
         for (auto* ancestor = node ? node->parent : nullptr; ancestor; ancestor = ancestor->parent) {
             if (niObjectRttiChainContains(ancestor, "NiBillboardNode")) {
                 return true;
@@ -56,8 +52,6 @@ namespace rock::weapon_effect_geometry
         });
     }
 
-    // Laser and flashlight beams, dots, reticles and glows: drawn with the
-    // weapon, never part of what a hand or the world touches.
     [[nodiscard]] inline bool isEffectShape(const RE::BSTriShape* triShape)
     {
         return classify(triShape) != weapon_effect_geometry_policy::ExclusionReason::None;

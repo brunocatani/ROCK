@@ -1,4 +1,3 @@
-// Machine-code stubs for the native scope admission patch sites.
 #pragma once
 
 #include <cstdint>
@@ -36,8 +35,7 @@ namespace rock::native_scope_admission
             shr(ecx, 0x15);
             and_(ecx, 1);
             mov(rdx, ptr[rsp + 0xB0]); // original RCX: current native weapon
-            // Native GetEquippedWeapon returned a held instance in this
-            // caller's stack. Addresses never outlive this predicate call.
+            // Caller stack slot for GetEquippedWeapon result.
             mov(r8, ptr[rsp + 0xC0 + (site == Site::Geometry ? 0x38 : 0x28)]);
             mov(r9d, static_cast<std::uint32_t>(site));
             mov(rax, predicate);

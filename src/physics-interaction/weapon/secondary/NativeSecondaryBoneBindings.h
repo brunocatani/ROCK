@@ -1,5 +1,3 @@
-// Binds the second weapon model's animation targets privately to its hand,
-// while the native model stays the rendered model.
 #pragma once
 
 #include <Windows.h>
@@ -21,8 +19,6 @@
 
 namespace rock::native_secondary_actions
 {
-    // Scene-owner lifetime. The native equipped model remains the rendered
-    // model; only its animation targets are private to its equipped hand.
     class BoneBindings
     {
         struct OriginalBone
@@ -56,15 +52,13 @@ namespace rock::native_secondary_actions
             native_secondary_pose_transport::EvaluatedPose transport;
             native_secondary_pose_transport::PresentedHistory history;
             RE::NiTransform lastNativeLocal{};
-            RE::NiTransform evaluatedLocal{}; // What the graph wrote, while driven.
-            RE::NiTransform writtenLocal{}; // What the drive wrote over it.
+            RE::NiTransform evaluatedLocal{};
+            RE::NiTransform writtenLocal{};
             bool sampledNative{};
-            bool duplicate{}; // Same name as an earlier bone owner; diagnostic only.
+            bool duplicate{};
             bool driven{};
         };
 
-        // A provider's pose for one animated bone, in place of the graph's
-        // output, until its frame lease ends.
         struct Drive
         {
             std::size_t node{};
@@ -72,7 +66,6 @@ namespace rock::native_secondary_actions
             std::uint64_t expiresAfterFrame{};
         };
 
-        // Part keys name a node of one binding: a later bind retires them.
         static constexpr std::uint64_t kKeyIndexBits = 16;
         static constexpr std::uint64_t kKeyIndexMask = (std::uint64_t{ 1 } << kKeyIndexBits) - 1;
         static constexpr std::size_t kNoNode = SIZE_MAX;
@@ -225,7 +218,6 @@ namespace rock::native_secondary_actions
             return 0;
         }
 
-        // A driven bone reports what its graph evaluated, before the drive.
         [[nodiscard]] bool partPose(std::uint64_t key, RE::NiTransform& parentLocal, RE::NiTransform& rootLocal,
             RE::NiTransform& world) const noexcept
         {
@@ -246,15 +238,12 @@ namespace rock::native_secondary_actions
             return index != kNoNode && _nodes[index].target;
         }
 
-        // Ends every drive at the next apply, which restores what they wrote.
         void endDrives() noexcept
         {
             for (auto& drive : _drives)
                 drive.expiresAfterFrame = 0;
         }
 
-        // The caller checked that the key is animated. Replaces that bone's
-        // drive, keeping what the graph last evaluated under it.
         void addDrive(std::uint64_t key, const RE::NiTransform& local, std::uint64_t expiresAfterFrame)
         {
             const auto node = indexOf(key);
@@ -268,12 +257,6 @@ namespace rock::native_secondary_actions
             _drives.push_back({ node, local, expiresAfterFrame });
         }
 
-        /*
-         * Runs after the graph's update and before its placement, so the bone's
-         * world and every skin bound to it follow the drive. A local still equal
-         * to the last drive means the graph left this bone alone: its evaluated
-         * pose is still the older one, and that is what an ending drive restores.
-         */
         void applyDrives(std::uint64_t frame) noexcept
         {
             for (auto drive = _drives.begin(); drive != _drives.end();) {
@@ -317,21 +300,6 @@ namespace rock::native_secondary_actions
             _movingName = {};
         }
 
-        /*
-         * Hands the model over to a carrier that moves only its root (the
-         * promotion bridge). present() writes each model node's world from
-         * the private skeleton's locals under the model's own root, and rigid
-         * shapes render from those worlds; the skeleton's bone worlds sit
-         * under a root placed at the attachment and differ from them in the
-         * left hand. Each model node takes its presented world as a local
-         * under its parent. Each skin keeps its private clone, with every
-         * bound slot re-pointed from the skeleton bone to the model node that
-         * bone drove: the original instance can read a flattened bone tree
-         * that nothing poses any more. A skin with a slot no model node owns
-         * returns to its original instance. The model keeps its look and
-         * follows its root from this frame on; it leaves the actor, so its
-         * authored rest locals are not restored.
-         */
         bool releaseKeepingPose() noexcept
         {
             if (_nodes.empty()) {
@@ -413,13 +381,7 @@ namespace rock::native_secondary_actions
                     live.data(), live.size()) ||
                 live != prefix)
                 return false;
-            // Native binding resolves each graph bone with 1C20840, a
-            // pre-order depth-first search (1C220E0) that stops at the first
-            // same-named node. Models can repeat a bone name (the 1911 has a
-            // WeaponMagazine with its own rounds under both P-Receiver and
-            // P-Mag); only the first one is animated, the others keep their
-            // authored pose. Driving every duplicate pushed the second set of
-            // rounds up out of the slide.
+            // Native 1C20840 binds only the first pre-order DFS match per bone name; skip duplicates.
             std::vector<std::pair<RE::BSFixedString, RE::NiAVObject*>> owners;
             std::vector<RE::NiAVObject*> duplicates;
             {
@@ -503,9 +465,7 @@ namespace rock::native_secondary_actions
                     OriginalBone original;
                     if (!originalBone(nodes[j], skinRoot, worlds[j], original))
                         continue;
-                    // A skin bone that is a non-owner duplicate keeps its own
-                    // node, as natively: the graph never animates it.
-                    if (std::find(duplicates.begin(), duplicates.end(), original.node.get()) != duplicates.end()) {
+                        if (std::find(duplicates.begin(), duplicates.end(), original.node.get()) != duplicates.end()) {
                         ++skippedDuplicates;
                         continue;
                     }
@@ -515,9 +475,6 @@ namespace rock::native_secondary_actions
                 if (skippedDuplicates)
                     ROCK_LOG_INFO(Animation, "AKIMBO skin duplicate bones kept native shape='{}' skipped={}",
                         geometry->name.c_str(), skippedDuplicates);
-                // Native skin cloning gives this geometry independent palette
-                // arrays while retaining its original bind matrices/materials.
-                // The original instance stays intact for exact restoration.
                 RE::NiCloningProcess cloning{};
                 cloning.copyType = RE::NiCloningProcess::CopyType::kCopyExact;
                 cloning.scale = { 1.0f, 1.0f, 1.0f };
@@ -532,7 +489,6 @@ namespace rock::native_secondary_actions
                     return false;
                 _skins.push_back(std::move(skin));
             }
-            // Preparation is read-only. Commit after every shape was inspected.
             for (auto& skin : _skins) {
                 RE::NiAVObject** nodes{};
                 const RE::NiTransform** worlds{};
@@ -554,7 +510,6 @@ namespace rock::native_secondary_actions
             ROCK_LOG_INFO(Animation,
                 "AKIMBO independent bone binding objects={} skins={} nodes={} descendantTransport=complete",
                 objects.size(), _skins.size(), boundNodes);
-            // First pose sample after the graph has evaluated, not the bind pose.
             _nextBoneReport = GetTickCount64() + 1000;
             _bindSequence = ++_lastBindSequence;
             return true;
@@ -571,9 +526,6 @@ namespace rock::native_secondary_actions
             if (_nodes.empty())
                 return false;
             sampleNative(frame);
-            // Snapshot evaluated worlds before moving any parent. Animated
-            // descendants can differ from their local transforms; rigidly carry
-            // that output with the corrected bone instead of discarding it.
             for (std::size_t i = 0; i < _nodes.size(); ++i) {
                 auto& node = _nodes[i];
                 if (i && node.actual->parent != _nodes[node.parentIndex].actual.get())
@@ -588,13 +540,7 @@ namespace rock::native_secondary_actions
                 auto& node = _nodes[i];
                 const auto& parent = _nodes[node.parentIndex];
                 if (node.target) {
-                    // Native graph binding (1785010) drives a same-named model
-                    // node with the bone's LOCAL transform under the model's
-                    // own parent. Model hierarchies differ from the skeleton
-                    // (BAS rounds hang under WeaponMagazineHelper, the skeleton
-                    // has them under WeaponMagazine); copying the bone's WORLD
-                    // dropped that intermediate offset and moved the rounds
-                    // out of the magazine.
+                    // Apply bone local under the model's own parent (matching native 1785010), not world.
                     node.presentedLocal = node.target->local;
                     node.presentedWorld = transform_math::composeTransforms(parent.presentedWorld, node.presentedLocal);
                     _overwrite =
@@ -618,12 +564,7 @@ namespace rock::native_secondary_actions
                 if (node.target)
                     node.actual->local = node.presentedLocal;
             }
-            // 1C23777..3849 copies current world (+70) to previous (+C0)
-            // before native placement. The shader accumulator (281BE35..BE4D)
-            // and shader setup (28796C0..97AE) consume that prior transform.
-            // Give them the prior presented pose, not the transient melee arm
-            // pose or this frame's earlier private graph placement. True hand
-            // movement and native part animation remain in the history.
+            // Restore previousWorld (+0xC0) from our prior presented pose for motion shaders.
             float historyError = 0;
             for (auto& node : _nodes) {
                 const auto& previous = node.history.publish(frame, node.actual->world);

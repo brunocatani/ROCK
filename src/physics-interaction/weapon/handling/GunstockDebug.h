@@ -1,4 +1,3 @@
-// Live samples for the gunstock and controller-aim debug overlays.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -20,7 +19,6 @@ namespace rock::gunstock_debug
         RightAimConfigured,
         LeftAimDamped,
         RightAimDamped,
-        // The palm points the solver holds the weapon at (translation only).
         PrimaryPalm,
         SupportPalm,
         PoseCount
@@ -35,12 +33,6 @@ namespace rock::gunstock_debug
     AimError aimDirectionError(const RE::NiTransform& reference, const RE::NiPoint3& actualDirection);
     AimError aimError(const RE::NiTransform& reference, const RE::NiTransform& actual);
 
-    // Live samples for the gunstock and controller-aim overlays. All poses are
-    // world-space Ni transforms (stored rows, local vectors use the transpose).
-    // Seat origins are grip points, not wrist origins. Bit N of valid
-    // corresponds to Pose N; absent poses must never be read as identity.
-    // Phase 1 is the grip-update output, phase 2 AfterWorldFinal. Controller
-    // inputs are sampled once before the solve and shared by both phases.
     struct Sample
     {
         float aimYawDegrees{}, aimPitchDegrees{};

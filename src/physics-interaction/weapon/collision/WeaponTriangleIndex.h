@@ -1,5 +1,3 @@
-// WeaponTriangleIndex: a bounding-volume tree over the weapon's triangles for
-// allocation-free nearest-surface and overlap queries.
 #pragma once
 
 #include "RE/NetImmerse/NiPoint.h"
@@ -13,9 +11,6 @@
 
 namespace rock
 {
-    // Built with the immutable weapon body bank. Owns bounds and triangle
-    // indices only; queries use the same triangles and exact distance routine
-    // as the original surface probe. No allocation occurs during a query.
     class WeaponTriangleIndex
     {
     public:
@@ -31,7 +26,6 @@ namespace rock
             _indices.clear();
         }
 
-        // Bounds of every indexed triangle (the root node); false when nothing is indexed.
         bool bounds(RE::NiPoint3& minimum, RE::NiPoint3& maximum) const
         {
             if (_nodes.empty())
@@ -46,9 +40,6 @@ namespace rock
         {
             clear();
             _indices.reserve(triangles.size());
-            // Temporary value-only build data: 48 bytes per source triangle,
-            // released before publication. Bounds and double-precision centroids
-            // are computed once, preserving the previous split axis and tie rule.
             std::vector<TriangleBuildData> prepared;
             prepared.reserve(triangles.size());
             for (std::size_t i = 0; i < triangles.size(); ++i) {
@@ -90,8 +81,6 @@ namespace rock
             return nearest(triangles, point, radiusSquared, distance, stats).distanceSquared;
         }
 
-        // The nearest triangle within the radius; on equal distance the lowest
-        // source index wins, so the result matches a source-order scan.
         template <class Triangles, class Distance>
         Nearest nearest(const Triangles& triangles, const RE::NiPoint3& point, float radiusSquared, Distance&& distance,
             QueryStats* stats = nullptr) const
@@ -100,8 +89,6 @@ namespace rock
             float& best = result.distanceSquared;
             if (_nodes.empty() || !finite(point) || std::isnan(radiusSquared) || radiusSquared < 0.0f)
                 return result;
-            // Median splits halve the index count at every level. A uint32
-            // triangle count needs at most 32 deferred siblings.
             std::array<std::uint32_t, 64> stack{};
             std::size_t count = 1;
             while (count != 0) {
@@ -137,13 +124,6 @@ namespace rock
             return result;
         }
 
-        /*
-         * Visits the source index of every triangle under the nodes keepNode
-         * accepts; keepNode(min, max) sees node bounds in the index's own frame
-         * and returning false skips that node and everything below it. The
-         * child nearer orderPoint is visited first. The predicate is asked again
-         * for every node, so it may tighten as visits proceed.
-         */
         template <class KeepNode, class Visit>
         void visitPruned(const RE::NiPoint3& orderPoint, KeepNode&& keepNode, Visit&& visit,
             QueryStats* stats = nullptr) const
@@ -187,8 +167,6 @@ namespace rock
                 const auto& node = _nodes[stack[--count]];
                 if (stats)
                     ++stats->nodes;
-                // Widen rejection bounds for the float exact-contact predicate's
-                // rounding at edges. Extra candidates never change its result.
                 const float magnitude =
                     (std::max)({ std::abs(node.min.x), std::abs(node.min.y), std::abs(node.min.z), std::abs(node.max.x),
                         std::abs(node.max.y), std::abs(node.max.z), std::abs(minimum.x), std::abs(minimum.y),

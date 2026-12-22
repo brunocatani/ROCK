@@ -1,7 +1,4 @@
-// Thread model: TESContainerChangedEvent may arrive on any game thread and
-// only raises an atomic flag. The frame thread consumes it and writes the
-// player's inventory. A save keeps the split copies' unique ID tags, so a
-// loaded save needs only the one check the initial flag requests.
+// TESContainerChangedEvent may fire on any game thread; frame thread consumes s_pending.
 #include "physics-interaction/weapon/equip/SpareWeaponCopyRows.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -19,7 +16,6 @@ namespace rock::spare_weapon_copy_rows
     {
         constexpr std::uint32_t kPlayerFormId = 0x14;
 
-        // Raised at load: the first world frame checks the inventory once.
         std::atomic<bool> s_pending{ true };
         std::atomic<bool> s_registered{ false };
         std::atomic<bool> s_missingSourceLogged{ false };

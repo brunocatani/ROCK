@@ -34,30 +34,19 @@ namespace rock::native_weapon_equip_audio
             bool inventory{ false };
         };
 
-        // Raw FO4VR witnesses: FF4870/FF5FA0 select instance+38
-        // (base+1D0) for equip; FF4900/FF5E40 select +40/+1D8 for unequip.
-        // PlayerFastEquipSoundHandler FF4510 selects +48/+1E0. All five
-        // calls marshal actor+0xD0 in R8 and ignore the playback result.
-        // 81FBF0 forwards descriptor, flags, position and scene node to
-        // 81FCD0 with a temporary sound handle; it returns void.
+        // Equip/unequip/fast-equip sound callsites passing actor+0xD0 as position, plus pickup selector F2073A -> DC13D0.
         constexpr std::array<Callsite, 6> kCalls{ {
             { 0xFF48D1, 0xFF48A4, { 0x48, 0x8D, 0xB9, 0xD0, 0, 0, 0 } },
             { 0xFF4961, 0xFF4934, { 0x48, 0x8D, 0xB9, 0xD0, 0, 0, 0 } },
             { 0xFF6046, 0xFF6019, { 0x4C, 0x8D, 0xB1, 0xD0, 0, 0, 0 } },
             { 0xFF5EE6, 0xFF5EB9, { 0x4C, 0x8D, 0xB1, 0xD0, 0, 0, 0 } },
             { 0xFF4572, 0xFF4563, { 0x4C, 0x8D, 0x87, 0xD0, 0, 0, 0 } },
-            // Player pickup/putdown uses a separate descriptor selector.
-            // F20720 and DC13D0 preserve RCX actor, RDX item, R8B pickup,
-            // R9B use; F11950 independently supplies actor/item/pickup.
-            // A null selector result skips ONLY this sound at F2073F.
             { 0xF2073A, 0xDC13D0, { 0x48, 0x8B, 0xC2, 0x48, 0x85, 0xD2, 0x74 },
                 true },
         } };
 
         using native_code::bytesMatch;
 
-        // What each sound call reached: the native function or another plugin's
-        // detour. Written before the calls are patched, then read-only.
         std::array<std::uintptr_t, kCalls.size()> s_callSites{};
         std::array<std::uintptr_t, kCalls.size()> s_callCallees{};
 
@@ -75,8 +64,6 @@ namespace rock::native_weapon_equip_audio
             RE::NiAVObject* node)
         {
             const auto play = calleeAt(_ReturnAddress(), s_playSound);
-            // Native-caller thread, reentrant: no retained scene pointers,
-            // actor mutation, shared per-event state or frame scheduling.
             const bool playerSource = isPlayerSource(reinterpret_cast<std::uintptr_t>(f4vr::getPlayer()),
                 reinterpret_cast<std::uintptr_t>(position));
             if (playerSource) {
@@ -90,8 +77,6 @@ namespace rock::native_weapon_equip_audio
         RE::BGSSoundDescriptorForm* selectItemSound(RE::Actor* actor, RE::TESBoundObject* item, bool pickup, bool use)
         {
             auto* sound = calleeAt(_ReturnAddress(), s_selectItemSound)(actor, item, pickup, use);
-            // Both native item-sound resolvers (14DB70/14DC80) classify
-            // WEAP from form+1A == 2B. Keep every other item and actor intact.
             const bool muted = isPlayerWeaponItem(reinterpret_cast<std::uintptr_t>(f4vr::getPlayer()),
                 reinterpret_cast<std::uintptr_t>(actor), item && item->IsWeapon());
             if (muted) {
@@ -120,7 +105,6 @@ namespace rock::native_weapon_equip_audio
             if (!native_memory::guardedCopyFromMemory(reinterpret_cast<const void*>(stubAddress), stub.data(),
                     stub.size()))
                 return false;
-            // F4SE's shared five-byte-call stub is JMP [RIP+0], then the target.
             const std::array<std::uint8_t, 6> jump{ 0xFF, 0x25, 0, 0, 0, 0 };
             std::uintptr_t destination{};
             std::memcpy(&destination, stub.data() + jump.size(), sizeof(destination));
@@ -136,20 +120,13 @@ namespace rock::native_weapon_equip_audio
         const bool animationReady = native_weapon_animation_audio::install();
         if (s_installed)
             return animationReady;
-        // Keep the shared descriptor builder native. DIAMOND qualifies that
-        // entry before playing authored reload cues; even an observational
-        // detour disables its audio. Redirect only the equipment callsites below.
-        // ROCK only calls the descriptor builder: its prologue, or another
-        // plugin's detour at the entry, is accepted.
+        // Do not detour kPlaySound itself (DIAMOND validates its entry); hook only callsites.
         if (!RPS::Runtime::HookChain::resolveEntry(REL::Offset(kPlaySound).address(),
                 std::array<std::uint8_t, 15>{ 0x48, 0x83, 0xEC, 0x48, 0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4D, 0x8B, 0xC8,
                     0x44, 0x8B, 0xC2 }))
             return false;
         if (!bytesMatch(0xF2073F, std::array<std::uint8_t, 5>{ 0x48, 0x85, 0xC0, 0x74, 0x69 }))
             return false;
-        // Each call reaches its native function or another plugin's detour, which
-        // the hooks call through. The selector's witness is its entry, which may
-        // carry another plugin's jump; the other witnesses are position loads.
         std::array<std::array<std::uint8_t, 5>, kCalls.size()> before{};
         for (std::size_t i = 0; i < kCalls.size(); ++i) {
             const auto& site = kCalls[i];
@@ -173,7 +150,6 @@ namespace rock::native_weapon_equip_audio
             std::memcpy(before[i].data(), reinterpret_cast<const void*>(address), 5);
         }
         auto& trampoline = F4SE::GetTrampoline();
-        // Five equipment calls share one stub; the item selector uses another.
         if (trampoline.free_size() < 28)
             return false;
         s_playSound = reinterpret_cast<PlaySound>(REL::Offset(kPlaySound).address());
@@ -197,8 +173,6 @@ namespace rock::native_weapon_equip_audio
                 animationReady);
             return animationReady;
         } catch (...) {
-            // A failed startup installation must not leave a subset of the
-            // native audio routes redirected. No game events run during Load.
             for (std::size_t i = 0; i < patched; ++i) {
                 const auto address = REL::Offset(kCalls[i].call).address();
                 REL::safe_write(address, before[i].data(), before[i].size());

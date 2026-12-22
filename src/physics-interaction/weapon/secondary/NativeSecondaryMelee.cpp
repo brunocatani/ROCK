@@ -1,5 +1,3 @@
-// Native VR melee for the second equipped weapon: attaches the native melee
-// collision to its presented model and routes its impacts and hits.
 #include "physics-interaction/weapon/secondary/NativeSecondaryMelee.h"
 #include <REL/Relocation.h>
 #include <Windows.h>
@@ -24,24 +22,18 @@ namespace rock::native_secondary_melee
 {
     namespace
     {
-        // FO4VR 1.2.72, verified in ghidra_fo4vr and checked live at install.
-        constexpr std::uintptr_t kAttach =
-            0xF0AC60; // (actor, node): add the subtree's bodies, keyframed, with the melee callback
-        constexpr std::uintptr_t kDetach = 0xF0AD90; // (actor, node, bhkWorld or null): unregister and remove them
-        constexpr std::uintptr_t kWorldOfCell = 0x39B070; // (cell) -> its bhkWorld
-        constexpr std::uintptr_t kBodyId = 0x1E07EE0; // (collision object, out) -> body id, 7FFFFFFF when none
+        constexpr std::uintptr_t kAttach = 0xF0AC60;
+        constexpr std::uintptr_t kDetach = 0xF0AD90;
+        constexpr std::uintptr_t kWorldOfCell = 0x39B070;
+        constexpr std::uintptr_t kBodyId = 0x1E07EE0;
         constexpr std::ptrdiff_t kParentCell = 0xB8;
         constexpr std::ptrdiff_t kCollisionObject = 0x100;
-        constexpr std::ptrdiff_t kAsNpCollisionSlot = 0xD8; // the attach visitor's own collision-object test
-        // PlayerCharacter byte; bit 2 is the weapon-collision switch the swing
-        // gate 140EFE880 writes (EFEC56/EFEC6B) and 140F0AE70 applies every
-        // frame to the index-0 melee nodes (F075BD..F075FA) as filter bit 14.
+        constexpr std::ptrdiff_t kAsNpCollisionSlot = 0xD8;
+        // PlayerCharacter+0x12A4 bit 2: native swing gate (140EFE880) sets it; drives filter bit 14.
         constexpr std::ptrdiff_t kMeleeCollisionFlags = 0x12A4;
         constexpr std::uint8_t kWeaponCollisionLive = 1u << 2;
         constexpr std::uint32_t kInvalidBody = 0x7FFFFFFF;
 
-        // 140EFF000's indexed calls: weapon (twice), object impact, actor hit.
-        // Each receives 1459444C8 loaded just before it; only the call is relayed.
         struct Relay
         {
             std::uintptr_t site;
@@ -54,9 +46,7 @@ namespace rock::native_secondary_melee
             { 0xEFF8E2, 0xE56FA0 },
             { 0xEFF8F3, 0xE56B10 },
         } };
-        // PlayerCharacter vtable 142D80F80: slot 172 moves the player's havok
-        // to another world (detaching its melee nodes in the old one first),
-        // slot 282 detaches all of them.
+        // PlayerCharacter vtable 142D80F80: slot 172 = world change, slot 282 = detach all melee nodes.
         constexpr std::uintptr_t kWorldChangeEntry = 0x2D814E0, kWorldChangeFunction = 0xF0A800;
         constexpr std::uintptr_t kDetachAllEntry = 0x2D81850, kDetachAllFunction = 0xF29720;
 
@@ -71,34 +61,21 @@ namespace rock::native_secondary_melee
         using WorldChange = void (*)(RE::PlayerCharacter*);
         using DetachAll = void (*)(RE::PlayerCharacter*, void*, std::uint32_t, std::uint8_t, std::uint8_t);
 
-        bool s_installed = false; // Load owner; immutable after install.
-        // What each relay call reached: the native function or another plugin's
-        // detour. Written before the calls are patched, then read-only.
+        bool s_installed = false;
         std::array<std::uintptr_t, 4> s_relayCallees{};
         WorldChange s_worldChange = nullptr;
         DetachAll s_detachAll = nullptr;
 
-        // Set only by ImpactRoute on the thread running the native callback.
         thread_local bool t_routed = false;
 
-        /*
-         * Frame owner (s_owner): the attached model, retained so a detach never
-         * reaches a freed node, and the world it was attached in. The body ids
-         * are published to the contact-callback threads; they are cleared
-         * before every detach, so a reused id is never routed afterwards.
-         */
-        std::atomic<DWORD> s_owner{ 0 }; // Claimed by the first present().
-        // Never destroyed: an engine object released in DLL detach raises R6025 during ExitProcess.
+        std::atomic<DWORD> s_owner{ 0 };
+        // Intentional leak: releasing NiPointer in DLL detach raises R6025 during ExitProcess.
         RE::NiPointer<RE::NiAVObject>& s_model = *new RE::NiPointer<RE::NiAVObject>;
-        // Published mirror of s_model.get() for off-thread retirement checks.
         std::atomic<std::uintptr_t> s_modelAddress{ 0 };
-        // Off-thread retirement requests the owner thread to detach on its next tick
-        // without clearing s_bodies early (which would misroute live hits to slot 0).
         std::atomic<std::uintptr_t> s_pendingDetachModel{ 0 };
         void* s_world = nullptr;
         std::array<std::atomic<std::uint32_t>, 64> s_bodies{};
         std::atomic<std::uint32_t> s_bodyCount{ 0 };
-        // Weapon-collision switch last applied to the bodies; owner thread only.
         std::optional<bool> s_appliedLive;
 
         template <std::size_t Relay>
@@ -139,8 +116,6 @@ namespace rock::native_secondary_melee
                 body.store(kInvalidBody, std::memory_order_relaxed);
         }
 
-        // Why a subtree registered no body: nodes walked, collision objects,
-        // native-physics ones, ones with a body id.
         struct BodyCensus
         {
             std::uint32_t nodes = 0, collisionObjects = 0, nativePhysics = 0, withBody = 0;
@@ -148,8 +123,6 @@ namespace rock::native_secondary_melee
             bool bodiesTruncated = false;
         };
 
-        // The ids the attach registered: every native collision object in the
-        // model subtree, tested the way the attach visitor tests it.
         std::uint32_t collectBodies(RE::NiAVObject* root, BodyCensus& census) noexcept
         {
             constexpr std::size_t kMaxNodes = 8192;
@@ -206,16 +179,7 @@ namespace rock::native_secondary_melee
             return count;
         }
 
-        /*
-         * The native keeps melee bodies no-collide (filter bit 14) except while
-         * a swing is live: they raise melee events without colliding with
-         * character controllers, shell casings or the player's own projectiles.
-         * It applies the player's weapon-collision switch only to the index-0
-         * nodes, so the index-1 bodies collided with all of those (walking into
-         * an NPC was a hit, pistol bullets stopped in the gun's own hull). The
-         * same switch is applied to index 1 when it changes or after an attach;
-         * nothing else writes bit 14 on these bodies.
-         */
+        // Native only toggles filter bit 14 on index-0 melee nodes; mirror it on index 1.
         void applyWeaponCollisionSwitch(RE::PlayerCharacter* player, void* world) noexcept
         {
             std::uint8_t flags = 0;
@@ -258,8 +222,6 @@ namespace rock::native_secondary_melee
 
         void worldChange(RE::PlayerCharacter* player)
         {
-            // As the native does for its own melee nodes: detach in the old
-            // world before the move; present() attaches in the new one.
             if (s_model && player == f4vr::getPlayer() && onOwner() && worldOf(player) != s_world)
                 detachCurrent(player, "world-change");
             s_worldChange(player);
@@ -272,7 +234,6 @@ namespace rock::native_secondary_melee
             s_detachAll(player, a, b, c, d);
         }
 
-        // The native function, or another plugin's detour, which the hook calls through.
         RPS::Runtime::HookChain::Resolved callAt(std::uintptr_t site, std::uintptr_t target) noexcept
         {
             const auto resolved =
@@ -300,8 +261,6 @@ namespace rock::native_secondary_melee
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // The four functions this file calls by address: their FO4VR 1.2.72
-        // entries, or another plugin's detour there.
         if (!native_code::entryIsNativeOrDetoured(kAttach,
                 std::array<std::uint8_t, 16>{ 0x48, 0x85, 0xD2, 0x0F, 0x84, 0x14, 0x01, 0x00, 0x00, 0x55, 0x41, 0x56,
                     0x48, 0x83, 0xEC, 0x58 }) ||
@@ -383,8 +342,6 @@ namespace rock::native_secondary_melee
         auto* player = f4vr::getPlayer();
         void* world = worldOf(player);
         if (s_model && s_world != world) {
-            // The world-change hook detaches before every move it makes. Never
-            // reach a previous world that may already be gone.
             ROCK_LOG_WARN(Weapon, "AKIMBO second melee native collision lost its world without a detach model={:#x}",
                 reinterpret_cast<std::uintptr_t>(s_model.get()));
             clearBodies();
@@ -436,9 +393,6 @@ namespace rock::native_secondary_melee
         if (s_modelAddress.load(std::memory_order_acquire) != rootAddress)
             return;
         if (!onOwner()) {
-            // Never touch physics bodies or owner-thread state off the frame
-            // thread, and keep body routing active until the owner detaches so
-            // contacts in the gap do not misroute to slot 0.
             s_pendingDetachModel.store(rootAddress, std::memory_order_release);
             ROCK_LOG_WARN(Weapon,
                 "AKIMBO second melee model retired off the frame thread; detach queued for owner model={:#x}",
@@ -453,8 +407,7 @@ namespace rock::native_secondary_melee
         const auto count = s_bodyCount.load(std::memory_order_acquire);
         if (!count || !contactEvent || !collisionEvent)
             return;
-        // Same event layout the existing partner decode reads: the callback's
-        // own body index at +20, the pair's body ids at +08.
+        // Contact event layout: own body index at +0x20, pair body ids at +0x08.
         std::uint32_t ownIndex = 0;
         std::uint32_t ownBody = kInvalidBody;
         if (!native_memory::guardedCopyFromMemory(static_cast<const char*>(contactEvent) + 0x20, &ownIndex,

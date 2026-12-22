@@ -1,9 +1,3 @@
-// WeaponCollision: the generated collision bodies of an equipped weapon. Builds
-// convex hulls from the weapon's visual meshes, keeps them in body banks that
-// follow the weapon's nodes, and answers contact, surface and evidence queries.
-// The primary weapon uses layer 44; the second equipped weapon uses layer 53.
-// Implementation: GeneratedWeaponSources.cpp, WeaponCollisionBodies.cpp,
-// WeaponCollisionQueries.cpp and WeaponCollisionUpdate.cpp.
 #pragma once
 
 #include "physics-interaction/weapon/authored/HoldingGripMath.h"
@@ -83,13 +77,6 @@ namespace rock
 
         void setPhysicsCallbackGate(PhysicsCallbackQuiescenceGate* gate) { _physicsCallbackGate = gate; }
 
-        /*
-         * Makes this instance the second equipped weapon's collider set
-         * (native equipment index 1). It reads that index's equipped item,
-         * extracts only the model root it is given (never the primary's player
-         * nodes), creates its hulls on layer 53 and publishes nothing to
-         * process-wide consumers. Call once, before init().
-         */
         void configureSecondaryWeapon() noexcept
         {
             _equipIndex = 1;
@@ -112,13 +99,6 @@ namespace rock
             RE::NiTransform capturedWeaponWorld{};
         };
 
-        /*
-         * Immutable, generation/ownership/form-keyed view of the assembled
-         * optical-sight geometry. The anchor is expressed in the equipped
-         * weapon root's local frame and is published under the same seqlock as
-         * the generated body/evidence bank, so readers never combine bounds
-         * from different weapon publications.
-         */
         struct NativeScopeSightAnchorSnapshot
         {
             bool valid{ false };
@@ -129,7 +109,7 @@ namespace rock
             std::uint64_t equippedWeaponOwnershipKey{ 0 };
             std::uint32_t weaponFormID{ 0 };
             std::uint32_t nativeScopeOverlayIndex{ 0 };
-            // Opaque identity witnesses only, never dereferenced by readers.
+            // Opaque identity witnesses; never dereference.
             std::uintptr_t scopeWeaponIdentity{ 0 };
             std::uintptr_t scopeInstanceIdentity{ 0 };
             RE::NiPoint3 anchorWeaponLocal{};
@@ -161,21 +141,9 @@ namespace rock
             std::uint32_t weaponFormId{ 0 };
         };
 
-        /*
-         * Frame-scoped, non-owning view of one generated weapon body's source
-         * triangles. The triangle storage remains owned by WeaponCollision and
-         * is immutable for the published weapon generation. Consumers must use
-         * the view synchronously on the main thread and must not retain it past
-         * the next WeaponCollision update/rebuild.
-         *
-         * Keeping the source-local representation avoids copying and
-         * transforming an unbounded high-poly weapon part before a consumer can
-         * apply its own bounded evidence policy.
-         */
         struct SupportGripEvidenceView
         {
             std::span<const TriangleData> localTriangles{};
-            // Prebuilt (equip-time) index over localTriangles; owned by the body bank, valid for this call only.
             const WeaponTriangleIndex* localTriangleIndex{ nullptr };
             RE::NiTransform localToWorld{};
             std::uintptr_t sourceGroupId{ 0 };
@@ -184,12 +152,6 @@ namespace rock
             bool sourceNodeCurrent{ false };
         };
 
-        /*
-         * One-shot witness that a world-space point is within a caller-owned
-         * radius of the current generated weapon surface. The query consumes
-         * the cached source triangles synchronously and does not retain the
-         * weapon root or any source-node pointer.
-         */
         struct WeaponSurfaceProximityWitness
         {
             RE::NiPoint3 closestPointWorld{};
@@ -237,13 +199,6 @@ namespace rock
             RE::NiTransform shapeInWeapon{};
         };
 
-        /*
-         * Creation-only view of the active layer-44 hull geometry in one
-         * weapon-root-local basis. Dynamic weapon collision consumes every
-         * borrowed child shape synchronously while its native constructor
-         * acquires independent references; no source node, body, or borrowed
-         * hknp shape survives the call.
-         */
         struct CompoundGeometrySnapshot
         {
             bool valid{ false };
@@ -288,8 +243,6 @@ namespace rock
         bool getCompoundChildPoseSnapshot(const RE::NiAVObject* currentWeaponRoot, std::uint64_t expectedGenerationKey,
             std::span<CompoundChildPoseSnapshot> outChildren, std::size_t& outChildCount) const;
 
-        // One-frame, read-only release geometry query. The caller must consume
-        // this before destroyWeaponBody retires the equipped body bank.
         ReleaseGeometrySnapshot getCurrentWeaponReleaseGeometry(const RE::NiPoint3& gripWorldPoint,
             const RE::NiTransform& capturedWeaponWorld) const;
 
@@ -300,17 +253,11 @@ namespace rock
         std::uint32_t getWeaponBodyIdAtomic(std::size_t index) const;
 
         WeaponBodySnapshot getWeaponBodySnapshotAtomic() const;
-        // Copies one coherent publication; callers consume it immediately.
         std::size_t copyWeaponContactsAtomic(std::span<WeaponInteractionContact> outContacts) const;
-        // Main-thread presentation query; the output contains current positions only.
-        // pointCandidates: for each grabPoints entry, whether its hand may show it.
-        // A point has no body to name until the colliders exist, if it ever does.
         std::size_t collectAttachOnlyGripIndicators(const RE::NiAVObject* currentWeaponRoot,
             std::span<const weapon_part_runtime::Target> targets, std::span<const std::uint32_t> candidateBodyIds,
             std::span<RE::NiPoint3> outPositions, std::span<const WeaponGrabPointLocation> grabPoints,
             std::span<const bool> pointCandidates) const;
-        // Main-thread debug publication only. Returns the exact pending target
-        // for one generated weapon body in the active bank.
 
         bool isWeaponBodyIdAtomic(std::uint32_t bodyId) const;
 
@@ -346,14 +293,8 @@ namespace rock
             return _published.setKey.load(std::memory_order_acquire);
         }
 
-        // What the weapon's grips and providers key it by: its ownership key from the
-        // moment it is drawn, then its body set's generation. The nodes, authored grips,
-        // drives and grab points need the weapon, not its colliders.
         std::uint64_t getCurrentWeaponInteractionKey() const;
 
-        // Main-thread scratch for consecutive queries with no intervening
-        // weapon update. Capture is lazy, after the caller publishes its pose.
-        // Never retain this batch across frames, callbacks, or model changes.
         class InteractionQueryBatch
         {
             friend class WeaponCollision;
@@ -370,8 +311,7 @@ namespace rock
             std::size_t count = 0;
             std::array<weapon_interaction_query::Part, MAX_WEAPON_COLLISION_BODIES> parts{};
             std::array<const WeaponBodyInstance*, MAX_WEAPON_COLLISION_BODIES> instances{};
-            // Left, right: a point keeps its parts from ordinary grabs only for the
-            // hands it serves, so another hand can still take the part itself.
+            // [0] left, [1] right.
             std::array<std::array<bool, MAX_WEAPON_COLLISION_BODIES>, 2> pointRestricted{};
             std::array<weapon_part_points::Candidate, weapon_part_points::kCapacity> points{};
             std::array<RE::NiAVObject*, weapon_part_points::kCapacity> pointSources{};
@@ -403,12 +343,6 @@ namespace rock
 
         BethesdaPhysicsBody& getWeaponBody();
 
-        /*
-         * Retains the active hull shapes for the reference this weapon drops
-         * into. Call before the drop detaches modelRoot and before
-         * destroyWeaponBody. Empty when any active part is not a source-local
-         * hull named below modelRoot: a partial set would drop collision.
-         */
         DroppedWeaponCollision captureDroppedCollision(const RE::NiAVObject* modelRoot) const;
 
         void destroyWeaponBody(RE::hknpWorld* world);
@@ -446,23 +380,9 @@ namespace rock
             std::uintptr_t sourceGroupId{ 0 };
             std::string sourceName;
             WeaponPartClassification semantic{};
-            // BGSMaterialType::materialID resolved from the authoritative
-            // native collision shape and shape key. Generated simple shapes
-            // and compound leaves publish it through hknpShape::userData;
-            // hknpBody::materialId remains the solver-material domain.
             std::uint32_t collisionSoundMaterialId{ 0 };
             bool sourceInWeaponAvailable{ false };
-            /*
-             * NiTransform::scale of sourceRoot, captured at extraction time.
-             * sourceLocalPointsGame/sourceLocalCenterGame are computed by
-             * dividing world points by this same scale, so it must be
-             * re-multiplied back in when those points are baked into a Havok
-             * shape (Havok never re-applies NiNode scale to a built shape at
-             * runtime) - otherwise a source node with scale != 1.0 produces a
-             * collider baked at (trueSize / scale). Captured here instead of
-             * re-read live at shape-build time, since body creation is staged
-             * across frames after extraction.
-             */
+            // Captured at extraction: Havok never applies NiNode scale to a built shape.
             float sourceNodeScale{ 1.0f };
         };
 
@@ -472,13 +392,6 @@ namespace rock
             const RE::hknpShape* shape{ nullptr };
             RE::NiAVObject* driveNode{ nullptr };
             RE::NiAVObject* sourceNode{ nullptr };
-            /*
-             * The engine can replace the equipped model under the same Weapon
-             * node (a Pip-Boy redraw does), which frees the nodes the raw
-             * pointers above name. These references keep them alive until the
-             * body is cleared; a node detached from the model has no parent,
-             * so the walks that resolve it fail instead of reading freed memory.
-             */
             RE::NiPointer<RE::NiAVObject> driveNodeRef;
             RE::NiPointer<RE::NiAVObject> sourceNodeRef;
             std::string sourceName;
@@ -510,12 +423,6 @@ namespace rock
 
         using WeaponBodyBank = std::array<WeaponBodyInstance, MAX_WEAPON_BODIES>;
 
-        /*
-         * Generated weapon body creation owns native body existence and the
-         * initial collision-filter state only. Publication is intentionally a
-         * separate lifecycle step so active external metadata cannot be emitted
-         * for no-collide cached bodies.
-         */
         struct GeneratedWeaponBodyCreateOptions
         {
             bool collisionEnabledOnCreate{ false };
@@ -652,20 +559,6 @@ namespace rock
         void queueBodyTarget(WeaponBodyInstance& instance, const RE::NiTransform& weaponTransform,
             float sourceDeltaSeconds);
 
-        /*
-         * ---- Partitioned member state ----
-         * Each collision/ module owns one state struct below;
-         * WeaponIdentityState is the shared identity core. The Havok world
-         * binding and the physics-callback gate remain direct members.
-         */
-
-        /*
-         * Shared identity core: which equipped weapon the published body set
-         * belongs to, and which equipped weapon is currently observed on the
-         * player. The cached fields are body-associated ownership witnesses -
-         * unlike the observed fields, they remain bound to the currently
-         * published body set (replacement safety).
-         */
         struct WeaponIdentityState
         {
             std::uint64_t cachedWeaponKey{ 0 };
@@ -675,31 +568,15 @@ namespace rock
             std::uint32_t cachedFormID{ 0 };
             std::uint64_t cachedBodySetKey{ 0 };
             std::uint64_t bodySetEpoch{ 0 };
-            // Available before generated bodies publish; the cached identity
-            // above remains body-associated for replacement safety.
             std::uint64_t observedIdentityKey{ 0 };
-            // Instance-bound authority witness; never substitute this for a
-            // collision generation or content-equivalence key.
             std::uint64_t observedOwnershipKey{ 0 };
-            // Form paired with the observed identity/ownership witnesses
-            // above. Consumers use it to reject the one-frame
-            // old-generation/new-form overlap during direct Pip-Boy
-            // equipment changes.
             std::uint32_t observedFormID{ 0 };
-            // Deterministic equipped-object-instance content witness. This
-            // excludes transient engine pointer identity and is safe to
-            // combine with a stable form identity for persisted
-            // authored-pose lookups.
             std::uint64_t observedInstanceContentKey{ 0 };
-            // Game-thread, one runtime frame. Cheap pointer witnesses also
-            // invalidate an equip switch that occurs within that frame.
             mutable weapon_generation_identity_policy::EquippedWeaponGenerationIdentity frameClassification{};
             mutable std::uint64_t classificationFrame{ 0 };
             mutable bool classificationValid{ false };
         };
 
-        // State owned by the WeaponCollisionBodies module: the live and
-        // replacement body banks and the retired-payload holding area.
         struct WeaponBodyBankState
         {
             WeaponBodyBank bank{};
@@ -710,13 +587,7 @@ namespace rock
             mutable std::mutex retiredPayloadMutex;
         };
 
-        /*
-         * Lock-free body-set publication written by the bodies module and
-         * read by the queries module (including off-thread readers). Every
-         * field is atomic; `version` is the odd/even publication guard.
-         * The arrays are deliberately left without initializers, exactly as
-         * before the partition: `count` and `version` gate every read.
-         */
+        // Lock-free seqlock (odd/even version); arrays intentionally default-initialized.
         struct AtomicBodyPublicationState
         {
             std::array<std::atomic<std::uint32_t>, MAX_WEAPON_BODIES> ids;
@@ -734,8 +605,6 @@ namespace rock
             std::atomic<std::uint64_t> version{ 0 };
         };
 
-        // Read-side evidence snapshots published by the bodies module and
-        // served by the queries module under `mutex`.
         struct EvidenceSnapshotState
         {
             mutable std::mutex mutex;
@@ -746,15 +615,9 @@ namespace rock
             std::uint64_t compositionPublicationSequence{ 0 };
         };
 
-        // State owned by the GeneratedWeaponSources module: the visual
-        // source cache, the incremental pending build, visual-stability
-        // gating, retention across visual-source misses, and detached-source
-        // exclusion.
         struct GeneratedSourceState
         {
             bool preserveGaps{ false };
-            // Committed mode remains distinct while a reload/hidden visual
-            // defers replacement, so the requested rebuild cannot be lost.
             bool activePreserveGaps{ false };
             std::unique_ptr<PendingSourcePreparation> preparation;
             GeneratedSourceCache cache{};
@@ -763,19 +626,14 @@ namespace rock
             std::uint64_t pendingVisualRebuildKey{ 0 };
             std::uint64_t pendingVisualWitnessKey{ 0 };
             std::size_t pendingVisualVisibleTriShapeCount{ 0 };
-            // Elapsed time the visual witness has stayed identical (seconds).
             float pendingVisualStableSeconds{ 0.0f };
             std::uint64_t visualUnavailableRetainIdentityKey{ 0 };
             std::uintptr_t visualUnavailableRetainRoot{ 0 };
-            // Elapsed time the current bodies were retained across a visual
-            // source miss (seconds).
             float visualUnavailableRetainSeconds{ 0.0f };
             std::uint64_t detachedExclusionEquippedKey{ 0 };
             std::unordered_set<std::uintptr_t> detachedExclusionGroups;
         };
 
-        // Cross-thread rebuild requests and drive-failure accounting
-        // consumed by the update module.
         struct DriveControlState
         {
             std::atomic<bool> rebuildRequested{ false };
@@ -783,14 +641,6 @@ namespace rock
             std::atomic<std::uint32_t> failureCount{ 0 };
         };
 
-        /*
-         * Scope target resolved from the equipped records (HasScope, optic
-         * mods, ZOOM) as soon as the weapon is observed, keyed by its
-         * equipped key. Until the generated bodies publish, the sight-anchor
-         * snapshot carries it under the ownership key, so a scope opens at
-         * equip on the firing-grip anchor and moves to the optic when its
-         * geometry is published. Main thread only.
-         */
         struct ScopeTargetPreview
         {
             std::uint64_t observedKey{ 0 };
@@ -800,7 +650,6 @@ namespace rock
         WeaponIdentityState _identity{};
         ScopeTargetPreview _scopeTargetPreview{};
         WeaponBodyBankState _bodies{};
-        // Default-initialized on purpose; see the struct comment.
         AtomicBodyPublicationState _published;
         EvidenceSnapshotState _evidence;
 
@@ -812,16 +661,13 @@ namespace rock
             std::size_t effectRoot = 0;
         };
 
-        // Game-thread lookup cache; only the value snapshot crosses threads.
         std::array<EmitterPath, MAX_WEAPON_EMITTERS> _emitterPaths{};
         GeneratedSourceState _sources{};
         DriveControlState _drive{};
 
-        // ---- Shared direct members ----
         PhysicsCallbackQuiescenceGate* _physicsCallbackGate{ nullptr };
         RE::hknpWorld* _cachedWorld{ nullptr };
         void* _cachedBhkWorld{ nullptr };
-        // Native equipment index and Havok layer; see configureSecondaryWeapon.
         std::uint32_t _equipIndex{ 0 };
         std::uint32_t _layer{ ROCK_WEAPON_LAYER };
 

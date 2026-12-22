@@ -1,5 +1,3 @@
-// A weapon node identified by its child-slot path from the weapon root, so an
-// owner can find it again without keeping a node pointer.
 #pragma once
 
 #include <array>
@@ -8,9 +6,6 @@
 
 namespace rock::weapon_scene
 {
-    // Cached identities are never dereferenced. Resolve follows child slots
-    // from the caller's live root, checking each identity before proceeding.
-    // A detached/replaced/reordered path must be discovered again by its owner.
     template <class Node, std::size_t MaximumDepth = 64>
     class Path
     {

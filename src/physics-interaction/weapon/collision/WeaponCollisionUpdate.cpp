@@ -1,5 +1,3 @@
-// Frame update and Havok drive: init/shutdown, world-loss handling, the
-// per-frame update, source-transform body updates, and drive flushing.
 #include "physics-interaction/weapon/collision/WeaponCollisionInternal.h"
 
 #include <bit>
@@ -9,7 +7,6 @@ namespace rock
     void WeaponCollision::init(RE::hknpWorld* world, void* bhkWorld)
     {
         _identity.classificationValid = false;
-        // Cache the Havok context for the generated weapon-collision lifetime.
         _cachedWorld = world;
         _cachedBhkWorld = bhkWorld;
         _identity.cachedWeaponKey = 0;
@@ -100,26 +97,11 @@ namespace rock
 
     void WeaponCollision::requestWorkbenchExitRebuild()
     {
-        /*
-         * Workbench close is observed from the UI event source while weapon
-         * collision is updated from the physics runtime. Keep the cross-surface
-         * handoff to one atomic bit; the update path consumes it only when the
-         * drawn weapon visual is available, so reload-null visuals cannot turn
-         * this permission into a destroy/recreate cycle.
-         */
         _drive.workbenchExitRebuildRequested.store(true, std::memory_order_release);
     }
 
     void WeaponCollision::requestRebuildForReplacedSources()
     {
-        /*
-         * A model replaced under the same Weapon node keeps the equipped
-         * identity, the ownership key and the root, so no scene transition
-         * retires the generated bodies, and every compound snapshot fails on
-         * a source the root no longer contains. Ask the update path for one
-         * rebuild. A request while a replacement is being prepared or staged
-         * would cancel it and start over every frame.
-         */
         if (!hasWeaponBody() || getCurrentWeaponGenerationKey() == 0 || _sources.preparation ||
             _sources.pendingBuild.active) {
             return;
@@ -322,12 +304,6 @@ namespace rock
 
         if (!weaponNode) {
             if (hasWeaponBody() && !keyChanged && !missingBodies && !driveRequestedRebuild) {
-                /*
-                 * Reload animation can briefly hide or detach the first-person
-                 * weapon visual while the equipped identity is unchanged. Keep
-                 * the existing collider set instead of turning that visual gap
-                 * into a destroy/recreate cycle.
-                 */
                 ROCK_LOG_SAMPLE_DEBUG(Weapon, g_rockConfig.rockLogSampleMilliseconds,
                     "Weapon visual node absent for unchanged equipped identity - retaining generated weapon bodies "
                     "key={:016X} bodies={}",
@@ -363,13 +339,6 @@ namespace rock
                 const bool newInvisibleDeferred = _sources.pendingVisualRebuildKey != observedKey ||
                     _sources.pendingVisualWitnessKey != observedVisualKey ||
                     _sources.pendingVisualVisibleTriShapeCount != 0 || _sources.pendingVisualStableSeconds != 0.0f;
-                /*
-                 * Weapon mod swaps can expose a transient app-culled Weapon root
-                 * while child TriShapes still look locally visible. Replacing the
-                 * active body set from that frame can lock in an incomplete hull
-                 * inventory, so keep the current bodies until the visual tree has
-                 * presented a stable, visible witness.
-                 */
                 _sources.pendingVisualRebuildKey = observedKey;
                 _sources.pendingVisualWitnessKey = observedVisualKey;
                 _sources.pendingVisualVisibleTriShapeCount = 0;
@@ -387,11 +356,6 @@ namespace rock
                     requiredStableSeconds);
             } else {
                 if (stabilizeVisualRebuild) {
-                    /*
-                     * Stabilization is a cheap visual-witness wait. Full mesh
-                     * extraction and Havok shape creation happen once after the
-                     * visible tree has stayed stable for the configured frames.
-                     */
                     const bool samePendingVisual = _sources.pendingVisualRebuildKey == observedKey &&
                         _sources.pendingVisualWitnessKey == observedVisualKey &&
                         _sources.pendingVisualVisibleTriShapeCount == visualKeyStats.visibleTriShapeCount;
@@ -399,8 +363,6 @@ namespace rock
                     _sources.pendingVisualRebuildKey = observedKey;
                     _sources.pendingVisualWitnessKey = observedVisualKey;
                     _sources.pendingVisualVisibleTriShapeCount = visualKeyStats.visibleTriShapeCount;
-                    // Measured elapsed stability only: an unmeasurable frame
-                    // holds the wait instead of advancing it.
                     _sources.pendingVisualStableSeconds = samePendingVisual
                         ? _sources.pendingVisualStableSeconds + measuredStabilizationDelta
                         : measuredStabilizationDelta;
@@ -498,14 +460,6 @@ namespace rock
                             visualSourceMissRetainSecondsLimit, measuredStabilizationDelta)) {
                         performance_profiler::addCounter(
                             performance_profiler::Counter::WeaponRebuildVisualSourceUnavailableRetained);
-                        /*
-                         * The visible tree can briefly report no extractable
-                         * TriShapes while the same equipped weapon identity and
-                         * package root are still live. Keep the current body set
-                         * only for a bounded window; actual identity, root, or
-                         * drive changes still fall through and destroy stale
-                         * collision.
-                         */
                         ROCK_LOG_SAMPLE_INFO(Weapon, g_rockConfig.rockLogSampleMilliseconds,
                             "Generated weapon mesh collision unavailable for same equipped identity - retaining "
                             "current bodies cachedKey={:016X} observedKey={:016X} visualKey={:016X} bodies={} "

@@ -1,5 +1,3 @@
-// Saves and loads the HNDS co-save record: which hand holds each equipped
-// weapon and each hand's melee reverse grip.
 #include "physics-interaction/weapon/equip/WeaponHandSave.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -26,9 +24,7 @@ namespace rock::weapon_hand_save
 
         constexpr std::uint32_t kUniqueId = 0x524F434B; // 'ROCK'
         constexpr std::uint32_t kRecordType = 0x484E4453; // 'HNDS'
-        // Version 2: primary, secondary, right grip and left grip weapons as
-        // saved forms (plugin and local ID), then the flags. Version 1 stored
-        // raw form IDs, resolved through F4SE.
+        // V2: plugin+local saved forms then flags. V1: raw form IDs.
         constexpr std::uint32_t kRecordVersion = 2;
         constexpr std::uint32_t kRecordVersionRawIds = 1;
 
@@ -42,14 +38,12 @@ namespace rock::weapon_hand_save
             kLeftGripReversed = 1u << 5,
         };
 
-        // The record's forms in their saved order.
         struct Record
         {
             std::array<std::uint32_t, 4> forms{}; // primary, secondary, right grip, left grip
             std::uint32_t flags{};
         };
 
-        // Version 1 layout, still read.
         struct RecordV1
         {
             std::uint32_t primaryForm;
@@ -60,7 +54,6 @@ namespace rock::weapon_hand_save
 
         static_assert(sizeof(RecordV1) == 20);
 
-        // No exception crosses the F4SE callback boundary.
         template <class Body>
         void guarded(const char* what, Body&& body) noexcept
         {
@@ -139,7 +132,6 @@ namespace rock::weapon_hand_save
             guarded("ROCK: clearing saved weapon hands failed\n", [] { clear(); });
         }
 
-        // A form of a plugin no longer loaded resolves to nothing.
         std::uint32_t resolve(const F4SE::SerializationInterface* serialization, const std::uint32_t formID)
         {
             if (!formID)
@@ -150,7 +142,6 @@ namespace rock::weapon_hand_save
             return 0;
         }
 
-        // Version 1: raw form IDs, resolved through F4SE as before.
         [[nodiscard]] bool readRawIds(const F4SE::SerializationInterface* serialization, const std::uint32_t length, Record& record)
         {
             RecordV1 old{};

@@ -1,5 +1,3 @@
-// Surface support state: the contact channel between physics callbacks and the
-// game frame, the toggle input and the latched support phase.
 #pragma once
 
 #include "physics-interaction/weapon/collision/DynamicWeaponCollisionPolicy.h"
@@ -11,7 +9,7 @@
 
 namespace rock::weapon_surface_support
 {
-    inline constexpr int kButtonId = 32; // The firing hand's OpenVR Axis0 click.
+    inline constexpr int kButtonId = 32; // OpenVR Axis0 click.
     inline constexpr std::uint64_t kMaximumSampleAgeMilliseconds = 100;
     inline constexpr float kReturnSeconds = 0.20f;
     inline constexpr float kMinimumAimSeparationGameUnits = 0.25f;
@@ -20,8 +18,8 @@ namespace rock::weapon_surface_support
     struct Contact
     {
         std::uintptr_t world{ 0 };
-        std::uintptr_t shape{ 0 }; // Identity only; never dereferenced.
-        std::uintptr_t collisionObject{ 0 }; // Identity only.
+        std::uintptr_t shape{ 0 }; // Identity only; never dereference.
+        std::uintptr_t collisionObject{ 0 }; // Identity only; never dereference.
         std::uint64_t generation{ 0 };
         std::uint64_t sampledAtMilliseconds{ 0 };
         std::uint32_t proxyBodyId{ 0x7FFF'FFFFu };
@@ -33,9 +31,6 @@ namespace rock::weapon_surface_support
         bool valid{ false };
     };
 
-    // Contact callbacks are producers; the game frame is the consumer. Both
-    // make one nonblocking attempt. All payload access owns the flag; a missed
-    // sample cannot publish a mixed body/point or interrupt native collision.
     class ContactChannel
     {
     public:
@@ -94,8 +89,6 @@ namespace rock::weapon_surface_support
         std::uint32_t sampleAgeMilliseconds{ 0 };
     };
 
-    // A release is needed after an unavailable/menu sample. Held levels never
-    // toggle, and a press spent in the air cannot latch on a later contact.
     struct Toggle
     {
         bool armed{ false };
@@ -164,8 +157,6 @@ namespace rock::weapon_surface_support
         state.primaryGripLocal = primaryGripLocal;
         state.primaryTargetAtCapture = primary;
         state.captureWorld = contact.weaponWorld;
-        // Preserve the measured contact without snapping rotation to the
-        // unconstrained hand target on the acquisition frame.
         state.captureWorld.translate = weaponSolverAdd(state.captureWorld.translate,
             weaponSolverSub(anchor, transform_math::localPointToWorld(state.captureWorld, contact.weaponPointLocal)));
         state.lastWorld = state.captureWorld;
@@ -188,8 +179,6 @@ namespace rock::weapon_surface_support
         if (!isFinitePoint(primary) || weaponSolverLength(targetAxis) < kMinimumAimSeparationGameUnits)
             return false;
 
-        // Aim from isolated grip intent about the real surface pivot. Native
-        // wrist/IK rotation must not become a lever that drags this anchor.
         const auto delta = weaponSolverRotationBetweenStored<RE::NiMatrix3, RE::NiPoint3>(captureAxis, targetAxis);
         result = state.captureWorld;
         result.rotate =

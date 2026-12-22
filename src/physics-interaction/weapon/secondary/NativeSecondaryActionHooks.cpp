@@ -1,5 +1,3 @@
-// Native FO4VR action hooks, call-site verification, and private graph dispatch/drain
-// for the second equipped weapon (equipment index 1).
 #include "physics-interaction/weapon/secondary/NativeSecondaryActionsInternal.h"
 
 #include <algorithm>
@@ -42,19 +40,14 @@ namespace rock::native_secondary_actions
         SetLoaded s_setLoaded{};
         SelectIdle s_selectIdle{};
 
-        // A function ROCK calls: its prologue, or another plugin's detour at the entry.
         using native_code::entryIsNativeOrDetoured;
 
-        // A patched call and what it reached: the native function or another
-        // plugin's detour. Filled before the call is patched, then read-only.
         struct CallSite
         {
             std::uintptr_t address{};
             std::uintptr_t callee{};
         };
 
-        // The callee of the patched call that entered the hook; the native
-        // function for a direct call from ROCK.
         template <class F, std::size_t N>
         F calleeAt(const std::array<CallSite, N>& sites, void* returnAddress, std::uintptr_t nativeRva) noexcept
         {
@@ -65,7 +58,6 @@ namespace rock::native_secondary_actions
             return reinterpret_cast<F>(REL::Offset(nativeRva).address());
         }
 
-        // Resolves each call against its native target and records what it reached.
         template <std::size_t N>
         bool resolveCalls(const std::array<std::uintptr_t, N>& calls, const std::array<std::uintptr_t, N>& targets,
             std::array<CallSite, N>& sites, std::array<std::array<std::uint8_t, 5>, N>& before) noexcept
@@ -87,12 +79,9 @@ namespace rock::native_secondary_actions
 
         std::array<CallSite, 4> s_recoilSites{};
         std::array<CallSite, 6> s_cacheSites{};
-        // What each variable getter slot held: the native getter or another plugin's.
         template <std::uintptr_t Rva>
         std::uintptr_t s_queryCallee = 0;
 
-        // Set only while one actor-level variable getter is re-run against the
-        // player's own AIProcess cache (see variableQuery).
         thread_local bool t_actorVariableLookup{};
 
         void* recoilAim(RE::Actor* actor, std::uint32_t index)
@@ -216,16 +205,7 @@ namespace rock::native_secondary_actions
                 t_context && holder == static_cast<RE::IAnimationGraphManagerHolder*>(t_context->player);
             bool actorState = false;
             if (!accepted && player && validContext()) {
-                // Actor getters read AIProcess+8 -> +268, the player's own
-                // graph cache. The private weapon graph does not define every
-                // actor-level variable native conditions read: a left reload
-                // idle requires isReloading, which only the actor cache
-                // answers (verified: 18:48 reloads selected 000BDDA6 with
-                // isReloading from the actor; without this, nothing selects).
-                // Weapon variables still come from this hand's graph first.
-                // isReloading itself is this hand's reload, not the player
-                // graph's: that one is the first weapon's, and refused this
-                // hand's reload until the first weapon's had ended.
+                // Fall back to actor cache (AIProcess+8->+268) for actor vars; answer isReloading from slot 1.
                 if constexpr (!std::is_integral_v<Key>) {
                     static const RE::BSFixedString isReloading{ "isReloading" };
                     if (key && *key == isReloading && output) {
@@ -264,9 +244,6 @@ namespace rock::native_secondary_actions
 
         RE::TESForm* selectIdle(RE::TESForm* candidate, void* conditions, void* history)
         {
-            // Trace the native decision tree without changing its conditions,
-            // cooldown list or result. Keep the complete parent/child query
-            // spans for a rejected reload, including non-variable conditions.
             auto* context = t_context;
             Context::IdleQuery* query = nullptr;
             if (context && context->traceReload && context->idleCount < context->idles.size()) {
@@ -293,8 +270,6 @@ namespace rock::native_secondary_actions
                 reinterpret_cast<std::uintptr_t>(&variableQuery<0xE15230, const RE::BSFixedString*, float>),
                 reinterpret_cast<std::uintptr_t>(&variableQuery<0xE151D0, const RE::BSFixedString*, std::int32_t>),
                 reinterpret_cast<std::uintptr_t>(&variableQuery<0xE15170, const RE::BSFixedString*, bool>) };
-            // Each slot holds the native getter or another plugin's; the trace
-            // calls through whichever is there.
             const auto table = REL::Offset(0x2D819C8).address() + 0x80;
             std::array<std::uintptr_t, originals.size()> previous{};
             for (std::size_t i = 0; i < originals.size(); ++i) {
@@ -328,9 +303,7 @@ namespace rock::native_secondary_actions
 
         bool installVariableCacheCalls()
         {
-            // Actor's six variable getters bypass GetAnimationGraphManagerImpl
-            // and read AIProcess+8 -> +268 directly. Native graph activation
-            // builds the SAME named/fixed-ID cache on our private manager.
+            // Actor variable getters read AIProcess+8->+268 directly rather than GetAnimationGraphManagerImpl.
             constexpr std::array<std::uintptr_t, 6> calls{ 0xE1518C, 0xE151EC, 0xE1524C, 0xE152AB, 0xE1530B, 0xE1536B };
             std::array<std::array<std::uint8_t, 5>, calls.size()> originals{};
             std::array<std::uintptr_t, calls.size()> targets{};
@@ -360,9 +333,6 @@ namespace rock::native_secondary_actions
             }
         }
 
-        // Diagnostic: per primary weapon identity, the idle roots the native
-        // collector returns for the player's own (right-hand) actions and the
-
         bool idleRoots(void* database, RE::Actor* actor, RE::BSScrapArray<void*>* out)
         {
             if (!t_context || actor != t_context->player || !out)
@@ -370,17 +340,10 @@ namespace rock::native_secondary_actions
             if (!validContext())
                 return false;
             ++t_context->idleQueries;
-            // Native 595C50 still adds the race/base root after this collector.
-            // The roots come from this hand's own weapon subgraph request in
-            // stored order; none enter the player's primary list.
             const bool traceRoots = !t_context->state->rootsTraced;
             t_context->state->rootsTraced = true;
             for (const auto& entry : t_context->state->graph->idleRoots()) {
-                // Native EC5C80 copies each root name and rewrites it through
-                // the global behavior alias table (2BB10) before the idle
-                // database lookup. Wrapping behaviors (Tactical Reload's
-                // Pistol_GunWrappingBehavior) are not idle-database roots; only
-                // the aliased name is.
+                // Rewrite through global behavior alias table (2BB10) before idle-database lookup.
                 RE::BSFixedString name{ entry.name };
                 native<bool (*)(RE::BSFixedString*)>(0x2BB10)(&name);
                 auto* root = native<void* (*)(void*, const char*)>(0x595760)(database, name.c_str());
@@ -414,9 +377,6 @@ namespace rock::native_secondary_actions
 
         bool prepareShot(void* launch)
         {
-            // The native player path chooses the indexed muzzle, but then aims
-            // toward the PRIMARY controller's target. Keep native origin/cell
-            // preparation and use this gun's muzzle direction for index one.
             if (t_context && t_context->shot && !validContext())
                 return false;
             const bool result = s_prepareShot(launch);
@@ -432,8 +392,7 @@ namespace rock::native_secondary_actions
                 ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "AKIMBO second weapon shot rejected: native muzzle unavailable");
                 return false;
             }
-            // Native 104F661/104F70F read muzzle+80: stored ROW one.
-            // Use ROCK's established stored-basis conversion, never column one.
+            // Native 104F661 reads muzzle+0x80 (row 1).
             const auto direction =
                 transform_math::rotateLocalVectorToWorld(muzzle->world.rotate, RE::NiPoint3{ 0, 1, 0 });
             float heading{}, pitch{};
@@ -481,11 +440,7 @@ namespace rock::native_secondary_actions
             return s_modelInt(biped, slot, name, value);
         }
 
-        // 1BA9BF0/1BA9D20 only queue a pulse per native controller index
-        // (+0x50 records at 145BBCA08); another thread plays it later, so the
-        // physical hand must be chosen here, not at the OpenVR call. Player
-        // +0x8D0 holds the native offhand (left) index; native left-handed
-        // mode is forced off.
+        // Haptics queue by controller index (Player+0x8D0 = left) and play on another thread, so reroute here.
         std::uint32_t pulseHand(std::uint32_t hand)
         {
             auto* player = s_installed ? f4vr::getPlayer() : nullptr;
@@ -496,10 +451,6 @@ namespace rock::native_secondary_actions
             const bool secondaryLeft = s_handLeft.load(std::memory_order_relaxed);
             if (validContext() && t_context->shot)
                 return secondaryLeft ? left : right;
-            // The second weapon holds the right hand, so the primary fires
-            // from the left: its pulses, queued for the native primary
-            // (right) index, belong to the left hand. Input's OpenVR retarget
-            // stands down in this layout.
             if (!secondaryLeft && hand == right && s_drawn.load(std::memory_order_relaxed) &&
                 input_remap_runtime::publishedWeaponTriggerRouting().leftFiring)
                 return left;
@@ -541,11 +492,7 @@ namespace rock::native_secondary_actions
                 read(player, &other, 1 - index);
                 const auto* data = weaponData(item);
                 const auto* otherData = weaponData(other);
-                // FO4's ordinary ammo inventory count includes loaded rounds.
-                // Native EC4B90 is the single indexed loaded-count setter used
-                // by equip, reload and shooting. A refill cannot allocate rounds
-                // already owned by the other loaded magazine. Charged ammo has
-                // native per-item health accounting and is not a round count.
+                // Inventory count includes loaded rounds; exclude the other slot's loaded mag for uncharged ammo.
                 if (data && otherData && data->ammo && data->ammo == otherData->ammo && data->ammo->data.health == 0 &&
                     native<bool (*)(RE::Actor*, const RE::BGSObjectInstance*)>(0xE4EF20)(player, &item)) {
                     const auto current = native<std::uint32_t (*)(void*, std::uint32_t)>(0xEC48C0)(process, index);
@@ -570,8 +517,6 @@ namespace rock::native_secondary_actions
 
             explicit Action(RE::PlayerCharacter* player, RE::TESForm* form)
             {
-                // 1715E0, E5AD50 and 1016D20 agree on this stack-owned native
-                // ActionInput/TESActionData layout. Priority Try is synchronous.
                 native<void* (*)(void*, int, RE::Actor*, RE::TESForm*, RE::TESObjectREFR*, std::uint32_t)>(
                     0x1715E0)(data.data(), 2, player, form, nullptr, 1);
                 new (data.data() + 0x28) RE::BSFixedString();
@@ -646,10 +591,6 @@ namespace rock::native_secondary_actions
                 if (view == 1 && manager && manager == s.modelManagers[0])
                     continue;
                 if (manager == s.modelManagers[view]) {
-                    // Rebuilding the other hand can register this unchanged
-                    // native model manager with the actor again. Identity is
-                    // not proof of exclusive event ownership. The native
-                    // detach lookup is allocation-free when it is absent.
                     if (manager &&
                         native<bool (*)(RE::BSAnimationGraphManager*, ManagerRef*)>(
                             0x16906A0)(parent.get(), &manager)) {
@@ -666,7 +607,7 @@ namespace rock::native_secondary_actions
                         0x16906A0)(s.graph->manager(), &s.modelManagers[view]);
                 s.modelManagers[view] = manager;
                 if (!manager)
-                    continue; // A native model graph is optional.
+                    continue;
                 native<void (*)(RE::BSAnimationGraphManager*, ManagerRef*)>(
                     0x16906A0)(parent.get(), &s.modelManagers[view]);
                 native<void (*)(RE::BSAnimationGraphManager*, ManagerRef*, bool)>(
@@ -685,19 +626,12 @@ namespace rock::native_secondary_actions
             if (!s_installed || !t_context || t_context->player != f4vr::getPlayer() || !t_context->state->ready ||
                 t_context->state->thread != GetCurrentThreadId())
                 return false;
-            // A scope spans one synchronous native action, shot, reload or
-            // recoil call, and ROCK never equips inside it. Every hooked lookup
-            // in that call (variable getters fire dozens of times) shares the
-            // identity resolved at its first lookup instead of re-reading the
-            // equipment and biped records through guarded page queries.
             if (!t_context->identityChecked) {
                 t_context->identityMatched = same(*t_context->state, native_hand_equipment::equippedViews()[1]);
                 t_context->identityChecked = true;
             }
             return t_context->identityMatched;
         }
-
-        // EF96B0 and EFD1C0 share only these three scalar fields and bit 1.
 
         bool dispatch(State& s, RE::DEFAULT_OBJECT object, bool conditional)
         {
@@ -708,9 +642,6 @@ namespace rock::native_secondary_actions
                 return false;
             Context context{ &s, player };
             Scope scope{ context };
-            // Condition and idle-selection traces cover reloads and every
-            // refused action (rate-limited below), so a rejected attack
-            // reports the variable or idle that refused it.
             context.traceReload = true;
             Action action{ player, form };
             const bool accepted = native<bool (*)(void*)>(0xF9BEF0)(action.data.data());
@@ -754,12 +685,7 @@ namespace rock::native_secondary_actions
 
         void endAttack(State& s, const char* reason)
         {
-            // An automatic shot leaves index 1 firing (0x10) with its attack
-            // loop playing; E51910 stops that loop only on the way out of 0x10.
-            // The graph's attackState Exit or attackStop normally does this, so
-            // a teardown between trigger release and that event (drop,
-            // promotion, menu) has to end the native attack itself, or the
-            // loop outlives its weapon.
+            // E51910 only stops an auto-fire loop on exit from state 0x10.
             const auto view = native_hand_equipment::equippedViews()[1];
             std::uint32_t value{};
             if (!sameEquippedData(s, view) || !view.data ||
@@ -774,13 +700,6 @@ namespace rock::native_secondary_actions
         {
             Context context{ &s, f4vr::getPlayer() };
             Scope scope(context);
-            // Native FC0D18..FC0D99: an empty magazine with an available
-            // indexed ammo selection requests reload. With no ammo, attempt
-            // the optional FireEmpty action (e.g. a minigun shredder), then
-            // play this exact instance's attack-fail sound independently.
-            // An automatic-reload block makes the empty magazine dry-fire too:
-            // this request is ROCK's own copy of the native one, which the
-            // blocker's hooks on the game's call sites never see.
             auto* ammo = native<RE::TESAmmo* (*)(RE::Actor*, std::uint32_t)>(0xE05BA0)(context.player, 1);
             if (ammo && !provider::automaticReloadBlocked()) {
                 const bool accepted = dispatch(s, RE::DEFAULT_OBJECT::kActionReload);
@@ -793,8 +712,7 @@ namespace rock::native_secondary_actions
             }
             const bool conditional = dispatch(s, RE::DEFAULT_OBJECT::kActionFireEmpty, true);
             const auto* data = weaponData(s.item);
-            // Rounds remain, so this click stands in for the blocked reload. It is
-            // Fallout4.esm WPNRifleFireDry on every weapon, as PAPER plays on slot 0.
+            // 0x1DACD = Fallout4.esm WPNRifleFireDry.
             auto* sound = ammo ? RE::TESForm::GetFormByID<RE::BGSSoundDescriptorForm>(0x1DACD) :
                                  (data ? data->attackFailSound : nullptr);
             if (sound)
@@ -811,8 +729,6 @@ namespace rock::native_secondary_actions
         {
             Graph::Events events;
             const auto count = s.graph->takeEvents(events);
-            // Every event of an accelerated draw update arrives in one batch;
-            // its sounds stay silent like the primary's accelerated draw.
             const bool acceleratedDraw = s.drawing;
             for (std::size_t i = 0; i < count; ++i) {
                 if (!same(s, native_hand_equipment::equippedViews()[1]))
@@ -826,22 +742,13 @@ namespace rock::native_secondary_actions
                     ROCK_LOG_DEBUG(Animation,
                         "AKIMBO private native event form={:08X} tag='{}' payload='{}' gameplay={} sequence={}",
                         s.item.object->formID, event.tag.c_str(), event.payload.c_str(), effects, s.events);
-                // Graph lifecycle state follows every drained event, including
-                // teardown drains; otherwise a discarded reloadEnd leaves this
-                // hand permanently "reloading" and refusing fire and reload.
                 if (event.tag == RE::BSFixedString("reloadStart")) {
-                    // Native graphs can enter reload themselves after the last
-                    // shot. Their lifecycle, not just our button dispatch,
-                    // owns whether further attacks are admitted.
                     s.reloading = true;
                     (void)s.trigger.cancel();
                     endAttack(s, "reload-start");
                     continue;
                 }
-                // Every reload leaves the graph's reload state with
-                // reloadStateExit; reloadEnd is not universal (Tactical Reload's
-                // empty-magazine reloads exit without it, which left this hand
-                // refusing every later attack).
+                // Some graphs (e.g. Tactical Reload empty reloads) exit via reloadStateExit without reloadEnd.
                 if (event.tag == RE::BSFixedString("reloadEnd") || event.tag == RE::BSFixedString("reloadStateExit")) {
                     if (s.reloading)
                         ROCK_LOG_INFO(Weapon,
@@ -855,12 +762,7 @@ namespace rock::native_secondary_actions
                     attackState(s, 0);
                     continue;
                 }
-                // Native AttackStateChangeHandler (FF2D70): payload Enter sets
-                // the indexed attack state to 15, Exit to 0. Automatic fire
-                // ends with Exit alone and never sends attackStop, so without
-                // this index 1 stays firing (0x10) and its attack loop plays
-                // until the weapon is dropped. The handler's gun-state write
-                // is actor-wide and belongs to the primary.
+                // AttackStateChangeHandler (FF2D70): Enter=15, Exit=0; auto fire ends with Exit alone.
                 if (event.tag == RE::BSFixedString("attackState")) {
                     if (event.payload == RE::BSFixedString("Enter"))
                         attackState(s, 15);
@@ -894,9 +796,7 @@ namespace rock::native_secondary_actions
                         continue;
                     Context context{ &s, f4vr::getPlayer(), true };
                     Scope scope{ context };
-                    // Native 3331F0 searches the supplied attachment first. Both
-                    // roots are this exact equipped model, so its fallback can
-                    // never find a same-named muzzle on the other firearm.
+                    // Pass views[1].root as both args to 3331F0 so fallback stays inside index 1.
                     context.muzzle =
                         native<RE::NiAVObject* (*)(RE::TESObjectWEAP*, RE::NiAVObject*, RE::NiAVObject*, bool)>(
                             0x3331F0)(static_cast<RE::TESObjectWEAP*>(s.item.object), views[1].root, views[1].root,
@@ -947,8 +847,6 @@ namespace rock::native_secondary_actions
                 drain(s, false);
         }
 
-        // Publishes current slot-1 routing and retires an obsolete or failed
-        // graph. Returns false if retirement is still waiting on canDestroy().
         bool syncEquipmentAndRetire(State& s, const runtime_state::RuntimeFrameSnapshot& frame,
             const native_hand_equipment::EquippedView& view, const bool handLeft)
         {
@@ -991,9 +889,6 @@ namespace rock::native_secondary_actions
         auto* player = s_installed && index < 2 ? f4vr::getPlayer() : nullptr;
         if (!player || !player->currentProcess)
             return false;
-        // The producer's helpers: indexed item (E50DA0), indexed ammo (E05BA0),
-        // indexed loaded rounds (EC48C0, which its DDF690 forwards to),
-        // inventory count (3E3750) and the special ammo forms (2F30E0).
         const auto itemAt =
             native<RE::BGSObjectInstance* (*)(RE::Actor*, RE::BGSObjectInstance*, std::uint32_t)>(0xE50DA0);
         const auto ammoAt = native<RE::TESAmmo* (*)(RE::Actor*, std::uint32_t)>(0xE05BA0);
@@ -1004,7 +899,6 @@ namespace rock::native_secondary_actions
         itemAt(player, &item, index);
         if (!item.object || !item.object->IsWeapon())
             return true;
-        // Type on the base form; flags and capacity on the instance.
         const auto* weapon = static_cast<const RE::TESObjectWEAP*>(item.object);
         if (static_cast<std::uint8_t>(weapon->weaponData.type.underlying()) < 7)
             return true;
@@ -1034,7 +928,6 @@ namespace rock::native_secondary_actions
         auto* player = s_installed && index < 2 ? f4vr::getPlayer() : nullptr;
         if (!player || !player->currentProcess)
             return nullptr;
-        // E05BA0 returns the ammo of the process's equipped weapon data at the index.
         return native<RE::TESAmmo* (*)(RE::Actor*, std::uint32_t)>(0xE05BA0)(player, index);
     }
 
@@ -1046,8 +939,6 @@ namespace rock::native_secondary_actions
             ROCK_LOG_ERROR(Init, "AKIMBO native graph/audio dependency validation failed");
             return false;
         }
-        // The getter slot holds the native getter or another plugin's; ROCK
-        // forwards to whichever is there.
         const auto slot = REL::Offset(0x2D819E8).address();
         const auto getterSlot = RPS::Runtime::HookChain::resolveSlot(slot, REL::Offset(0xE14FD0).address());
         const std::uintptr_t getter = getterSlot.callee;

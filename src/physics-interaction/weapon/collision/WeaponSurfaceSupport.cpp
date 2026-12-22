@@ -1,6 +1,3 @@
-// DynamicWeaponCollisionRuntime's surface support: resting the equipped
-// weapon on a world surface. Records contacts, latches a surface anchor and
-// updates the support state each frame.
 #include "RockConfig.h"
 #include "physics-interaction/weapon/collision/DynamicWeaponCollision.h"
 
@@ -50,10 +47,8 @@ namespace rock
     void DynamicWeaponCollisionRuntime::updateSurfaceSupportInput(bool inputLeft, bool placementOwnsClick,
         bool placementTimesHold)
     {
-        _surfaceInputReserved = false; // Also clears before interrupted-frame returns.
+        _surfaceInputReserved = false;
         if (inputLeft != std::exchange(_surfaceInputLeft, inputLeft)) {
-            // A firing-hand transfer moves the bipod to the other stick. A press
-            // in flight on either stick never acts: the new one rearms first.
             _surfaceToggle = {};
             _surfaceReleaseAwaitsButtonUp = false;
         }
@@ -68,7 +63,7 @@ namespace rock
                     weapon_surface_support::release(_surfaceSupport);
                 ROCK_LOG_INFO(Weapon, "Weapon surface support released: reason=bipod-mode-disabled");
             }
-            return; // Do not read or consume the button while this mode is off.
+            return;
         }
         if (placementOwnsClick) {
             _surfaceClickRequested = false;
@@ -78,10 +73,9 @@ namespace rock
         if (input_remap_runtime::isProviderOpenVrGameInputSuppressedForHand(inputLeft)) {
             _surfaceClickRequested = false;
             _surfaceToggle = {};
-            return; // The provider owns its raw click edge until it yields input.
+            return;
         }
         const auto raw = input_remap_runtime::consumeRawButtonState(inputLeft, weapon_surface_support::kButtonId);
-        // A stick click a binding made for PALM's wheel is not a bipod or placement click.
         const bool boundToPalm = input_remap_runtime::functionTag(inputLeft, button_layout_policy::Slot::StickClick) ==
             function_binding_policy::Function::Palm;
         const bool available = raw.available && !input_remap_runtime::isMenuInputActive() && !boundToPalm;
@@ -91,10 +85,6 @@ namespace rock
             .pressed = raw.pressed,
             .sampleAgeMilliseconds = raw.sampleAgeMilliseconds,
         });
-        // A hold must be able to place the pose the weapon rests in, so only a
-        // tap that came back up unlatches it. The press still latches a free
-        // weapon at once, and a hands-free weapon keeps its immediate click.
-        // Losing the input or the add-on drops the unlatch: the weapon stays put.
         if (!placementTimesHold || !available || !_surfaceSupport.latched() || _surfaceSupport.handsFree) {
             _surfaceClickRequested = click;
             return;
@@ -180,8 +170,6 @@ namespace rock
                 release(_surfaceSupport);
         }
 
-        // Use the same current contact for click arbitration and acquisition.
-        // Sample even without a click so consumers can defer before pressing.
         Contact contact{};
         RE::NiTransform liveProxyWorld{};
         const bool contactRead = !_surfaceSupport.latched() && _surfaceContacts.read(contact);
@@ -196,8 +184,6 @@ namespace rock
             contact.surfaceWorld = surfaceWorld;
         }
         const bool touching = currentContact && contactStillTouches(contact, contact.weaponWorld, surfaceWorld);
-        // Keep the unlatch click reserved across later presentation passes in
-        // this frame, even after release(). The next input update clears it.
         _surfaceInputReserved = _surfaceInputReserved || _surfaceSupport.latched() || touching;
 
         if (_surfaceClickRequested) {
@@ -215,8 +201,6 @@ namespace rock
                 if (primaryValid) {
                     primaryLocal = *primaryGripWeaponLocal;
                 } else if (_frameIntentDriverValid) {
-                    // Native carry can precede authored grip capture. Its
-                    // already-isolated physical hand is the acquisition input.
                     primaryLocal = transform_math::worldPointToLocal(_frameRequestedWeaponWorld,
                         _frameIntentDriverWorld.translate);
                     primaryValid = isFinitePoint(primaryLocal);
@@ -244,8 +228,6 @@ namespace rock
         }
 
         if (_surfaceSupport.latched() && !handsFree) {
-            // A firing-hand transfer changes the grip input, never the anchor.
-            // Rebase the aiming relationship at the currently presented pose.
             if (primaryGripWeaponLocal && isFinitePoint(*primaryGripWeaponLocal) &&
                 (resumedCarry ||
                     weaponSolverLength(weaponSolverSub(*primaryGripWeaponLocal, _surfaceSupport.primaryGripLocal)) >

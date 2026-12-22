@@ -1,5 +1,3 @@
-// Whether the equipped weapon has an authored support grip, and which support
-// grab a hand takes: the authored seat, a dynamic grab, or none.
 #pragma once
 
 #include <algorithm>
@@ -14,10 +12,6 @@ namespace rock::authored_support_grab_policy
         return collisionGenerationKey != 0 ? collisionGenerationKey : weaponOwnershipKey;
     }
 
-    // Qualification is measured in elapsed ready-state time, never frame
-    // count. It gives a new weapon/topology a bounded opportunity to publish
-    // its authored support relation before absence becomes dynamic fallback
-    // authority. Positive authored data always recovers immediately.
     inline constexpr float kQualificationSeconds = 0.20f;
     inline constexpr float kUsableCandidateLossSeconds = 0.20f;
 
@@ -95,8 +89,6 @@ namespace rock::authored_support_grab_policy
         if (input.supportPoseAbsent) {
             return { Capability::Unavailable, CapabilityReason::NoAuthoredSupportPose };
         }
-        // Captured authored data is authoritative immediately. Generated
-        // collision never qualifies or rejects the canonical pose or mirror.
         if (input.candidateResolvedForSupportHand && input.weaponFamilySupported && input.canonicalAxesValid &&
             input.completeFingerPose) {
             return {
@@ -196,18 +188,12 @@ namespace rock::authored_support_grab_policy
 
     [[nodiscard]] constexpr SelectionDecision select(const SelectionInput& input) noexcept
     {
-        // Exact provider part authority is the public override boundary. It
-        // remains ahead of every ROCK-local authored/dynamic policy.
         if (input.providerPartAuthorityActive) {
             return {
                 .selection = Selection::ProviderDynamic,
                 .reason = SelectionReason::ProviderTargetMatched,
             };
         }
-        // The firing-grip handoff station is a separate, tightly bounded
-        // dynamic acquisition supplied by the ambidextrous state machine. Its
-        // caller retains an authored seat when that seat is already at the
-        // firing grip, so this branch covers only the missing dynamic station.
         if (input.dynamicHandoffCaptureEligible) {
             return {
                 .selection = Selection::DynamicHandoff,
@@ -248,8 +234,6 @@ namespace rock::authored_support_grab_policy
 
     [[nodiscard]] constexpr bool requiresSurfaceQueries(const SurfaceQueryInput& input) noexcept
     {
-        // Authored seats and firing-grip handoffs supply their own activation
-        // zones. Only a possible mesh-based acquisition needs a part search.
         const auto selection =
             select({
                        .modeEnabled = input.modeEnabled,

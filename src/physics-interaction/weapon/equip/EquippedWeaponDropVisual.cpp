@@ -1,5 +1,3 @@
-// EquippedWeaponDropVisual: keeps the dropped weapon visible in the hand while
-// a Toggle Drop turns the equipped weapon into a loose reference.
 #include "physics-interaction/weapon/equip/EquippedWeaponDropVisual.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -18,8 +16,6 @@ namespace rock
 
         bool stripDetachedCollision(RE::NiAVObject* model)
         {
-            // Qualify the whole detached subtree before changing it. The bound
-            // keeps an unexpectedly large or malformed model from partial reuse.
             std::array<RE::NiAVObject*, 1024> nodes{};
             std::size_t count = 1;
             nodes[0] = model;
@@ -91,15 +87,12 @@ namespace rock
             release("invalid-pose");
             return;
         }
-        // Native detachment gates scene reuse, not the hand target. The equipped
-        // grip has already released its IK ownership on this first drop frame.
         if (!_stationary && !publishHandPose(weaponWorld)) {
             ROCK_LOG_WARN(Weapon, "Toggle drop visual rejected: ref={:08X} hand pose unavailable", _referenceId);
             release("hand-pose-unavailable");
             return;
         }
         if (!_parent) {
-            // Asynchronous native removal still owns this scene until detach.
             if (_model->parent) {
                 return;
             }
@@ -148,7 +141,6 @@ namespace rock
         fingers.enabledMask = _grip.fingerMask;
         for (std::size_t index = 0; index < _grip.fingerLocals.size(); ++index)
             fingers.localTransforms[index] = _grip.fingerLocals[index];
-        // This tag is removed before the loose grab publishes its own pose.
         _handPoseOwned = true;
         return frik_visual_authority::setHandPoseCustom(kPoseTag, hand, {}, kPosePriority) &&
             frik_visual_authority::setHandPoseCustomLocalTransforms(kPoseTag, hand, &fingers, kPosePriority) &&
@@ -166,8 +158,6 @@ namespace rock
 
     void EquippedWeaponDropVisual::prepareGrab()
     {
-        // Exact-reference acquisition must inspect the unmodified loose scene.
-        // A retry can resume presentation at the end of the same update.
         restoreLooseVisibility();
         yieldHandPose();
     }

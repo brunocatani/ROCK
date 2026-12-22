@@ -1,5 +1,3 @@
-// Resolves the translation between the animation library's vanilla weapon
-// model and the model actually being gripped.
 #include "physics-interaction/weapon/authored/VanillaWeaponGripFrame.h"
 
 #include "RE/NetImmerse/NiNode.h"
@@ -34,23 +32,16 @@ namespace rock::vanilla_weapon_grip_frame
                 }
                 return true;
             });
-        // Replacement models without this vanilla assembly are outside this
-        // correction. A partial/ambiguous vanilla assembly cannot define a grip.
         if (!traversal.truncated && !receiver && !marker)
             return true;
         if (!traversal.truncated && !ambiguous && receiver && !marker &&
             std::abs(receiver->local.translate.x) <= 0.001f && std::abs(receiver->local.translate.y) <= 0.001f &&
             std::abs(receiver->local.translate.z) <= 0.001f) {
-            // The undisplaced loose model needs no registration adjustment.
             return true;
         }
         bool valid = !traversal.truncated && !ambiguous && receiver && marker && receiver->parent &&
             receiver->parent == marker->parent;
         if (valid) {
-            // The SMG's receiver and independent WeaponOffset marker carry
-            // the same model registration translation. It survives both menu
-            // and gameplay states; the idle Weapon track does not include it.
-            // Read that registration rather than hard-coding the observed Y.
             valid = registrationAgrees(receiver->local, marker->local);
         }
         if (!valid) {
@@ -74,8 +65,6 @@ namespace rock::vanilla_weapon_grip_frame
         auto parentInModel = transform_math::makeIdentityTransform<RE::NiTransform>();
         while (count)
             parentInModel = transform_math::composeTransforms(parentInModel, chain[--count]->local);
-        // Transform the displacement as a vector: wrapper translations are
-        // already represented by the model frame and must not be added twice.
         const auto shifted = transform_math::localPointToWorld(parentInModel, receiver->local.translate);
         outTranslation = shifted - parentInModel.translate;
         if (!std::isfinite(outTranslation.x) || !std::isfinite(outTranslation.y) || !std::isfinite(outTranslation.z)) {

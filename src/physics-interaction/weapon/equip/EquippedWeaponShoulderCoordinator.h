@@ -1,21 +1,9 @@
-// Shoulder stash gesture: the hand carrying the primary weapon taps or holds
-// grab behind the shoulder and the weapon returns to the inventory. Decides
-// the gesture only; the frame owner performs the stash.
 #pragma once
 
 #include "physics-interaction/body/BodyZone.h"
 
 #include <cstdint>
 
-/*
- * Shoulder stash gesture for the primary equipped weapon. The hand carrying
- * the weapon taps (toggle grab) or holds and releases (hold grab) inside the
- * HMD-relative back volume, and the weapon returns to the inventory. The
- * coordinator only decides the gesture; the frame owner executes the stash.
- * A submitted stash only consumes its own gesture until it ends. A stashed
- * weapon leaves the equipment, so its ownership key changes and the
- * coordinator resets with the still-held buttons blocked until release.
- */
 namespace rock::equipped_weapon_shoulder
 {
     enum class Hand : std::uint8_t
@@ -362,8 +350,6 @@ namespace rock::equipped_weapon_shoulder
             return decision;
         }
 
-        // A new weapon (the stashed one left, or another equipped) never
-        // inherits a held button: it must be released first.
         if (state.weaponOwnershipKey != input.weaponOwnershipKey) {
             reset(state);
             state.weaponOwnershipKey = input.weaponOwnershipKey;
@@ -385,8 +371,6 @@ namespace rock::equipped_weapon_shoulder
 
         switch (state.phase) {
         case Phase::WaitForGestureEnd:
-            // The stash gesture stays consumed until it ends, so it never
-            // becomes a drop or a grab. The weapon leaving resets earlier.
             pendingOrConsumed = true;
             break;
         case Phase::NativeTransitionBlocked:

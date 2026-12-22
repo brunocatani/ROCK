@@ -1,7 +1,3 @@
-// AuthoredPrimaryFiringGripRuntime: each frame, publishes the animation-
-// authored firing grip and support relation for the equipped weapon to the
-// two-handed grip, from a fresh capture or the last stable snapshot, and falls
-// back to the dynamic grip when neither is valid.
 #include "physics-interaction/weapon/authored/AuthoredPrimaryFiringGrip.h"
 #include "physics-interaction/hand/HandFingerMirrorMath.h"
 #include "physics-interaction/weapon/authored/HoldingGripRecords.h"
@@ -112,10 +108,6 @@ namespace rock
             !input.compatibilityBlocking && !input.nativeReloadAuthorityActive &&
             !input.equippedWeaponTransitionActive && !input.primaryHandHoldingObject &&
             !input.weaponVisualReturnActive && !input.rockFiringHandIsLeft;
-        // The published candidate remains frame-scoped. Each eligible frame
-        // must republish either a fresh capture or the identity-bound stable
-        // snapshot, so every unrelated early return still falls back to the
-        // ordinary dynamic path.
         weaponAuthority.clearAuthoredSupportGripCandidate();
         const auto captureStatus = authored_weapon_grip_capture::queryPrimaryFiringGripCaptureStatus();
         const auto supportCaptureStatus = authored_weapon_grip_capture::queryAuthoredSupportGripCaptureStatus();
@@ -142,8 +134,6 @@ namespace rock
             return;
         }
         if (_nativeReloadWasActive) {
-            // Do not reuse the frozen pre-reload relation on the exact release
-            // frame. One new native graph sample must establish the idle grip.
             _nativeReloadWasActive = false;
             _captureSequenceFloor = captureStatus.captureSequence;
             _supportCaptureSequenceFloor = supportCaptureStatus.captureSequence;
@@ -162,15 +152,6 @@ namespace rock
             _captureSequenceFloor = captureStatus.captureSequence;
             _supportCaptureSequenceFloor = supportCaptureStatus.captureSequence;
             _liveSupportWitness = {};
-            /*
-             * Keep a content-fingerprinted support snapshot across the
-             * boundary: a sheath/retrieve or re-equip replaces node and
-             * ownership while the weapon-local support relation stays valid
-             * for identical instance content. Its stale scene witnesses keep
-             * it unusable until adoption revalidates content, power-armor
-             * topology, and the authored canonical against the new identity.
-             * Content-unknown snapshots cannot be revalidated - clear them.
-             */
             if (!_stableAuthoredSupportGrip.weaponInstanceContentKnown) {
                 clearStableAuthoredSupportGripSnapshot();
             }
@@ -185,14 +166,6 @@ namespace rock
             _mirroredFingerPoseValid = false;
             _fingerMirrorFailureLogged = false;
 
-            /*
-             * Continue when the exact weapon library already has a native-
-             * idle relation. Returning here exposed one native/hFRIK frame on
-             * every equip before ROCK could publish the known authored pose.
-             * A stale live capture remains rejected by the sequence floor
-             * below, while the library lookup is independently keyed by the
-             * new weapon node, ownership, and variant.
-             */
         }
 
         const auto variant = authored_weapon_grip_library::identifyWeaponVariant(input.weaponNode,
@@ -216,16 +189,6 @@ namespace rock
         const bool compiledMinigunFiringSeat = nativeSeat.compiledMinigun;
         const RE::NiTransform& fixedFiringHandInWeapon = nativeSeat.rightHandWeaponLocal;
         const bool harvestedRelationAvailable = nativeSeat.harvested();
-        /*
-         * A FRIK weapon offset moves the weapon in the firing hand. It replaces
-         * the firing seat (nativeSeat already carries it) and outranks ROCK's
-         * holding grips. The support seat stays the animation's, which is a
-         * point on the weapon and so still fits; only the clip-sampled library
-         * relation is offered, never a live or stable capture of the moved
-         * hold. It never feeds the authored library, which stays the
-         * animation's relation. An offset that keeps ROCK's hand pose leaves
-         * the holding grips in use, each moved onto FRIK's hold for its hand.
-         */
         const auto& userOffset = nativeSeat.userOffset;
         const bool userSeat = nativeSeat.userSeat;
         const bool fixedFiringSeat = nativeSeat.fixedSeat();
@@ -273,14 +236,6 @@ namespace rock
             rightFingerPose = &customRight->fingers;
         }
 
-        /*
-         * Support-relation precedence. A native-idle support relation
-         * sampled from the idle clip by the preharvest is the settled
-         * authored pose and is published
-         * directly, in both hand topologies, from frame zero. The live
-         * equipped-graph capture and its stable snapshot are only the
-         * fallback for a clip the preharvest could not serve.
-         */
         const bool librarySupportAuthoritative = harvestedRelationAvailable && authoredLookup.hasSupportRelation &&
             authored_weapon_grip_library::isNativeIdleAuthority(authoredLookup.supportSource) &&
             authoredLookup.supportCaptureSequence != 0 && authoredLookup.supportFingerPose.complete();
@@ -294,11 +249,6 @@ namespace rock
             if (!librarySupportAuthoritative || !input.weaponNode || input.weaponGenerationKey == 0) {
                 return false;
             }
-            /*
-             * A FRIK offset scales the weapon node. The seat keeps its point on
-             * the mesh (weapon-local units) and the hand its own size, so the
-             * relation carries the inverse scale, as the offset's firing seat does.
-             */
             RE::NiTransform supportHandWeaponLocal = authoredLookup.supportHandWeaponLocal;
             if (userOffset) {
                 supportHandWeaponLocal.scale /= userOffset->weaponScale();
@@ -308,17 +258,6 @@ namespace rock
                 authoredLookup.supportFingerPose.enabledMask, input.weaponGenerationKey,
                 authoredLookup.supportCaptureSequence);
         };
-        /*
-         * The library relation describes the weapon, not this frame's
-         * firing-grip decision, so it is published on every update before
-         * any branch. Publishing it only from some branches let an equip-
-         * transition suspension withdraw the candidate: the support
-         * capability expired to Unavailable and the weapon lost its support
-         * grabs and zones (observed at runtime, 0D000FA1).
-         */
-        // With a FRIK offset no live or stable relation is offered or learned.
-        // Without a library relation it publishes support absence, which
-        // selects the dynamic fallback, and either counts as published.
         if (userOffset) {
             clearStableAuthoredSupportGripSnapshot();
             _liveSupportWitness = {};
@@ -330,8 +269,6 @@ namespace rock
                                                     : (std::max<std::uint64_t>)(_supportCaptureSequenceFloor, 1));
             librarySupportPublished = true;
         }
-        // Runtime evidence that the clip-sampled relation matches what the
-        // native right-primary graph settles to; sampled, debug only.
         const auto traceLiveSupportAgainstLibrary = [&]() {
             RE::NiTransform liveSupportHandInWeapon{};
             std::array<RE::NiTransform, 15> liveFingerLocals{};
@@ -360,8 +297,6 @@ namespace rock
 
         const auto supportCaptureFailureReason = static_cast<std::uint32_t>(supportCaptureStatus.failureReason);
         if (!supportCaptureStatus.valid) {
-            // No reason means nothing has been captured since the last reset,
-            // which is not a failure and is not reported as one.
             const bool captureFailed = supportCaptureStatus.failureReason !=
                 authored_weapon_grip_capture::AuthoredSupportGripCaptureFailureReason::None;
             if (captureFailed &&
@@ -410,11 +345,6 @@ namespace rock
                 return false;
             }
 
-            // The per-frame candidate above is published unconditionally.
-            // The snapshot and the library only take a converged run: an
-            // equip/draw blend sweeps the graph's left arm through space
-            // for several frames, and the takeover frame of a direct
-            // physical-left equip is the first of them.
             const bool valueMatchesAnchor = _liveSupportWitness.agreeingFrames != 0 &&
                 authored_weapon_grip_authority_policy::handRelationValueMatches(
                     _liveSupportWitness.anchorHandWeaponLocal, authoredSupportHandInWeapon);
@@ -444,11 +374,6 @@ namespace rock
                 .weaponInstanceContentKnown = input.weaponInstanceContentKnown,
                 .valid = true,
             };
-            // Mirror the converged relation into the authored library so a
-            // later direct physical-left equip of the same content can seat
-            // authored support grabs without a native-right frame. The
-            // library keeps a native-idle relation over this live one and
-            // dedups value-equivalent republication.
             if (input.weaponInstanceContentKnown) {
                 authored_weapon_grip_library::FiringFingerPose supportPose{};
                 supportPose.localTransforms = authoredSupportFingerLocals;
@@ -605,16 +530,6 @@ namespace rock
                 stable.supportCaptureSequence);
         };
 
-        /*
-         * Physical-left firing and support-only carry own the weapon transform through
-         * TwoHandedGrip. A pending left firing transfer also needs this canonical
-         * before it can acquire ownership, even when the right hand holds the
-         * outgoing loose weapon. Keep right-controller alignment disabled in
-         * all three cases. The harvested right canonical remains the exact
-         * finger source; bind either its normal wrist or the compiled minigun
-         * firing seat to the stable equipped identity. The authored support
-         * relation remains independent and unchanged.
-         */
         const bool supportOnlyCarry = weaponAuthority.isFiringGripDetached();
         if (input.rockFiringHandIsLeft || supportOnlyCarry || input.pendingLeftFiringGrip) {
             const bool canonicalReady = input.runtimeInitialized && input.visualAuthorityAvailable &&
@@ -655,10 +570,6 @@ namespace rock
                     stableSupportPublished = publishStableAuthoredSupportCandidate(authoredLookup.captureSequence,
                         selectedRightHandInWeapon);
                 }
-                // A replaced weapon identity (sheath/retrieve, re-equip)
-                // first tries to adopt the retained same-content snapshot,
-                // then falls back to the library relation converged from an
-                // earlier native-right carry.
                 if (!stableSupportPublished &&
                     adoptStableAuthoredSupportCandidate(authoredLookup.captureSequence, selectedRightHandInWeapon)) {
                     stableSupportPublished = publishStableAuthoredSupportCandidate(authoredLookup.captureSequence,
@@ -713,8 +624,6 @@ namespace rock
             const bool retainedForHandoff = retainRequested &&
                 weaponAuthority.retainAuthoredPrimaryFiringGripFingerPoseForHandoff(input.weaponNode,
                     input.weaponGenerationKey, currentWeaponKey);
-            // Retaining the canonical pose also retains its verified grab
-            // stations while the two-hand solver owns the weapon transform.
             if (retainedForHandoff &&
                 authoredDecision.reason ==
                     authored_weapon_grip_capture_policy::AuthoredPrimaryDecisionReason::ConflictingWeaponAuthority) {
@@ -734,9 +643,7 @@ namespace rock
 
         RE::NiTransform liveWeaponWorld{};
         RE::NiTransform trackedHandWorld{};
-        // ROCK owns the presented right hand, so controller intent must come
-        // from the physical driver frame. Reading the presented hand here
-        // would feed ROCK's previous output back into the solve.
+        // Read physical driver, not presented hand (which is ROCK's own output).
         if (!weaponAuthority.tryGetAuthoredPrimaryTrackedFiringHandWorld(trackedHandWorld)) {
             weaponAuthority.clearAuthoredPrimaryFiringGripFingerPose();
             endSession("physical-hand-frame-unavailable");
@@ -783,9 +690,6 @@ namespace rock
             rawPrimaryHandInWeapon = authoredPrimaryHandInWeapon;
             authoredPrimaryHandInWeapon =
                 vanilla_weapon_grip_frame::translateGrip(authoredPrimaryHandInWeapon, modelDisplacement);
-            // A live-captured seat under a FRIK offset that needs ROCK's seat:
-            // a lone hand rotation, or an offset that keeps ROCK's hand pose.
-            // A holding grip already carries the offset (customWrist).
             if (userOffset && !customRight) {
                 authoredPrimaryHandInWeapon = frik_weapon_offsets::seat(*userOffset, authoredPrimaryHandInWeapon);
             }
@@ -798,9 +702,6 @@ namespace rock
             return;
         }
 
-        // The presented relation: the authored seat, or its reverse knife
-        // grip. Canonical, library and support publications keep the
-        // authored seat, so no cache ever learns the reversed hold.
         const bool reversedKnife =
             input.meleeWeapon && input.weapon && knife_reverse_grip::reversed(false, input.weapon->formID);
         const RE::NiTransform presentedPrimaryHandInWeapon = reversedKnife
@@ -816,14 +717,7 @@ namespace rock
             currentAuthoredHandWorld = transform_math::composeTransforms(liveWeaponWorld, presentedPrimaryHandInWeapon);
         }
 
-        /*
-         * Plausibility gate: a mid-equip/mid-rebuild weapon node can sit
-         * thousands of units from the hand for a few frames (observed
-         * 9410gu leaving a weapon workbench). Applying that as a
-         * "correction" hurls the weapon across the cell and flickers the
-         * session. Normal carry mismatch stays under ~5gu; fail closed far
-         * above that and log loudly until the transforms are sane again.
-         */
+        // Guard against mid-equip/workbench weapon nodes sitting thousands of gu away.
         constexpr float kMaxPlausibleHandMismatchGameUnits = 50.0f;
         const float liveHandMismatch = translationDistance(trackedHandWorld, currentAuthoredHandWorld);
         if (!(liveHandMismatch <= kMaxPlausibleHandMismatchGameUnits)) {
@@ -850,9 +744,6 @@ namespace rock
             return;
         }
 
-        // Firearms retain controller aim; melee rotates the authored grip
-        // onto the physical wrist plus the user's pitch. Both present the
-        // hand at the same palm seat without changing its authored relation.
         const RE::NiTransform solvedFiringHandWorld =
             transform_math::composeTransforms(solvedWeaponWorld, presentedPrimaryHandInWeapon);
         if (!transform_math::isNonCollapsedTransform(solvedFiringHandWorld)) {
@@ -861,16 +752,12 @@ namespace rock
             return;
         }
 
-        // A consumer draw continues from where the consumer showed the
-        // weapon (the firing aim) and the tracked hand into this seat.
         RE::NiTransform presentedWeaponWorld = solvedWeaponWorld;
         RE::NiTransform presentedFiringHandWorld = solvedFiringHandWorld;
         if (!input.meleeWeapon) {
             (void)weaponAuthority.resolveDrawPresentationBlend(_weaponFormId, false, liveWeaponWorld, trackedHandWorld,
                 presentedWeaponWorld, presentedFiringHandWorld);
         }
-        // A firing-grip takeover from the left hand continues from the pose
-        // on screen into this seat, the hand kept on the weapon.
         (void)weaponAuthority.resolveFiringHandoffBlend(false, presentedWeaponWorld, presentedFiringHandWorld);
         if (!weaponAuthority.applyAuthoredPrimaryGripWeaponAlignment(input.weaponNode, presentedWeaponWorld,
                 presentedFiringHandWorld, input.weaponGenerationKey)) {
@@ -923,22 +810,11 @@ namespace rock
             _libraryPublishFailureLogged = false;
         }
 
-        /*
-         * The authored relation above remains the presented wrist/finger
-         * authority. Loose weapon placement needs a different relation: the
-         * physical hand measured against the final position-only equipped
-         * weapon. Miniguns retain hFRIK's independent loose-weapon authority
-         * instead of contaminating the native-idle library with this compiled
-         * equipped-only firing seat. A reversed knife grip or a player FRIK
-         * offset publishes nothing: its solved weapon is not the authored hold.
-         */
         if (!reversedKnife && !userOffset) {
             const RE::NiTransform rightPositionOnlyHandWeaponLocal =
                 transform_math::composeTransforms(transform_math::invertTransform(solvedWeaponWorld), trackedHandWorld);
             const RE::NiPoint3 cachedPositionOnlyGripWeaponLocal =
                 computeGrabPalmPointWorldFromHandBasis(rightPositionOnlyHandWeaponLocal, false);
-            // Float rounding of the world coordinates the pivot went through
-            // (AuthoredWeaponGripCapturePolicy.h); the identity itself is exact.
             const float positionOnlyHoldGripErrorTolerance =
                 authored_weapon_grip_capture_policy::positionOnlyHoldGripErrorTolerance(
                     (std::max)({ std::fabs(solvedWeaponWorld.translate.x), std::fabs(solvedWeaponWorld.translate.y),
@@ -986,12 +862,8 @@ namespace rock
             rotationMatrixMaxDelta(liveWeaponWorld, input.weaponNode->world),
             std::abs(liveWeaponWorld.scale - input.weaponNode->world.scale));
 
-        // A shot can temporarily suppress Bethesda's paired support-arm pass.
-        // Keep the candidate frame-fresh by republishing the last verified
-        // same-weapon snapshot instead of treating that animation gap as the
-        // permanent loss of authored support-grip capability.
         if (userOffset) {
-            // The library relation or support absence was published above.
+            // Library relation or support absence was published above.
         } else if (librarySupportPublished) {
             traceLiveSupportAgainstLibrary();
         } else if (!publishLiveAuthoredSupportCandidate(resolvedCaptureSequence, authoredPrimaryHandInWeapon)) {

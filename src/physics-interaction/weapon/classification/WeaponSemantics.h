@@ -1,27 +1,13 @@
 #pragma once
 
-/*
- * Weapon semantic classification helpers are grouped here because generated geometry still needs part metadata for contact, reload, and debug evidence.
- */
-
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <string_view>
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
 
-// ---- Weapon part classifier ----
-
 namespace rock
 {
-    /*
-     * The generated mesh path sees weapon parts through FO4VR NIF node names,
-     * not authored ROCK data yet. This classifier is deliberately conservative:
-     * it only assigns high-value semantic roles when names match common firearm
-     * part terms, leaving unknown geometry as Other instead of forcing reload or
-     * grip behavior onto decorative mesh.
-     */
-
     inline bool weaponPartNameContains(std::string_view haystack, std::string_view needle)
     {
         if (needle.empty() || haystack.size() < needle.size()) {
@@ -174,9 +160,6 @@ namespace rock
 
     inline WeaponPartClassification classifyWeaponPartName(std::string_view sourceName)
     {
-        // Bipod exports frequently contain action-looking tokens such as
-        // "Cylinder". The explicit physical component name must win before
-        // action-role parsing, while making no folded/deployed distinction.
         if (weaponPartNameContains(sourceName, "bipod")) {
             return classifyWeaponPartKind(WeaponPartKind::Bipod);
         }
@@ -261,18 +244,8 @@ namespace rock
     }
 }
 
-// ---- Weapon collision grouping policy ----
-
 namespace rock::weapon_collision_grouping_policy
 {
-    /*
-     * Generated weapon collision is a geometry-first system. OptimizedTriShape
-     * is the sole production mode: each visible, extractable TriShape is
-     * deduped, reduced through support fitting, and split only when Havok hull
-     * limits require it. Semantic classifiers remain metadata for contacts,
-     * reload, and debug evidence; they do not decide whether visible geometry
-     * gets collision.
-     */
     inline constexpr const char* kProductionWeaponCollisionGroupingName = "OptimizedTriShape";
 
 }

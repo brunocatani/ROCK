@@ -1,7 +1,3 @@
-// LooseWeaponCollision: gives loose references in the world ROCK's generated
-// collision compound. Held or moving references use a small slot pool. A
-// weapon at rest is parked with its native state saved, and its native
-// collision is restored when the reference unloads or changes.
 #include "physics-interaction/weapon/collision/LooseWeaponCollision.h"
 #include <bit>
 #include <chrono>
@@ -30,27 +26,20 @@ namespace rock
         using Motion = physics_body_classifier::BodyMotionType;
         constexpr auto kOwner = Suppressor::LooseGeneratedCollision;
         constexpr std::uint32_t kContactFlags = 0x40u | 0x80u;
-        // Body-flag leases are keyed by the exact mask AND native update mode.
-        // Match HandGrab's loose-object contact lease (0xC0, mode 0), otherwise
-        // hand release clears our manifold events as if it were the final owner.
+        // Must match HandGrab's lease (0xC0, mode 0) so hand release does not clear our flags.
         constexpr std::uint32_t kContactFlagMode = 0u;
-        constexpr float kInheritedScaleTolerance = 0.005f; // Relative.
+        constexpr float kInheritedScaleTolerance = 0.005f;
         constexpr float kDroppedAdoptionWindowSeconds = 2.0f;
         using SetShape = void (*)(RE::hknpWorld*, RE::hknpBodyId, const RE::hknpShape*);
 
         SetShape shapeSetter()
         {
             static const auto result = []() -> SetShape {
-                // VR 153AC70 swaps body+48, rebuilds caches/bounds, publishes shape
-                // change signals and balances shape references. 1AF0A40 independently
-                // passes world/body-id/shape. Do not write body->shape directly.
+                // FO4VR 153AC70 swaps body+0x48, rebuilds caches/bounds, and updates shape refcounts.
                 const auto address = REL::Offset(0x153AC70).address();
                 constexpr std::array<std::uint8_t, 10> expected{ 0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x6C, 0x24,
                     0x20 };
                 std::array<std::uint8_t, 10> actual{};
-                // 153AC70 and 153FF80 both retain/release body shapes when this
-                // native mode is enabled (the unpacked image initializes it to 1).
-                // That retained reference covers native teardown after world loss.
                 std::uint8_t referenceManaged{};
                 if (!native_object_placement::available() ||
                     !native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(address), actual.data(),
@@ -71,7 +60,6 @@ namespace rock
 
             explicit WriteScope(RE::hknpWorld* value) : world(value)
             {
-                // These two entries are validated by native_object_placement::available.
                 reinterpret_cast<void (*)(RE::hknpWorld*)>(REL::Offset(0x1DF5FB0).address())(world);
             }
 
@@ -81,21 +69,13 @@ namespace rock
         using weapon_rest_support::parkingSurface;
         using weapon_rest_support::sameSurfacePose;
 
-        // Meshes the loose extractor would turn into hulls that no covered node
-        // owns. First-person and world models can split one part differently,
-        // so name matching alone cannot prove the dropped weapon is covered.
-        // Mirrors the extractor's admission: visible TriShapes that are not effect
-        // geometry and are large enough for a hull.
         std::size_t countUncoveredMeshes(RE::NiAVObject* root, const std::vector<const RE::NiAVObject*>& covered,
             std::string& firstNames)
         {
-            // Every point lies inside the bound sphere, so a hull diagonal is at
-            // most sqrt(3) times its diameter.
             constexpr float kMaxDiagonalPerDiameter = 1.7320508f;
             int budget = 4096;
             std::size_t uncovered = 0;
             const auto visit = [&](auto&& self, RE::NiAVObject* node, bool coveredAbove, unsigned depth) -> void {
-                // A Toggle Drop presentation culls the root itself; that is not an absent part.
                 if (!node || --budget < 0 || depth > 15 || (node != root && node->GetAppCulled()))
                     return;
                 const bool isCovered = coveredAbove || std::find(covered.begin(), covered.end(), node) != covered.end();
@@ -116,7 +96,6 @@ namespace rock
                 }
             };
             visit(visit, root, false, 0);
-            // An exhausted budget cannot prove coverage.
             return budget < 0 ? uncovered + 1 : uncovered;
         }
     }
@@ -158,9 +137,6 @@ namespace rock
         std::size_t nextSource{}, nextMapping{}, nextCompound{}, primaryBody{};
         bool scanned{}, installed{}, frozen{}, parked{}, scriptStarted{}, failed{}, nativeOnly{};
         bool held{}, supported{}, stationary{};
-        // A loose item model reference (WeaponParts 2.1), admitted by the
-        // Weapons pool: it keeps its generated shapes like a consumer's item
-        // state for as long as its model stays registered and shown.
         bool itemModel{};
         unsigned parkingStage{};
         float unsettledSeconds{};
@@ -170,8 +146,6 @@ namespace rock
         double maxPreparationSliceMs{};
         const char* phase{ "Preparing" };
 
-        // Consumer-described references keep their generated shapes while
-        // they rest instead of returning to native collision.
         bool stateful() const
         {
             return itemModel ? loose_item_model::presents(ref->formID) : loose_weapon_state::owns(ref->formID);
@@ -210,7 +184,6 @@ namespace rock
             out.column2 = { local.rotate.entry[2][0], local.rotate.entry[2][1], local.rotate.entry[2][2], 0 };
             out.translation = { local.translate.x * gameToHavokScale(), local.translate.y * gameToHavokScale(),
                 local.translate.z * gameToHavokScale(), 1 };
-            // Source scale is already baked into the generated convex geometry.
             return true;
         }
 
@@ -257,9 +230,7 @@ namespace rock
                         return false;
                     }
                     RE::NiTransform bodyWorld;
-                    // A multipart weapon can have many differently oriented BODY
-                    // frames sharing one MOTION/COM. Shapes belong to the individual
-                    // BODY frame; the generic live resolver deliberately chooses COM.
+                    // Use BODY frame (not MOTION/COM): multipart shapes belong to individual BODY frames.
                     if (!havok_runtime::tryGetBodyArrayWorldTransform(world, RE::hknpBodyId{ record.bodyId },
                             bodyWorld)) {
                         failed = true;
@@ -330,8 +301,6 @@ namespace rock
 
         bool prepare(const PhysicsFrameContext&)
         {
-            // The transition's root cull is not an absent part. Child culls still
-            // exclude missing magazines and payload during geometry extraction.
             struct RootVisibility
             {
                 RE::NiAVObject* root;
@@ -366,7 +335,7 @@ namespace rock
                 if (!builder->advanceSourcePreparation(loose_weapon_collision_policy::kPreparationSliceMilliseconds) &&
                     !builder->_sources.preparation)
                     failed = true;
-                return false; // Extraction and native hull building never share a slice.
+                return false;
             }
             if (prep.sources.empty()) {
                 failed = true;
@@ -385,7 +354,7 @@ namespace rock
                 sources.push_back({ std::move(shape), RE::NiPointer<RE::NiAVObject>{ input.sourceRoot },
                     input.sourceLocalCenterGame });
                 ++nextSource;
-                return false; // One source (at most eight convex children) per frame.
+                return false;
             }
             phase = "Preparing: body compounds";
             if (nextMapping < sources.size()) {
@@ -406,16 +375,12 @@ namespace rock
                     failed = true;
                     return false;
                 }
-                return false; // Bound compound construction independently of extraction.
+                return false;
             }
             builder.reset();
             return true;
         }
 
-        // Assign each mesh to its closest native collision ancestor. Remaining
-        // meshes belong to the shallowest collision owner in the same reference.
-        // Empty auxiliary bodies retain their native identity but lose contacts
-        // through an owned suppression lease until the original set is restored.
         bool selectPrimaryBody()
         {
             unsigned primaryDepth = UINT_MAX;
@@ -463,8 +428,6 @@ namespace rock
             return body.generated.create(children);
         }
 
-        // Equipped drop: take the equipped hulls instead of extracting the mesh.
-        // Only compound assembly remains, so it completes in the adopting call.
         const char* inherit(DroppedWeaponCollision& collision)
         {
             if (collision.parts.empty())
@@ -473,15 +436,11 @@ namespace rock
             for (auto& part : collision.parts) {
                 auto* node = DroppedWeaponCollision::resolvePath(root.get(), part.path);
                 if (!node) {
-                    // First-person-only geometry (e.g. a third scope segment)
-                    // has no mesh in the world model, so it needs no collision.
                     ROCK_LOG_INFO(Weapon, "Dropped weapon hull part absent from world model ref={:08X} root='{}' {}",
                         ref->formID, root->name.c_str() ? root->name.c_str() : "",
                         DroppedWeaponCollision::describeUnresolved(root.get(), part.path));
                     continue;
                 }
-                // The hull bakes the equipped source's world scale; the loose
-                // pose applies none. A different dropped scale needs a rebuild.
                 const float scale = node->world.scale;
                 if (!std::isfinite(scale) ||
                     std::abs(scale - part.sourceWorldScale) >
@@ -532,8 +491,6 @@ namespace rock
                         kContactFlagMode, reinterpret_cast<std::uintptr_t>(this));
                     if (!body.flagLease)
                         return false;
-                    // A very short grab can release a previously sleeping object.
-                    // Wake once so its supported-rest witness is refreshed.
                     (void)physics_recursive_wrappers::activateBody(world, body.id);
                 }
                 installed = true;
@@ -551,8 +508,6 @@ namespace rock
                         return false;
                 }
             }
-            // Publish collision only after every replacement shape is installed.
-            // Unmapped native bodies remain suppressed until final restoration.
             for (auto& body : bodies)
                 if (body.changed && body.suppressed) {
                     const auto lease = collision_suppression_registry::globalCollisionSuppressionRegistry().release(
@@ -561,9 +516,6 @@ namespace rock
                         return false;
                     body.suppressed = false;
                 }
-            // Read the final native state, not merely the requested filter value.
-            // These per-body receipts distinguish missing discovery from a failed
-            // shape replacement or a suppression write that did not stick.
             for (const auto& body : bodies) {
                 const auto live = havok_runtime::snapshotBody(world, RE::hknpBodyId{ body.id });
                 const bool verified = live.valid && live.body && current(body) &&
@@ -588,7 +540,6 @@ namespace rock
             WriteScope lock(world);
             bool restored = true;
             for (auto& body : bodies) {
-                // Recycled IDs and replaced scenes never authorize writes.
                 if (!current(body, false)) {
                     body.changed = false;
                     body.suppressed = false;
@@ -708,8 +659,6 @@ namespace rock
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::LooseWeaponCollision);
         const bool admitWeapons = _pool == Pool::Weapons;
         loose_weapon_state::restoreWithdrawn();
-        // Drops whose native bodies published after placement adopt here, ahead
-        // of held admission, so a regrab never extracts the mesh again.
         for (auto& dropped : _dropped)
             if (dropped.handle) {
                 const auto ref = dropped.handle.get();
@@ -717,8 +666,6 @@ namespace rock
                     dropped = {};
                     continue;
                 }
-                // Each retry rescans the reference. A body the engine never links
-                // to its scene node would otherwise keep that scan running forever.
                 if (std::isfinite(frame.deltaSeconds) && frame.deltaSeconds > 0)
                     dropped.waitedSeconds += std::min(frame.deltaSeconds, .1f);
                 if (dropped.waitedSeconds >= kDroppedAdoptionWindowSeconds) {
@@ -738,9 +685,6 @@ namespace rock
                         "Dropped weapon collision adoption failed ref={:08X}; native collision retained", ref->formID);
                 }
             }
-        // Retained parked shapes follow their live reference/model identity only.
-        // Regrab reuses the same prepared body set rather than briefly restoring
-        // an absent magazine's original collision.
         for (auto& parked : _parked)
             if (parked) {
                 const bool current = parked->world == frame.hknpWorld && parked->ref->Get3D() == parked->root.get() &&
@@ -775,8 +719,6 @@ namespace rock
         for (std::size_t i = 0; i < _slots.size(); ++i) {
             auto& slot = _slots[i];
             try {
-                // A quick-drop native watcher hands back to fresh shape preparation
-                // on regrab. Never keep a second owner for the same reference.
                 if (slot._state && !slot._state->stateful() &&
                     (slot._state->frozen || (admitWeapons && slot._state->nativeOnly)) &&
                     (slot._state->ref.get() == right || slot._state->ref.get() == left)) {
@@ -811,8 +753,6 @@ namespace rock
             }
         }
         std::array<std::uint32_t, 256> requested{};
-        // Consumer item states first, then loose item model references: both
-        // get generated collision whether held or not.
         const auto itemStates = admitWeapons ? loose_weapon_state::references(requested) : 0;
         const auto requestCount = itemStates +
             (admitWeapons ? loose_item_model::references(std::span(requested).subspan(itemStates)) : 0);
@@ -830,8 +770,6 @@ namespace rock
             if (candidate >= 2 && candidate < itemStates + 2) {
                 auto mutation = gate.pauseForMutation();
                 const bool wasReady = loose_weapon_state::owns(ref->formID);
-                // Revisit pending descriptions before the existing-slot shortcut:
-                // the engine can finish attachments on the same dummy root later.
                 if (!loose_weapon_state::apply(ref, ref->Get3D()))
                     continue;
                 if (!wasReady) {
@@ -929,8 +867,6 @@ namespace rock
             free->clear(frame.hknpWorld);
             return NativeRest::Unavailable;
         }
-        // A native saved keyframed object needs neither reactivation nor another
-        // contact watcher. This is also the save/load restoration path.
         if (!dynamic && state.nativeOnly) {
             free->clear(frame.hknpWorld);
             return NativeRest::Resting;
@@ -949,7 +885,6 @@ namespace rock
     {
         if (!frame.worldReady || !frame.hknpWorld || frame.menuBlocked || !ref->Get3D())
             return false;
-        // A regrab may already have given this reference its own owner.
         const auto owned = [&](const auto& state) { return state && state->ref.get() == ref; };
         if (std::any_of(_parked.begin(), _parked.end(), owned) ||
             std::any_of(_slots.begin(), _slots.end(), [&](const Slot& slot) { return owned(slot._state); }))
@@ -994,8 +929,6 @@ namespace rock
             ROCK_LOG_WARN(Weapon,
                 "Dropped weapon collision install failed ref={:08X} stage={}; restoring native collision", ref->formID,
                 state->phase);
-            // A partial change that cannot be undone now stays owned; the slot
-            // update retries restoration before releasing it.
             if (!state->restore()) {
                 state->failed = true;
                 state->phase = "Restore pending";
@@ -1164,8 +1097,6 @@ namespace rock
 
     void LooseWeaponCollision::Slot::clear(RE::hknpWorld* liveWorld)
     {
-        // Close admission before advancing the generation. A callback must never
-        // label the outgoing body's witness with the next owner's generation.
         _world.store(nullptr);
         _count.store(0);
         _generation.fetch_add(1, std::memory_order_acq_rel);
@@ -1219,8 +1150,6 @@ namespace rock
         state.held = right == state.ref.get() || left == state.ref.get();
         if (!state.installed) {
             if (!state.held && !state.nativeOnly && !state.stateful()) {
-                // A quick release must regain collision before it can fall. Keep
-                // this exact reference's rest watcher even if geometry is unfinished.
                 auto mutation = gate.pauseForMutation();
                 if (!state.restore()) {
                     state.failed = true;
@@ -1248,8 +1177,6 @@ namespace rock
             if (!prepared)
                 return;
         }
-        // Geometry preparation above yields within its existing work budget and
-        // never pauses physics callbacks. Only live native mutations need the gate.
         {
             auto mutation = gate.pauseForMutation();
             if (!state.installed) {
@@ -1275,7 +1202,7 @@ namespace rock
         if (state.held) {
             state.parking.update(true, false, false, frame.deltaSeconds);
             state.phase = "Generated: held";
-            return; // Held weapons need no second body scan or rest-pose math.
+            return;
         }
         state.supported = false;
         state.stationary = true;
@@ -1292,10 +1219,6 @@ namespace rock
                     break;
                 }
                 const auto pose = havok_runtime::bodyArrayWorldTransform(*live.body);
-                // Anchor the entire interval. Comparing only adjacent frames lets
-                // a slowly sliding weapon accumulate a full interval of false rest.
-                // Instantaneous solver velocity is not a rest veto: ground jitter
-                // may have a high short-lived speed but stay within this envelope.
                 if (state.parking.supportedRestSeconds == 0)
                     body.restPose = pose;
                 const auto delta = loose_weapon_collision_policy::poseDelta(pose, body.restPose, gameToHavokScale());

@@ -1,5 +1,3 @@
-// Finds the exact equipped weapon instance in the scene and reads or sets its
-// local visibility through the native culling call.
 #include "physics-interaction/weapon/equip/EquippedWeaponVisualState.h"
 
 #include "RE/NetImmerse/NiAVObject.h"
@@ -142,10 +140,6 @@ namespace rock::equipped_weapon_visual_state
 
     namespace
     {
-        // Recent visibility writes for the weapon visibility trace. Callers run
-        // on the frame thread and the provider API's game thread; each field is
-        // atomic and an entry is published by its node last, so a reader sees
-        // a whole entry unless two writers race on one slot.
         struct WriteRecord
         {
             std::atomic<std::uintptr_t> node{ 0 };
@@ -192,11 +186,7 @@ namespace rock::equipped_weapon_visual_state
             return;
         }
         recordWrite(node, visible, site);
-        // Native VR SetAppCulled also dirties geometry caches on the node and
-        // its ancestors. A raw bit change can leave a dropped weapon's cached
-        // geometry empty after the temporary presentation root is restored.
-        // 141C23380 sets bit 29; BSFadeNode updates at 1427A8D1C/1427A8DE0
-        // consume it. Call directly: VR uses vslot 30, not the header's 2D.
+        // Direct FO4VR SetAppCulled (0x1C23380, vslot 30): also dirties ancestor geometry caches.
         static REL::Relocation<void (*)(RE::NiAVObject*, bool)> setCull{ REL::Offset(0x1C23380) };
         setCull(node, !visible);
     }

@@ -26,8 +26,7 @@ namespace rock::native_weapon_animation_audio
         const auto separator = path.find_last_of("/\\");
         if (separator != std::string_view::npos)
             path.remove_prefix(separator + 1);
-        // The live graph reports HKT clip names even for resolved HKX assets;
-        // its 1HM transition also uses EquipFast without the WPN prefix.
+        // Live graph reports .hkt even for .hkx assets.
         if (path.size() < 4)
             return false;
         const auto extension = path.substr(path.size() - 4);
@@ -39,7 +38,5 @@ namespace rock::native_weapon_animation_audio
         return equalName(path, "Equip") || equalName(path, "EquipFast") || equalName(path, "UnEquip");
     }
 
-    // Filter the external sound notification copy, after Havok has queued it.
-    // The original behavior events and their payload ownership remain native.
     [[nodiscard]] bool install() noexcept;
 }

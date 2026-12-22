@@ -1,5 +1,3 @@
-// Holding-grip pose math, including the weapon's mirror plane, which turns a
-// right-hand grip into the matching left-hand grip.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -86,8 +84,6 @@ namespace rock::holding_grip_math
 
     inline Pose finger(Pose p) { return reflected(p, 2); }
 
-    // Broad longitudinal surfaces dominate small asymmetric controls. Median
-    // weighting avoids moving the plane toward a single side attachment.
     struct PlaneEvidence
     {
         float center{}, weight{};
@@ -102,10 +98,7 @@ namespace rock::holding_grip_math
         return { (low[axis] + high[axis]) * .5f, weight };
     }
 
-    // The weapon-local plane a left seat mirrors across. A firearm mirrors its
-    // lateral X. Melee models carry the edge, head or striking face on X and the
-    // flat side on Z (knife, machete, axe, knuckles), so they mirror Z; mirroring
-    // X would turn the edge to the back.
+    // Firearms mirror X; melee models carry edge on X and flat side on Z, so mirror Z.
     struct MirrorPlane
     {
         int axis{ 0 };
@@ -115,8 +108,6 @@ namespace rock::holding_grip_math
 
     inline int mirrorAxis(bool melee) { return melee ? 2 : 0; }
 
-    // One model's geometry plane on each mirror axis. The holder's weapon kind
-    // picks the axis, so a seat never waits for generated collision to decide it.
     struct MirrorOffsets
     {
         float x{ 0 }, z{ 0 };
@@ -141,10 +132,6 @@ namespace rock::holding_grip_math
         return 0;
     }
 
-    // Mirror the weapon-local plane axis and hand-local Z together. Both
-    // reflections produce a proper wrist rotation; mirrored finger locals then
-    // preserve every contact. Controller bases belong to weapon aiming, not this
-    // authored mesh relation.
     inline Pose mirroredHandSeat(Pose right, MirrorPlane plane = {})
     {
         right.t[plane.axis] = 2 * plane.offset - right.t[plane.axis];

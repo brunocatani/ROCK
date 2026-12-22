@@ -1,5 +1,3 @@
-// Replays the provider part-drive writes for one frame without touching native
-// nodes, so readers see the driven part poses.
 #pragma once
 #include <array>
 #include "RE/NetImmerse/NiNode.h"
@@ -7,8 +5,6 @@
 
 namespace rock::weapon_drive_pose
 {
-    // Frame-local read-only replay of the same ordered writes as the driver.
-    // Native locals remain untouched. Borrowed nodes never survive this frame.
     template <class Node, std::size_t Capacity = 64>
     class Frame
     {

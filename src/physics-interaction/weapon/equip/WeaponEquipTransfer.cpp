@@ -1,6 +1,3 @@
-// Native inventory operations for weapons: equip an inventory stack or a held
-// world reference, unequip by equipment index, promote the second weapon to
-// primary, and drop the equipped weapon into the world.
 #include "physics-interaction/weapon/equip/WeaponEquipTransfer.h"
 #include "physics-interaction/weapon/equip/EquipPickupScope.h"
 #include "physics-interaction/weapon/equip/WeaponTransitionAnimationAcceleration.h"
@@ -43,8 +40,7 @@ namespace rock::weapon_equip_transfer
         {
             if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
                 return nullptr;
-            // VR raw witnesses: 140E70280 builds the synchronous request to
-            // 140E745F0; caller 1409CB31F supplies the same stack/slot ABI.
+            // FO4VR 1.2.72: 140E70280 -> 140E745F0.
             constexpr std::array<std::uint8_t, 15> expected{
                 0x48,
                 0x8B,
@@ -80,10 +76,7 @@ namespace rock::weapon_equip_transfer
             std::uintptr_t stackAddress = 0;
             RE::BSTSmartPointer<RE::TBO_InstanceData> instanceData{};
             const RE::BGSEquipSlot* equipSlot = nullptr;
-            // Worn bits on a stack of identical copies; the unworn copies are
-            // equipped only after separateWornCopy splits one off.
             std::uint32_t wornCopies = 0;
-            // ExtraUniqueID of a separated copy; 0 for an untagged stack.
             std::uint16_t uniqueID = 0;
         };
 
@@ -96,23 +89,7 @@ namespace rock::weapon_equip_transfer
             return tag ? tag->uniqueID : 0;
         }
 
-        /*
-         * Identical copies of one base weapon share a stack unless their extra
-         * data differs. FO4VR 1.2.72 raw disassembly:
-         * - 1401AFD00, the merge pass after every stack write, joins stacks
-         *   whose flags match outside the worn bits (mask 0xFFE8) and whose
-         *   extra lists compare equal (140083380), ORing their worn bits.
-         * - ExtraInstanceData always compares equal (1400809A0); ExtraUniqueID
-         *   compares its id and base (1400C3210).
-         * Worn state therefore never keeps two copies apart: a picked-up copy
-         * joins the worn stack, and equipping that stack into the other hand
-         * leaves no stack worn by that hand. Papyrus' HandlePolicy separates
-         * one item the way used here: GetNextUniqueID (1403E3A10), then a
-         * splitting stack write (1403E3700 -> 1401B0510 -> 1401B0690) that tags
-         * the split copy (SetUniqueID 140098880, base = container form). The
-         * tag is saved, so the copies stay two stacks after a reload. The
-         * Pip-Boy ignores the tag; its rows follow native_pipboy_worn_rows.
-         */
+        // Stack merge (1401AFD00) ignores worn bits; tag split copy with ExtraUniqueID (140098880) so identical copies stay separate.
         using NextUniqueID = std::uint16_t (*)(RE::TESObjectREFR*);
         using SetUniqueID = void (*)(RE::ExtraDataList*, std::uint16_t, std::uint32_t);
         using ItemFilter = bool (*)(RE::TESBoundObject*, RE::TESBoundObject*);
@@ -156,14 +133,11 @@ namespace rock::weapon_equip_transfer
                 transferEquippedToSplitStack = false;
             }
 
-            // 1401B0690 passes the split copy: count 1, a fresh extra list and
-            // a copy of every flag, worn bits included.
             void WriteDataImpl(RE::TESBoundObject&, RE::BGSInventoryItem::Stack& stack) override
             {
                 if (stack.count != 1 || !stack.extra)
                     return;
                 _set(stack.extra.get(), _id, _base);
-                // Unworn until the engine's equip marks it.
                 using Flag = RE::BGSInventoryItem::Stack::Flag;
                 stack.flags.reset(Flag::kSlotIndex1, Flag::kSlotIndex2, Flag::kSlotIndex3, Flag::kInvShouldEquip);
                 written = true;
@@ -177,14 +151,7 @@ namespace rock::weapon_equip_transfer
             std::uint32_t _base;
         };
 
-        /*
-         * The stack write (1401B4850 -> 1401B0510) sends no
-         * BGSInventoryListEvent, and the Pip-Boy rebuilds an item's rows only
-         * on one: PipboyInventoryData's sink (140C20410, registered on the
-         * player's list by 1403E3650) rebuilds every row of the event's item
-         * for kAddStack/kChangedStack (140C24040). It drops events whose owner
-         * is not the player's handle, the list's own owner (+74).
-         */
+        // Stack write (1401B0510) skips BGSInventoryListEvent; emit manually so Pip-Boy rebuilds rows.
         void notifyStackChanged(RE::PlayerCharacter* player, RE::TESObjectWEAP* weapon, const std::uint32_t stackID,
             const std::uint32_t count) noexcept
         {
@@ -197,11 +164,6 @@ namespace rock::weapon_equip_transfer
             player->inventoryList->Notify(event);
         }
 
-        // Splits one unworn copy, tagged with `id` (0 takes a new unique ID),
-        // off a worn stack and returns it re-resolved: the merge pass reorders
-        // the chain and joins copies split with one id into one stack. Then
-        // refreshes the item's Pip-Boy rows. A thread that may write the
-        // player's inventory; the inventory lock must not be held.
         [[nodiscard]] InventoryWeaponStack separateWornCopy(RE::PlayerCharacter* player, RE::TESObjectWEAP* weapon,
             const InventoryWeaponStack& worn, std::uint16_t id = 0) noexcept
         {
@@ -424,8 +386,6 @@ namespace rock::weapon_equip_transfer
                         .count = stack->GetCount(),
                         .stackAddress = reinterpret_cast<std::uintptr_t>(stack),
                         .instanceData = instanceData,
-                        // Unequip the actual native hand, not the authored
-                        // BothHands slot which can include the surviving gun.
                         .equipSlot = equipped.equipSlot,
                         .wornCopies = wornCopies(*stack),
                         .uniqueID = uniqueID(*stack),
@@ -446,8 +406,6 @@ namespace rock::weapon_equip_transfer
             return fallback;
         }
 
-        // The stack now holding an unequipped copy: same instance data and the
-        // same separation tag. Unequip can merge it into an identical stack.
         [[nodiscard]] std::optional<std::uint32_t> findUnwornCopy(RE::PlayerCharacter* player,
             RE::TESObjectWEAP* weapon, const RE::TBO_InstanceData* instanceData, const std::uint16_t tag) noexcept
         {
@@ -469,8 +427,6 @@ namespace rock::weapon_equip_transfer
             return std::nullopt;
         }
 
-        // The row of the stack at `reference`, grouped exactly as the Pip-Boy
-        // groups it (native_pipboy_worn_rows). Takes the inventory read lock.
         [[nodiscard]] PipboyRowCopies rowCopiesAt(RE::PlayerCharacter* player, RE::TESObjectWEAP* weapon,
             const std::uintptr_t reference) noexcept
         {
@@ -510,8 +466,6 @@ namespace rock::weapon_equip_transfer
             const InventoryWeaponStack& selected, held_weapon_instant_transition::RequestReason reason,
             EquipResult result, const bool secondary = false, const bool secondaryLeft = false) noexcept
         {
-            // A worn stack holds this copy together with the worn one(s);
-            // equipping it as a whole would hand both hands one stack.
             InventoryWeaponStack separated{};
             if (selected.wornCopies) {
                 if (selected.count > selected.wornCopies)
@@ -530,19 +484,11 @@ namespace rock::weapon_equip_transfer
             result.requestedInstanceData = reinterpret_cast<std::uintptr_t>(stack.instanceData.get());
             RE::BGSObjectInstance objectInstance(result.weapon, stack.instanceData.get());
             const std::uint32_t index = secondary ? 1u : 0u;
-            // A native restore would put a replaced weapon back over this one.
             if (!native_one_hand_restore::disabled()) {
                 result.reason = EquipReason::OneHandRestoreActive;
                 return result;
             }
 
-            /*
-             * The native wrapper owns one immediate manager call and suppresses
-             * only the verified sheathe/draw action submissions made inside that
-             * synchronous transaction. A queued retry cannot rescue an immediate
-             * validation failure and would escape the scoped interceptor, so it is
-             * deliberately unsupported here.
-             */
             struct ImmediateEquip
             {
                 held_weapon_instant_transition::ImmediateEquipInput input;
@@ -557,8 +503,6 @@ namespace rock::weapon_equip_transfer
                          } };
 
             if (secondary) {
-                // The second weapon is constructed on the LeftHand leaf
-                // (index 1) in the acting hand; the primary stays equipped.
                 (void)native_hand_equipment::equipIntoSecondary(
                     player, result.weapon, stack.instanceData.get(), secondaryLeft,
                     [](const RE::BGSEquipSlot* slot, void* context) {
@@ -614,7 +558,6 @@ namespace rock::weapon_equip_transfer
                 result.reason = EquipReason::EquippedStackMismatch;
                 return result;
             }
-            // The equipped copy keeps its own stack and Pip-Boy row.
             separateSpareCopiesFromWornStacks();
             result.success = true;
             result.reason = EquipReason::ActivateRefThenInstantEquip;
@@ -801,13 +744,7 @@ namespace rock::weapon_equip_transfer
         const auto equippedBeforeTransfer = readEquippedWeaponSnapshot();
         result.previousEquippedFormID = equippedBeforeTransfer.weapon ? equippedBeforeTransfer.weapon->GetFormID() : 0;
         result.previousEquippedInstanceData = reinterpret_cast<std::uintptr_t>(equippedBeforeTransfer.instanceData);
-        /*
-         * Capture the loose 3D before ActivateRef. The pickup path detaches it
-         * from the scene graph synchronously inside this call (DetachHavok +
-         * Set3D(nullptr) via the inline-processed remove task),
-         * but that teardown only releases the ref's own ownership — this
-         * NiPointer keeps the assembled model alive for the visual bridge.
-         */
+        // Retain loose 3D before ActivateRef detaches and releases the ref's handle.
         result.detachedWorldModel.reset(heldRef->Get3D());
         trigger_equip_readiness_trace::parts(result.detachedWorldModel.get(), 0);
         trigger_equip_readiness_trace::stage("before-activate-ref");
@@ -821,14 +758,7 @@ namespace rock::weapon_equip_transfer
             return result;
         }
         result.transferredToInventory = true;
-        /*
-         * ActivateRef has synchronously acquired the item for player
-         * inventory. Drop ROCK's last TESObjectREFR lease before stack lookup,
-         * EquipObject, draw actions, or visual-bridge setup. Retaining the
-         * consumed world reference into those stages can postpone Bethesda's
-         * pickup teardown and leave the inventory stack equipped without a
-         * durable first-person scene instance.
-         */
+        // Release TESObjectREFR before stack lookup/EquipObject so pickup teardown completes.
         result.untransferredRef.reset();
         trigger_equip_readiness_trace::stage("world-ref-lease-released");
 
@@ -875,7 +805,6 @@ namespace rock::weapon_equip_transfer
             auto stack = entry.stackData;
             for (std::uint32_t i = 0; stack && i < stackIndex; ++i)
                 stack = stack->nextStack;
-            // A worn stack offers its unworn identical copies.
             if (!stack || !hasUnwornCopy(*stack))
                 return {};
             RE::BSTSmartPointer<RE::TBO_InstanceData> instance{};
@@ -963,8 +892,6 @@ namespace rock::weapon_equip_transfer
         const bool instanceMatch = stack.instanceData.get() == equipped.instanceData;
         if (!stack.found || !stack.equipSlot || !stack.count || !unequip || !instanceMatch ||
             !native_one_hand_restore::disabled()) {
-            // Identical-copy drops fail here without a native call (observed
-            // at runtime); name the failing precondition.
             ROCK_LOG_WARN(Weapon,
                 "Equipped index unequip refused index={} form={:08X} stackFound={} slot={} count={} unequip={} "
                 "instanceMatch={} stackInstance={:#x} equippedInstance={:#x}",
@@ -972,7 +899,6 @@ namespace rock::weapon_equip_transfer
                 reinterpret_cast<std::uintptr_t>(stack.instanceData.get()), instanceData);
             return false;
         }
-        // The stack's actual hand leaf, so the other index's weapon is untouched.
         RE::BGSObjectInstance object(equipped.weapon, stack.instanceData.get());
 
         struct Call
@@ -991,28 +917,11 @@ namespace rock::weapon_equip_transfer
             c.accepted =
                 c.unequip(c.manager, c.player, c.object, 1, c.slot, c.stackID, false, true, false, true, nullptr);
         };
-        // A weapon that stays at the other index stays drawn: the native
-        // unequip's sheathe would refuse its fire and hold the next equip
-        // until a native redraw ends. With nothing left the sheathe is the
-        // correct end state (the bare-fist guard expects it).
         const bool keepsOther = index <= 1 && readEquippedWeaponSnapshot(1 - index).weapon != nullptr;
         const auto stateBefore = f4vr::getNativeWeaponState(player);
-        // The equip executor's weapon hide runs after this weapon has left the
-        // equipment list, so it would blank only the one that stays.
         std::optional<native_equipped_model_lifetime::SurvivorVisibleScope> survivor;
         if (keepsOther)
             survivor.emplace();
-        /*
-         * With nothing left the native put-away is the correct end state, but
-         * its UnEquip clip runs about a second and every equip waits for a
-         * settled state (held_weapon_equip_state_policy::canBeginEquip): a
-         * draw right after a holster sat that second out. Its clip runs at
-         * the same accelerated rate as ROCK's draws, so the state settles
-         * within a frame or two and the native transition stays intact. The
-         * native sheathe starts the clip inside the unequip, so the lease is
-         * armed first, as ROCK's draws arm before the native draw (armed
-         * after, it saw no clip at runtime, registeredClips=0).
-         */
         using AccelerationResult = weapon_transition_animation_acceleration::RequestResult;
         auto putAway = AccelerationResult::MissingInput;
         if (!keepsOther &&
@@ -1026,8 +935,6 @@ namespace rock::weapon_equip_transfer
         held_weapon_instant_transition::KeptDrawnUnequipResult kept{};
         if (keepsOther)
             kept = held_weapon_instant_transition::unequipKeepingDrawn(player, run, &call);
-        // Without the startup capability (or inside another ROCK equip
-        // transaction, which owns its sheathe) the unequip stays native.
         if (!keepsOther || kept.code == held_weapon_instant_transition::ImmediateEquipCode::CapabilityUnavailable ||
             kept.code == held_weapon_instant_transition::ImmediateEquipCode::NestedScope ||
             kept.code == held_weapon_instant_transition::ImmediateEquipCode::MissingInput) {
@@ -1038,7 +945,6 @@ namespace rock::weapon_equip_transfer
         const auto sheathesSuppressed = held_weapon_instant_transition_policy::actionCount(kept.actionTrace,
             held_weapon_instant_transition_policy::NativeAction::Sheathe);
         const auto stateAfter = f4vr::getNativeWeaponState(player);
-        // An unequip that started no put-away leaves no lease behind.
         if (putAway == AccelerationResult::Armed &&
             stateAfter != static_cast<std::uint32_t>(held_weapon_equip_state_policy::NativeWeaponState::Sheathing)) {
             weapon_transition_animation_acceleration::cancel("unequip-started-no-put-away");
@@ -1074,7 +980,6 @@ namespace rock::weapon_equip_transfer
             result.reason = EquipReason::EquippedStackMismatch;
             return result;
         }
-        // The now unequipped stack holding this exact instance.
         std::uint32_t stackIndex = weapon_inventory_stack_selection_policy::kMaximumObservedStacks;
         {
             const RE::BSAutoReadLock lock{ player->inventoryList->rwLock };
@@ -1142,8 +1047,6 @@ namespace rock::weapon_equip_transfer
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->inventoryList)
             return;
-        // Each split moves one copy (1401B0690); the bound only guards a
-        // corrupt count, no real stack reaches it.
         constexpr std::uint32_t kMaximumSplits = 256;
         for (std::uint32_t index = 0; index < 2; ++index) {
             const auto equipped = readEquippedWeaponSnapshot(index);
@@ -1201,7 +1104,6 @@ namespace rock::weapon_equip_transfer
             return result;
         }
 
-        // Validate the duplicate-release capability before removing anything.
         auto* equipManager = RE::ActorEquipManager::GetSingleton();
         const auto unequip = validatedUnequipObject();
         if (!equipManager || !unequip || !stack.equipSlot) {
@@ -1209,15 +1111,7 @@ namespace rock::weapon_equip_transfer
             return result;
         }
 
-        /*
-         * Removing a worn copy keeps the actor equipped when an equivalent copy
-         * remains: 1403E1A90 tests the other stacks with 1401AD9A0, whose
-         * filter 1400A2F40 compares only health, charge, mods, cannot-wear,
-         * poison, name, enchantment, instance data and mod rank, never
-         * ExtraUniqueID. With the same base in the other hand, removal hands
-         * this hand's equipment to that copy. Unequip this exact copy first so
-         * removal sees it unworn and leaves the other hand alone.
-         */
+        // RemoveItem ignores ExtraUniqueID when keeping an equivalent stack worn; unequip first so the other hand stays untouched.
         std::uint32_t removeStackID = stack.stackID;
         if (input.index <= 1 && readEquippedWeaponSnapshot(1 - input.index).weapon == equipped.weapon) {
             bool unequipped = false;
@@ -1256,13 +1150,11 @@ namespace rock::weapon_equip_transfer
         }
         removeData.stackData.push_back(removeStackID);
 
-        // Removal unequips; a native restore would equip another weapon.
         if (!native_one_hand_restore::disabled()) {
             result.reason = DropReason::OneHandRestoreActive;
             return result;
         }
         {
-            // The other index's weapon stays; keep it rendered through removal.
             std::optional<native_equipped_model_lifetime::SurvivorVisibleScope> survivor;
             if (input.index <= 1 && readEquippedWeaponSnapshot(1 - input.index).weapon)
                 survivor.emplace();
@@ -1271,16 +1163,9 @@ namespace rock::weapon_equip_transfer
         const auto equippedAfterDrop = readEquippedWeaponSnapshot(input.index);
         bool duplicateUnequipAccepted = false;
         if (result.handle && equippedAfterDrop.weapon == equipped.weapon) {
-            // RemoveItem (1403E1C80/1403E1DC7) skips unequip for a partial
-            // stack, or an equivalent surviving stack. Drop the original
-            // equipped stack first: unequipping first can merge/reorder its
-            // extra data. Then resolve only the surviving equipped copy;
-            // never reuse the pre-removal stack index for this second call.
+            // RemoveItem (1403E1C80) skips unequip on partial/equivalent stacks; re-resolve the surviving stack.
             const auto remainingStack =
                 findEquippedWeaponStack(player, equippedAfterDrop.weapon, equippedAfterDrop.instanceData, input.index);
-            // Native removal can move equipped flags to an equivalent stack
-            // with different instance data. The selector's sole-equipped-stack
-            // witness is sufficient for unequip; this copy is never dropped.
             if (remainingStack.found && remainingStack.count != 0 && remainingStack.equipSlot) {
                 RE::BGSObjectInstance remainingObject(equippedAfterDrop.weapon, remainingStack.instanceData.get());
                 duplicateUnequipAccepted = unequip(equipManager, player, &remainingObject, 1, remainingStack.equipSlot,

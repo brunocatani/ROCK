@@ -1,5 +1,3 @@
-// Outward grip reporting: occupancy, HandGripReport, haptic events, drop
-// requests, and authored grip pose snapshots.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 namespace rock
@@ -8,9 +6,6 @@ namespace rock
         bool acquisitionPending)
     {
         _equippedGripAcquisitionPending = acquisitionPending;
-        // A session can also have been started since the previous observation.
-        // Validate that session against the item even when the observed key
-        // stayed zero; no active session can substitute for inventory identity.
         if (_session.state != TwoHandedState::Inactive &&
             (isManualOwnershipActive() || _confirmedEquippedOwnershipKey != ownershipKey) &&
             _session.equippedWeaponOwnershipKey != ownershipKey) {
@@ -61,7 +56,6 @@ namespace rock
         outReport = {};
         const bool handHasFiringRole = isFiringHand(isLeft);
         if (handHasFiringRole && isFiringGripOccupied() && !isManualOwnershipActive()) {
-            // Logical ownership does not invent a captured pose/source node.
             outReport.kind = weapon_part_grip_report_policy::HandGripKind::FiringGrip;
             outReport.active = true;
             outReport.weaponGenerationKey = _confirmedEquippedGripGenerationKey;
@@ -81,9 +75,6 @@ namespace rock
 
         outReport.active = true;
         if (kind == weapon_part_grip_report_policy::HandGripKind::FiringGrip) {
-            // In PrimaryOnly the weapon rides the FRIK-native hand attach and
-            // ROCK holds no captured hand-to-weapon frame; hasHandPartLocal
-            // stays false there by design.
             outReport.gripSequence = _session.firingGripSequence;
             outReport.weaponGenerationKey = _session.weaponGenerationKey;
             outReport.sourceRoot = reinterpret_cast<std::uintptr_t>(_session.weaponNode);
@@ -183,8 +174,6 @@ namespace rock
                 if (!tryResolveAuthoredFiringHandCanonicalForProbe(isLeft, out.handWeaponLocal, source))
                     return false;
             } else {
-                // Native carry already owns the firing hand. Its authored
-                // canonical is current even before a manual grip session exists.
                 if (_firing.rightCanonicalSource != RightFiringCanonicalSource::AuthoredAnimation)
                     return false;
                 out.handWeaponLocal = _firing.rightCanonicalHandWeaponLocal;
@@ -195,8 +184,6 @@ namespace rock
         RE::NiTransform physicalHandWorld{}, physicalDriverWorld{};
         if (!tryResolvePhysicalHandFrame(isLeft, physicalHandWorld, physicalDriverWorld))
             return false;
-        // Preserve the controller-to-weapon placement on drop, independently of
-        // the authored wrist/fingers presented by the same-frame provider.
         out.placementHandWeaponLocal =
             transform_math::composeTransforms(transform_math::invertTransform(weaponNode->world), physicalHandWorld);
         return out.valid();
@@ -222,9 +209,6 @@ namespace rock
         const auto occupied = getGripOccupancy();
         AuthoredWeaponGripPose pose{};
         const bool isLeft = equipped_weapon_drop_policy::isLeft(sourceHand);
-        // Release branches run before their normal carry solve. Finish that
-        // solve once while the grip still owns the weapon, then capture the
-        // weapon and physical hand on the same frame before native reparenting.
         const bool singleCarrier = sourceHand != equipped_weapon_drop_policy::SourceHand::None &&
             (allCarriersReleased ||
                 equipped_weapon_drop_policy::canStartAutoDrop(occupied.left.carriesWeapon(),
@@ -236,8 +220,6 @@ namespace rock
                     : _session.state == TwoHandedState::PartCarry
                     ? solvePartCarryWeaponAuthority(_session.weaponNode, dt)
                     : (!usesLeftFiringCarry() || solveLeftFiringWeaponCarry(_session.weaponNode, dt)));
-        // Both drop modes hand a newly materialized world item to the
-        // releasing hand's grab path, which needs the authored grip packet.
         const bool captureReady = releasePoseReady && captureDropGripPose(isLeft, pose);
         if (sourceHand == equipped_weapon_drop_policy::SourceHand::None || !captureReady) {
             recordGripReleaseRetained(isLeft, "auto-drop-pose-occupancy-or-zone-unavailable");
@@ -273,8 +255,7 @@ namespace rock
 
     void TwoHandedGrip::prepareEquippedWeaponDropCommit()
     {
-        // Restore native parenting before RemoveItem can replace the equipped
-        // scene. Keep the captured grip intact until the native result is known.
+        // Restore native parent before RemoveItem replaces the equipped scene.
         releaseFiringHandWeaponNodeOwnership(_session.weaponNode);
     }
 

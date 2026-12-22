@@ -1,6 +1,3 @@
-// Left-firing equipped carry: position-only carry solve, weapon node
-// ownership/reparenting, feed-forward weapon publish, and owned recoil
-// delivery.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 #include "physics-interaction/hand/TrackedHandIsolationPolicy.h"
@@ -24,13 +21,7 @@ namespace rock
                 feedForwardWeaponWorld, 0.0f)) {
             return false;
         }
-        /*
-         * Basis pre-write, not a rendered frame: the state handler publishes
-         * the final pose later this frame (the two-hand solve while both
-         * hands hold). Recording it as rendered handed the part-carry
-         * baseline the wand-aimed pose instead of the pose on screen, so the
-         * weapon jumped to it when the firing hand let go.
-         */
+        // Basis pre-write only (recordAsRendered=false); final pose publishes later this frame.
         return applyWeaponVisualAuthority(weaponNode, feedForwardWeaponWorld, 0, true, false);
     }
 
@@ -51,7 +42,6 @@ namespace rock
         if (!tryResolveLeftPositionOnlyCarryFrames(weaponNode, physicalHandWorld, presentedHandWorld, solvedWeaponWorld,
                 dt, &dampedAimCarrierWorld)) {
             _hasSolvedWeaponTransform = false;
-            // A grip start retries every frame; one line per second is enough.
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000,
                 "TwoHandedGrip: clearing left-firing carry because the physical hand, weapon aim, or authored seat is "
                 "unavailable stage={}",
@@ -63,15 +53,10 @@ namespace rock
         RE::NiTransform recoilDelta{};
         const bool recoilConsumed = consumeOwnedWeaponRecoil(recoilDelta);
         if (recoilConsumed) {
-            // The kick carries the hand with the weapon. Rebuilding the hand
-            // from the raw seat would drop a takeover's sliding seat.
             solvedWeaponWorld = transform_math::composeTransforms(recoilDelta, solvedWeaponWorld);
             presentedHandWorld = transform_math::composeTransforms(recoilDelta, presentedHandWorld);
         }
 
-        // A consumer draw continues from where the consumer showed the
-        // weapon (the published left firing aim) and the tracked hand into
-        // this seat. The left carry is always the slot-0 weapon.
         auto* equipped = f4vr::getEquippedWeaponItem();
         const std::uint32_t equippedFormId = equipped && equipped->item.object ? equipped->item.object->GetFormID() : 0;
         RE::NiTransform leftAimWorld{};
@@ -96,9 +81,7 @@ namespace rock
             recordPublishedHandWorld(true, presentedHandWorld);
         }
 
-        // The weapon is parented under LArm_Hand during left firing. Publish
-        // it after the authored wrist so the native/mirrored weapon rotation
-        // remains the final frame instead of inheriting the wrist correction.
+        // Weapon is parented under LArm_Hand; publish after hand so weapon rotation wins.
         if (!applyWeaponVisualAuthority(weaponNode, solvedWeaponWorld)) {
             _hasSolvedWeaponTransform = false;
             ROCK_LOG_WARN(Weapon,
@@ -121,7 +104,6 @@ namespace rock
         const bool left = isFiringHandLeft();
         if (!meleeWeapon || !knife_reverse_grip::reversed(left, _holdingMirrorFormID))
             return false;
-        // The melee mirror offset is the model's flat-side centre.
         outSeat = knife_reverse_grip::reverseSeat(_firing.primaryHandWeaponLocal, left, _holdingMirrorPlane.offset);
         return true;
     }
@@ -129,8 +111,6 @@ namespace rock
     bool TwoHandedGrip::tryResolveAuthoredPositionOnlySeatWorld(RE::NiTransform& outHandWorld) const
     {
         outHandWorld = {};
-        // Carry states only: on drop/holster the session will not resume,
-        // so the return keeps its physical endpoint.
         if (usesLeftFiringCarry() || _firing.rightCanonicalSource != RightFiringCanonicalSource::AuthoredAnimation ||
             (_session.state != TwoHandedState::PrimaryOnly && _session.state != TwoHandedState::Gripping) ||
             !_session.weaponNode ||
@@ -241,8 +221,6 @@ namespace rock
         RE::NiTransform physicalDriverWorld{};
         const char* physicalHandSource = "driver-relation";
         if (!tryResolvePhysicalHandFrame(true, outPhysicalHandWorld, physicalDriverWorld)) {
-            // Before the first left-hand publication, the scope-safe frame is
-            // still a valid fallback only if ROCK owns no left visual output.
             if (_firing.leftHandWorldActive)
                 return fail("physical-hand:left-published");
             if (hasVisualAuthorityForHand(true))
@@ -267,10 +245,8 @@ namespace rock
                 !frik_hand_world_authority::tryGetRawHandWorld(true, referenceHand))
                 return fail("follow-frame:raw-hand");
             if (!captureLeftFiringDampedFollowFrame(weaponNode, leftWand->world, referenceHand)) {
-                return false; // captureLeftFiringDampedFollowFrame names the failure.
+                return false;
             }
-            // Probe: the reference the carry's damping correction is measured
-            // against, and which hand basis supplied it.
             RE::NiTransform firstPersonLeftHand{};
             const bool firstPersonValid =
                 frik_visual_authority::tryGetHandWorldTransform(frik_visual_authority::Hand::Left, firstPersonLeftHand);
@@ -302,9 +278,6 @@ namespace rock
 
         RE::NiTransform leftWeaponInWand{};
         if (meleeWeapon) {
-            // A melee carry follows the left hand's own natural wrist, as the
-            // index-1 melee solve does. Mirroring the right hand's live wrist
-            // let a weapon presented in the right hand steer this one.
             RE::NiTransform naturalLeftHandWorld{}, meleeWorld{};
             if (!tryResolveNaturalWandHandOrientationFrame(true, naturalLeftHandWorld) ||
                 !weapon_aim_basis::tryResolveMeleeWorld(naturalLeftHandWorld, seat, 1.0f, meleeWorld)) {
@@ -330,19 +303,11 @@ namespace rock
 
         outWeaponWorld = left_firing_position_only_math::resolveWeaponWorldPositionOnly(dampedAimCarrierWorld,
             leftWeaponInWand, weaponNode->world, gripLocal, physicalGripTargetWorld);
-        // The support-release return eases the rendered two-hand pose into
-        // this wand-aimed pose; the authored hand rides the eased weapon.
         outWeaponWorld = resolveLeftFiringSupportReleaseReturn(outPhysicalHandWorld, outWeaponWorld,
             supportReleaseReturnAdvanceSeconds);
         outPresentedHandWorld = transform_math::composeTransforms(outWeaponWorld, seat);
-        // A firing-grip takeover continues from the pose on screen: the
-        // weapon eases into this carry while the hand slides onto the seat.
         (void)resolveFiringHandoffBlend(true, outWeaponWorld, outPresentedHandWorld);
 
-        /*
-         * Probe: the carry orientation is wandL o damping o mirror(aim). Log
-         * each factor so a rotated carry names the input that rotated it.
-         */
         {
             RE::NiTransform firstPersonLeftHand{};
             const bool firstPersonValid =
@@ -393,8 +358,6 @@ namespace rock
             return;
         }
 
-        // The rendered record is the previous frame's two-hand pose; the node
-        // itself already holds this frame's wand-aimed basis pre-write.
         const RE::NiTransform startHandLocal = left_firing_position_only_math::weaponWorldToPhysicalHandLocal(
             physicalHandWorld, _visuals.lastRenderedWeaponWorld);
         if (!isFiniteTransform(startHandLocal)) {
@@ -438,7 +401,6 @@ namespace rock
             blendedHandLocal = advanced.transform;
             completed = advanced.reachedTarget;
         } else if (state.durationInitialized) {
-            // Basis pre-write: show this frame's blend without advancing it.
             blendedHandLocal = hand_visual_lerp_math::blendTransformOverDuration(state.start, targetHandLocal,
                 state.elapsedSeconds, state.durationSeconds)
                                    .transform;
@@ -483,8 +445,6 @@ namespace rock
 
         if (!_leftCarry.weaponNodeOwnershipBlockEngaged) {
             if (!frik_visual_authority::blockPrimaryWeaponNodeOwnership(WEAPON_NODE_OWNERSHIP_TAG, true)) {
-                // Fail closed: without the FRIK block the weapon node would
-                // fight two per-frame owners.
                 ROCK_LOG_WARN(Weapon,
                     "TwoHandedGrip: left-firing carry aborted because the FRIK weapon-node ownership block is "
                     "unavailable");
@@ -495,16 +455,7 @@ namespace rock
             ROCK_LOG_INFO(Weapon, "TwoHandedGrip: FRIK weapon-node ownership blocked for left-firing carry");
         }
 
-        /*
-         * FRIK API v2.3: FRIK re-parents the weapon node under LArm_Hand and
-         * keeps its own bookkeeping (first-person arm source, off-side hand
-         * pose copy, recoil hand) for this request; the same operation it
-         * performs for the game's own left-handed mode. The request is
-         * recorded now and applied in FRIK's next skeleton pass, before any
-         * frame phase, so the parent seen in this callback is still the right
-         * hand. FRIK restores the game's setting when the request clears or
-         * the skeleton rebuilds.
-         */
+        // FRIK applies the parent change on its next skeleton pass, not synchronously.
         if (!_leftCarry.weaponNodeReparented) {
             if (!frik_visual_authority::setWeaponNodeParentHand(WEAPON_NODE_OWNERSHIP_TAG,
                     frik_visual_authority::Hand::Left)) {
@@ -520,10 +471,9 @@ namespace rock
         }
     }
 
-    void TwoHandedGrip::releaseFiringHandWeaponNodeOwnership(RE::NiNode* /*weaponNode*/)
+    void TwoHandedGrip::releaseFiringHandWeaponNodeOwnership(RE::NiNode*)
     {
         if (_leftCarry.weaponNodeReparented) {
-            // FRIK restores the game's parent hand in its next skeleton pass.
             (void)frik_visual_authority::clearWeaponNodeParentHand(WEAPON_NODE_OWNERSHIP_TAG);
             _leftCarry.weaponNodeReparented = false;
             ROCK_LOG_INFO(Weapon,

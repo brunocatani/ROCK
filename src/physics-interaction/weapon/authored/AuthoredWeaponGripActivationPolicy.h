@@ -1,6 +1,3 @@
-// Where an authored support grip activates: weapon family, hand topology
-// (right or left firing), the activation region around the weapon, the
-// approach direction gate and the grip-zone indicator.
 #pragma once
 
 #include "physics-interaction/VectorMath.h"
@@ -30,13 +27,6 @@ namespace rock::authored_weapon_grip_activation_policy
         Unsupported,
     };
 
-    /*
-     * Authored support data originates from Bethesda's native
-     * right-firing/left-support graph, but ambidextrous carry has two distinct
-     * runtime topologies. Keep them explicit: collapsing this back to a single
-     * "authored scope" previously made every valid mirrored right-support pose
-     * fall through to dynamic grab.
-     */
     enum class HandTopology : std::uint8_t
     {
         Invalid,
@@ -92,13 +82,6 @@ namespace rock::authored_weapon_grip_activation_policy
         if (input.meleeOrUnarmed) {
             return WeaponFamily::Unsupported;
         }
-        /*
-         * Support entry follows the effective BGSEquipType behavior, not the
-         * weapon's size class. Heavy guns with a verified player-hand slot and
-         * a complete authored pose use the same spatial contract; the later
-         * identity, generation, surface, and finger-pose gates still fail
-         * closed when that runtime evidence is unavailable.
-         */
         if (weapon_classification_policy::isOneHandGunBehaviorSlot(input.effectiveEquipSlotFormID)) {
             return WeaponFamily::OneHandGun;
         }
@@ -115,13 +98,6 @@ namespace rock::authored_weapon_grip_activation_policy
         float z{ 0.0f };
     };
 
-    /*
-     * Axis input is weapon-local and authored for the native right-firing
-     * topology. The support-pose mirror reflects weapon-local X, so activation
-     * axes must use the identical reflection: lateral changes LEFT to RIGHT,
-     * while every non-lateral component (including the DOWN endpoint) remains
-     * geometrically mirrored with the authored seat.
-     */
     [[nodiscard]] constexpr Vec3 orientRightFiringAxisForTopology(const Vec3& rightFiringAxisWeaponLocal,
         const HandTopology topology)
     {
@@ -176,11 +152,6 @@ namespace rock::authored_weapon_grip_activation_policy
         bool valid{ false };
     };
 
-    /*
-     * The angular gate is clipped by a sphere centered on the authored seat.
-     * These dimensions put the debug boundary on that sphere instead of using
-     * the radial cap as both cone height and rim radius.
-     */
     [[nodiscard]] inline ActivationBoundaryDimensions resolveActivationBoundaryDimensions(
         const float radialExtentGameUnits)
     {
@@ -266,15 +237,6 @@ namespace rock::authored_weapon_grip_activation_policy
             result.selectedRegion = lateralRegion;
         } else if (input.weaponFamily == WeaponFamily::TwoHandGun && result.topologyPass && result.directionValid &&
             supportSideValid && downValid) {
-            /*
-             * The topology-specific support side (LEFT or RIGHT) and DOWN are
-             * an orthogonal pair derived from the same canonical frame. The
-             * nearest axis on their quarter-circle is the normalized planar
-             * projection while both components are positive; outside that
-             * interval, the nearest endpoint wins. Comparing that closest-axis
-             * dot against the original 45-degree threshold produces the exact
-             * union of cones swept along the arc.
-             */
             const float axisDot = dot(normalizedSupportSide, normalizedDown);
             if (std::isfinite(axisDot) && std::abs(axisDot) <= kSweptArcAxisOrthogonalityTolerance) {
                 ActivationRegion nearestRegion = ActivationRegion::None;
@@ -337,7 +299,6 @@ namespace rock::authored_weapon_grip_activation_policy
             indicatorAxis = input.supportSideAxisWorld;
             break;
         case WeaponFamily::TwoHandGun: {
-            // Bisect the swept quarter-arc independently of axis magnitudes.
             Vec3 normalizedSupportSide{};
             Vec3 normalizedDown{};
             if (!tryNormalize(input.supportSideAxisWorld, normalizedSupportSide) ||

@@ -1,5 +1,3 @@
-// Finds the weapon part nearest a hand point from an immutable geometry
-// snapshot and one current pose.
 #pragma once
 
 #include "physics-interaction/grab/MeshGrab.h"
@@ -11,8 +9,6 @@
 
 namespace rock::weapon_interaction_query
 {
-    // Borrowed immutable geometry and one current pose. The caller owns this
-    // snapshot only for consecutive queries with no intervening weapon update.
     struct Part
     {
         const std::vector<TriangleData>* triangles = nullptr;

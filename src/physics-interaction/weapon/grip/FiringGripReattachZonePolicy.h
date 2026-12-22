@@ -1,6 +1,3 @@
-// The firing-grip reattach zone: one region on each side of the weapon around
-// the captured grip point. A free palm inside a region may take the firing grip
-// back.
 #pragma once
 
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripActivationPolicy.h"
@@ -17,22 +14,6 @@ namespace rock::firing_grip_reattach_zone_policy
 {
     using Vec3 = authored_weapon_grip_activation_policy::Vec3;
 
-    /*
-     * Firing-grip reattach zone, one region per side of the weapon around the
-     * captured grip point. The free palm re-takes the grip only while it sits
-     * inside one of them. Either free hand may squeeze from either side
-     * (ambidextrous takeover); the gate is symmetric in the lateral sign and
-     * only reports which side the palm sits on. Neither shape needs approach
-     * history.
-     *
-     * Sector (default): a quarter disc in the plane of the lateral and grip
-     * DOWN axes, swept from straight out to straight down the grip, so a palm
-     * arriving from the side or from below the grip both count. Its top edge
-     * sits the cross radius above the grip point (the grip top on a pistol);
-     * the cross radius also bounds it front and back along the barrel.
-     * Cylinder (handling-provider opt-in): a cylinder along the lateral axis,
-     * the reach long and the cross radius wide.
-     */
     inline constexpr float kIndicatorOffsetGameUnits =
         authored_weapon_grip_activation_policy::kIndicatorOffsetGameUnits;
     inline constexpr float kAxisOrthogonalityTolerance = 0.05f;
@@ -54,38 +35,25 @@ namespace rock::firing_grip_reattach_zone_policy
     {
         Vec3 gripWorld{};
         Vec3 palmWorld{};
-        // Weapon LEFT at the grip: the seated canonical right palm normal.
         Vec3 weaponLeftAxisWorld{};
-        // Down the grip from the same seated hand; used by the sector only.
         Vec3 weaponDownAxisWorld{};
-        // Sector radius, or cylinder length from the grip along each side.
         float reachGameUnits{ 0.0f };
-        // Cylinder cross-section radius; sector rise above the grip point
-        // and half-thickness along the barrel.
         float radiusGameUnits{ 0.0f };
         Shape shape{ Shape::Sector };
     };
 
     struct ZoneResult
     {
-        // Signed distance along the lateral axis; positive is weapon left.
         float alongAxisGameUnits{ 0.0f };
         float perpendicularDistanceGameUnits{ 0.0f };
         float radialDistanceGameUnits{ 0.0f };
-        // Sector only: distance down the grip (negative above the grip
-        // point) and along the barrel.
         float downGameUnits{ 0.0f };
         float forwardGameUnits{ 0.0f };
         Side side{ Side::None };
         bool axisValid{ false };
-        // Cylinder: within the length. Sector: within the quarter disc.
         bool reachPass{ false };
-        // Cylinder: within the cross radius. Sector: within the top edge and
-        // the front/back thickness.
         bool radiusPass{ false };
         bool inside{ false };
-        // Indicator marker seat: the grip point pushed out along the side the
-        // palm sits on, so the marker never sits inside the weapon.
         Vec3 indicatorWorld{};
         bool indicatorValid{ false };
     };
@@ -115,8 +83,6 @@ namespace rock::firing_grip_reattach_zone_policy
         const bool radiusValid = std::isfinite(input.radiusGameUnits) && input.radiusGameUnits >= 0.0f;
         Vec3 lateralAxis{};
         result.axisValid = activation::tryNormalize(input.weaponLeftAxisWorld, lateralAxis);
-        // The sector's DOWN must come from the same seated hand frame as the
-        // lateral axis; a skewed pair means the frame is not a rotation.
         Vec3 downAxis{};
         if (result.axisValid && input.shape == Shape::Sector) {
             result.axisValid = activation::tryNormalize(input.weaponDownAxisWorld, downAxis) &&
@@ -150,8 +116,6 @@ namespace rock::firing_grip_reattach_zone_policy
             }
             result.downGameUnits = down;
             result.forwardGameUnits = forward;
-            // Above the grip point the disc continues as a band up to the
-            // top edge, so the outline runs straight down before it curves.
             const float discDown = (std::max)(down, 0.0f);
             result.reachPass = along * along + discDown * discDown <= input.reachGameUnits * input.reachGameUnits;
             result.radiusPass = down >= -input.radiusGameUnits && std::abs(forward) <= input.radiusGameUnits;
@@ -178,14 +142,8 @@ namespace rock::firing_grip_reattach_zone_policy
         Vec3 end{};
     };
 
-    // Segments outlineSegments writes at most: 52 for the sector, 40 for the cylinder.
     inline constexpr std::size_t kMaxOutlineSegments = 52;
 
-    /**
-     * The zone's wireframe outline in world space, the region evaluateZone tests (palm and indicator unused).
-     * Sector: each side's quarter disc and the band above it, drawn on the front and back faces with edges joining
-     * them. Cylinder: rings at both ends and at the grip, joined by four lines. Writes nothing for an invalid zone.
-     */
     [[nodiscard]] inline std::size_t outlineSegments(const ZoneInput& input, std::span<OutlineSegment> output)
     {
         namespace activation = authored_weapon_grip_activation_policy;
@@ -198,7 +156,6 @@ namespace rock::firing_grip_reattach_zone_policy
             radius <= 0.0f || !activation::tryNormalize(input.weaponLeftAxisWorld, lateral)) {
             return 0;
         }
-        // The two axes across the lateral one: the sector's down and forward, or any pair for the cylinder.
         Vec3 down{};
         if (input.shape == Shape::Sector) {
             if (!activation::tryNormalize(input.weaponDownAxisWorld, down) ||
@@ -232,8 +189,6 @@ namespace rock::firing_grip_reattach_zone_policy
         constexpr float kQuarterTurn = 1.5707963f;
 
         if (input.shape == Shape::Sector) {
-            // Per side, in (along, down): top edge, the drop to the grip's height, the quarter arc down the grip,
-            // and the inner edge back up.
             std::array<std::pair<float, float>, kArcSegments + 3> outline{};
             outline[0] = { 0.0f, -radius };
             outline[1] = { reach, -radius };

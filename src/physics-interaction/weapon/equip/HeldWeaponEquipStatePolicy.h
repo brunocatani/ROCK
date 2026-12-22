@@ -1,16 +1,10 @@
-// Classifies the native weapon state for equipping a held weapon: whether an
-// equip can begin and whether a draw follow-up is needed.
 #pragma once
 
 #include <cstdint>
 
 namespace rock::held_weapon_equip_state_policy
 {
-    /*
-     * Numeric values mirror RE::WEAPON_STATE. Keeping the policy independent
-     * of engine headers lets the transition rules remain constexpr-testable;
-     * the runtime converts the typed CommonLib value at the call boundary.
-     */
+    // Numeric values mirror RE::WEAPON_STATE.
     enum class NativeWeaponState : std::uint32_t
     {
         Sheathed = 0,
@@ -54,14 +48,6 @@ namespace rock::held_weapon_equip_state_policy
         return nativeState <= static_cast<std::uint32_t>(NativeWeaponState::Sheathing);
     }
 
-    /*
-     * FO4VR PlayerCharacter::DrawWeaponMagicHands(true) returns immediately
-     * only for Drawing/Drawn. Other states reach the native ActionDraw gate,
-     * but the action can reject while a menu-time holster still owns the graph.
-     * Callers that recover an equip must wait for stable Sheathed and repeat
-     * the verified equip-draw preparation. Direct shoulder retrieval may still
-     * ask the engine to reverse its own intentional holster.
-     */
     [[nodiscard]] inline constexpr bool shouldSubmitDrawFollowup(const std::uint32_t nativeState) noexcept
     {
         switch (static_cast<NativeWeaponState>(nativeState)) {

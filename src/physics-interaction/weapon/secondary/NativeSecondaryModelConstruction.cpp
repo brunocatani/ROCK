@@ -1,5 +1,3 @@
-// Adapts the native inventory weapon builder so it builds the second equipped
-// weapon's first-person model.
 #include "physics-interaction/weapon/secondary/NativeSecondaryModelConstruction.h"
 #include <REL/Relocation.h>
 #include <Windows.h>
@@ -46,7 +44,7 @@ namespace rock::native_secondary_model
         ModelIndex s_modelIndex = nullptr;
         Instance s_instance = nullptr;
         StripCollision s_stripCollision = nullptr;
-        bool s_installed = false; // Plugin load owner; immutable afterwards.
+        bool s_installed = false;
 
         struct Construction
         {
@@ -61,9 +59,6 @@ namespace rock::native_secondary_model
             std::string_view selection = "not-reached";
         };
 
-        // Native resource builds can run on different threads. These scopes
-        // borrow only the current synchronous native call's retained objects.
-        // No inventory/model pointer is published to another thread or frame.
         thread_local Construction* s_construction = nullptr;
         thread_local Construction* s_selection = nullptr;
 
@@ -91,9 +86,7 @@ namespace rock::native_secondary_model
                 context->record == record && native_memory::tryReadValue(biped, current) && current == context->biped;
         }
 
-        // 1CA8C0 strips collision (1DF97C0) from a first-person weapon model
-        // outside the race weapon slot. The index-1 model keeps it, as index 0
-        // does, so native melee collision (swings and gun bashes) can attach.
+        // 1CA8C0 strips collision (1DF97C0) outside the primary slot; keep it on index 1 for melee.
         bool stripCollision(RE::NiAVObject* model, bool force) noexcept
         {
             const auto* context = s_construction;
@@ -104,7 +97,6 @@ namespace rock::native_secondary_model
 
         std::uint32_t selectExtra(const RE::BGSInventoryItem* inventory, WornExtra* output) noexcept
         {
-            // Consume once before entering any native extra-list lookup.
             auto* context = std::exchange(s_selection, nullptr);
             if (!context)
                 return s_selectExtra(inventory, output);
@@ -136,9 +128,6 @@ namespace rock::native_secondary_model
                 selected = stack;
                 selectedIndex = index;
             }
-            // Primary-only construction retains its original contract. When
-            // the same base item also has a left worn stack, protect the right
-            // model too: its original first-worn search could pick the left.
             if (context->handIndex == 0 && !hasLeftStack) {
                 context->selection = "ordinary-primary";
                 return s_selectExtra(inventory, output);
@@ -148,10 +137,6 @@ namespace rock::native_secondary_model
                 output->extra = nullptr;
                 return 1;
             }
-            // A local view retains the selected real stack; the live chain and
-            // worn bits are untouched. The original selector still owns native
-            // ExtraDataList locking and extra-type lookup. It stops on this
-            // already-worn first entry; its returned ordinal is rebased below.
             const RE::BGSInventoryItem view{ inventory->object, selected };
             output->stackIndex = 0;
             const auto result = s_selectExtra(&view, output);
@@ -205,7 +190,6 @@ namespace rock::native_secondary_model
                     }
                 }
             }
-            // Even an unrelated nested build masks the outer scope.
             const Scope scope{ s_construction, context.weapon ? &context : nullptr };
             auto* result = s_build(resource, slot, actor, biped, scene);
             if (context.weapon &&
@@ -242,10 +226,8 @@ namespace rock::native_secondary_model
             { 0x1CCFB8, { 0xE8, 0xE3, 0x18, 0, 0 }, 5 }, { 0x1CA323, { 0xE8, 0x98, 0x2B, 0, 0 }, 5 },
             { 0x1C831A, { 0xE8, 0x51, 0x1C, 0, 0 }, 5 }, { 0x1CAD30, { 0xE8, 0x8B, 0xEA, 0xC2, 0x01 }, 5 } } };
 
-        // A function ROCK calls: its prologue, or another plugin's detour at the entry.
         using native_code::entryIsNativeOrDetoured;
 
-        // The native function each call patch (index 3..6) reaches.
         constexpr std::array<std::uintptr_t, 4> kCallTargets{ 0x1CE8A0, 0x1CCEC0, 0x1C9F70, 0x1DF97C0 };
 
         bool redirectMatches(const Patch& patch, std::uintptr_t target, bool branch) noexcept
@@ -260,12 +242,7 @@ namespace rock::native_secondary_model
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // The three branch patches rewrite instructions and need the native bytes.
-        // The four calls reach the native function or another plugin's detour,
-        // which the hooks then call through.
         std::array<std::uintptr_t, kCallTargets.size()> callees{};
-        // The live bytes of every site, written back when the install fails: a
-        // call site may already hold another plugin's redirect, not the native call.
         std::array<std::array<std::uint8_t, 8>, kPatches.size()> before{};
         for (std::size_t i = 0; i < kPatches.size(); ++i) {
             const auto& patch = kPatches[i];

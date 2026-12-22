@@ -1,5 +1,3 @@
-// Generated weapon collision sources: visual-source discovery, completeness
-// tracking, source cache, incremental pending builds, and body creation.
 #include "physics-interaction/core/RockRuntimeState.h"
 #include "physics-interaction/native/scene/SceneRelation.h"
 #include "physics-interaction/weapon/collision/WeaponCollisionInternal.h"
@@ -100,15 +98,6 @@ namespace rock
             const float dz = (std::max)(0.0f, maxPoint.z - minPoint.z);
             return static_cast<std::uint64_t>(std::llround((dx + dy + dz) * 100.0f));
         };
-        /*
-         * The source-set signature is intentionally structural. Runtime logs
-         * showed skinned weapon extraction changes point counts and local bounds
-         * from frame to frame even when the authored part set is the same; using
-         * that volatile geometry as the pending-create settle key forces ROCK to
-         * rescan expensive firearm meshes every frame. Geometry is still tracked
-         * separately for body-set evidence and late enrichment decisions, but it
-         * must not be the identity boundary that gates creation.
-         */
         constexpr float kGeometryHashQuantizationScale = 10.0f;
         constexpr std::size_t kGeometryPointSampleStride = 16;
 
@@ -305,8 +294,6 @@ namespace rock
             return false;
         }
 
-        // Measured elapsed retention only: an unmeasurable frame holds the
-        // window instead of advancing it.
         _sources.visualUnavailableRetainSeconds +=
             std::isfinite(measuredDeltaSeconds) && measuredDeltaSeconds > 0.0f ? measuredDeltaSeconds : 0.0f;
         return true;
@@ -653,13 +640,6 @@ namespace rock
             co_return;
         }
 
-        /*
-         * Generated weapon collision is now geometry-first: candidate roots are
-         * discovery witnesses for the same equipped package, not a competition
-         * where one root can hide valid geometry from the others. Sources from
-         * every candidate are converted into the update weapon root's local
-         * frame, and duplicate TriShapes are accepted once by source pointer.
-         */
         RE::NiAVObject* packageDriveRoot = weaponNode;
         const RE::NiTransform packageDriveRootTransform = packageDriveRoot->world;
         if (_sources.detachedExclusionEquippedKey != equippedWeaponKey) {
@@ -725,14 +705,6 @@ namespace rock
             co_return;
         }
 
-        /*
-         * Refine physical module kinds from the same installed-OMOD and live
-         * emitter evidence that ROCK publishes through the provider API.
-         * Exact OMOD identity is authoritative for standard slots. Mod-added
-         * P-* slots have no vanilla attach-point FormID, so they use only the
-         * bounded owner subtree captured during this same traversal; candidate
-         * root fallbacks are explicitly rejected by ownerRootStructural.
-         */
         if (!looseOnly) {
             const auto omodByAttachPointFormId = readEquippedOmodsByAttachPointFormId(nullptr, _equipIndex);
             std::unordered_set<std::uint32_t> nativeScopeOverlayOmods;
@@ -989,18 +961,6 @@ namespace rock
         for (std::size_t i = 0; i < outSources.size(); ++i) {
             const auto& source = outSources[i];
             const auto coverage = classifyGeneratedHullSemantic(source.semantic);
-            /*
-             * The actual Havok hull is built from sourceLocalPoints* (the
-             * source NiNode's own local space), not localPoints* (weapon-root
-             * local space) - see buildSourceShape() in
-             * createGeneratedWeaponBodiesInBankSlice. If a source node's own
-             * NiTransform::scale differs from the weapon root's, the two
-             * bounds below will diverge even though position (center) stays
-             * correct, since Havok's keyframed placement only drives
-             * rotation+translation and never re-applies node scale to an
-             * already-baked shape. Logged here to make that divergence
-             * directly visible instead of inferred.
-             */
             const float sourceNodeScale = source.sourceNodeScale;
             ROCK_LOG_TRACE(Weapon,
                 "Generated weapon mesh selected[{}]: category={} source='{}' driveRoot='{}' sourceRoot='{}' points={} "
@@ -1081,8 +1041,6 @@ namespace rock
             std::vector<TriangleData> triangles;
             std::vector<TriangleData> directSourceLocalTriangles;
             co_yield 0;
-            // Snapshot every transform with the extraction. A later frame may
-            // move this source or the player while its value-only work resumes.
             const bool skinned = isSkinned(triShape);
             weaponRootTransform = sourceRoot->world;
             const RE::NiTransform capturedSourceWorld = node->world;
@@ -1123,12 +1081,6 @@ namespace rock
                 const auto& triangle = triangles[triangleIndex];
                 TriangleData sourceLocalTriangle{};
                 if (hasDirectSourceLocalTriangles) {
-                    /*
-                     * Preserve the extractor's native local vertices. Reversing
-                     * already-transformed world vertices loses enough float
-                     * precision in distant cells to look like mesh mutation and
-                     * incorrectly reject an otherwise valid shoulder restore.
-                     */
                     sourceLocalTriangle = directSourceLocalTriangles[triangleIndex];
                 } else {
                     sourceLocalTriangle.v0 =
@@ -1174,15 +1126,6 @@ namespace rock
                 co_return;
             }
 
-            /*
-             * Structure anchors outrank NIF name tokens. A P-* slot is the
-             * attachment owner and therefore outranks a nearer animation rig
-             * node such as WeaponMagazine; explicit ammunition mesh names are
-             * preserved by the record-identity policy. The walk is bounded and
-             * purely upward, so it needs no recursion-state threading and stays
-             * valid for cached sources (the OMOD set is part of the weapon
-             * generation identity).
-             */
             auto sourceSemantic = classifyWeaponPartName(safeNodeName(node));
             {
                 auto slotAnchor = weapon_part_record_identity_policy::StructureAnchor::None;
@@ -1291,9 +1234,6 @@ namespace rock
                         compoundChildren.clear();
                     }
                 } else {
-                    // Bounded decomposition must keep source coverage. If any
-                    // child cannot be represented, retain the original source
-                    // policy as a whole, never a partial set of children.
                     compoundChildren.clear();
                     auto fallback = splitGeneratedWeaponPointCloudForCollisionDeferred(localPoints, clusterSet);
                     while (fallback.step()) {
@@ -1367,8 +1307,6 @@ namespace rock
                 }
                 source.sourceLocalCenterGame =
                     weapon_collision_geometry_math::pointCenter(geometry->sourceLocalPointsGame);
-                // All children move rigidly with this TriShape. Bake them in
-                // exactly the same source-local frame/scale as the simple hull.
                 if (!compoundChildren.empty()) {
                     std::size_t offset = 0;
                     for (const auto& child : compoundChildren) {
@@ -1435,14 +1373,7 @@ namespace rock
         const RE::NiPoint3& localCenterGame) const
     {
         RE::NiTransform result = weaponRootTransform;
-        /*
-         * Generated weapon hull points are extracted in weapon-root local space,
-         * but the body target still passes through the shared generated-body
-         * Ni-to-Havok conversion. Use the inverse stored basis here so Havok
-         * receives the same effective package orientation that the center math
-         * uses. Without this, the package center tracks correctly while each
-         * hull spins around its creation center with all axes reversed.
-         */
+        // Transpose for generated-body column-axis convention.
         result.rotate = weapon_collision_geometry_math::transposeRotation(weaponRootTransform.rotate);
         result.translate = weapon_collision_geometry_math::localPointToWorld(weaponRootTransform.rotate,
             weaponRootTransform.translate, weaponRootTransform.scale, localCenterGame);
@@ -1467,9 +1398,6 @@ namespace rock
     {
         const auto tagCollisionSoundMaterial = [&](RE::hknpShape* shape) {
             if (shape && source.collisionSoundMaterialId != 0) {
-                // FOCollisionListener resolves this exact field for both
-                // simple shapes and compound leaves. The body material
-                // remains the independently registered solver material.
                 shape->userData = static_cast<std::uintptr_t>(source.collisionSoundMaterialId);
             }
             return shape;
@@ -1525,8 +1453,6 @@ namespace rock
             children.push_back(child);
         }
 
-        // Native compound construction retains each child. Local ownership
-        // releases every temporary reference on success and on any failure.
         return tagCollisionSoundMaterial(havok_compound_shape_builder::buildStaticCompoundShape(children));
     }
 
@@ -1556,8 +1482,6 @@ namespace rock
 
         while (nextSourceIndex < sources.size() && createdCount < MAX_WEAPON_BODIES &&
             attemptedThisFrame < maxSourceAttemptsThisFrame) {
-            // Count native convex builds, not compound bodies: an eight-child
-            // source consumes the complete eight-hull slice, never eight times it.
             const auto cost =
                 (std::max)(std::size_t{ 1 }, sources[nextSourceIndex].geometry->childLocalPointCloudsGame.size());
             if (cost > maxSourceAttemptsThisFrame - attemptedThisFrame) {

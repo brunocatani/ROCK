@@ -25,8 +25,6 @@ namespace rock::loose_weapon_layer_repair
             if (!weapon)
                 return false;
             const auto type = weapon->weaponData.type.get();
-            // Guns and melee use physical loose-weapon collision. Explosive
-            // attack bodies keep their native projectile/trap semantics.
             return type == RE::WEAPON_TYPE::kGun || weapon_type_policy::isEquippedMelee(type);
         }
 
@@ -105,7 +103,6 @@ namespace rock::loose_weapon_layer_repair
             std::array<Candidate, 64> candidates{};
             result.stage = "body-ownership";
             for (const auto& record : set.records) {
-                // Normal weapon bodies require no second ownership walk.
                 if (!correctedFilter(record.filterInfo, record.bodyFlags, record.motionId,
                         record.refResolutionKnown && record.resolvedRef == ref))
                     continue;
@@ -129,9 +126,7 @@ namespace rock::loose_weapon_layer_repair
                 candidates[result.candidates++] = { live, *filter };
             }
 
-            // Qualification is complete before the first write. Native filter
-            // updates invalidate collision caches (14153AF5F..14153AF8E);
-            // don't replace this with a raw field write or skip its rebuild.
+            // Use native setFilterInfo (14153AF5F) so collision caches invalidate.
             result.stage = "filter-write";
             for (std::uint32_t i = 0; i < result.candidates; ++i) {
                 const auto& candidate = candidates[i];
@@ -144,8 +139,6 @@ namespace rock::loose_weapon_layer_repair
                     !havok_runtime::tryReadFilterInfo(world, candidate.body.bodyId, filter) ||
                     filter != candidate.body.collisionFilterInfo)
                     break;
-                // Count attempted writes, including a failed readback, so they
-                // participate in rollback before the world writer is released.
                 result.changed = i + 1;
                 if (!havok_runtime::setFilterInfo(world, candidate.body.bodyId, candidate.repairedFilter) ||
                     !havok_runtime::tryReadFilterInfo(world, candidate.body.bodyId, filter) ||
@@ -193,11 +186,7 @@ namespace rock::loose_weapon_layer_repair
 
         Result result;
         {
-            // Reuse the already installed TESObjectREFR::InitHavok observer.
-            // 1403EAB75/1403EAE3A enclose attachment in this recursive writer;
-            // 141DF9305/141DF944F independently show nested attachment locking.
-            // Holding the outer writer prevents a solve between native creation
-            // and correction. Initializer-thread ownership ends with this call.
+            // Hold recursive write lock across InitHavok + repair so no solve runs in between.
             WorldWriteScope write(world);
             original(ref);
             const auto started = std::chrono::steady_clock::now();
@@ -208,8 +197,6 @@ namespace rock::loose_weapon_layer_repair
                     havok_runtime::getHknpWorldFromBhk(bhk) == world)
                     repair(ref, bhk, world, result);
             } catch (...) {
-                // Scan allocations precede all writes. The write/readback loop
-                // uses fixed storage and native noexcept-style wrappers.
                 result.stage = "repair-exception";
                 result.rolledBack = result.changed == 0;
             }

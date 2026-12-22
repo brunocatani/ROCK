@@ -1,5 +1,3 @@
-// Smooths the controller input that drives the equipped weapon, with
-// speed-adaptive time constants.
 #pragma once
 
 #include "physics-interaction/TransformMath.h"
@@ -8,9 +6,6 @@
 
 namespace rock::weapon_input_filter
 {
-    // releaseDegreesPerSecond > 0 makes the smoothing speed-adaptive: each
-    // time constant scales by release / (release + controller rotation speed),
-    // full while the hand holds still and fading as it swings.
     struct Tuning
     {
         float rotationSeconds;
@@ -46,14 +41,10 @@ namespace rock::weapon_input_filter
         RE::NiTransform output{};
         RE::NiTransform lastLocal{};
         std::uint64_t sequence = 0;
-        // The frame this history started on.
         std::uint64_t startSequence = 0;
         bool valid = false;
     };
 
-    // Reframe the existing input by controller motion only. An animated offset
-    // node is not a controller frame: FRIK may restore native recoil there after
-    // solving the neutral hand, so its inverse would subtract recoil from input.
     [[nodiscard]] inline RE::NiTransform applyTrackingCorrection(const RE::NiTransform& input,
         const RE::NiTransform& trackedWand, const RE::NiTransform& filteredWand)
     {
@@ -61,8 +52,7 @@ namespace rock::weapon_input_filter
             transform_math::composeTransforms(transform_math::invertTransform(trackedWand), input));
     }
 
-    // Generated grab proxies store column axes; TransformMath uses row axes.
-    // Correct the row view, then restore proxy storage before driving Havok.
+    // Generated proxies store column axes; TransformMath uses row axes.
     [[nodiscard]] inline RE::NiTransform applyProxyTrackingCorrection(RE::NiTransform proxy,
         const RE::NiTransform& trackedWand, const RE::NiTransform& filteredWand)
     {
@@ -72,21 +62,6 @@ namespace rock::weapon_input_filter
         return proxy;
     }
 
-    /*
-     * State is in room space: locomotion and artificial turning transport it
-     * without filtering. The caller resets on ownership/tracking discontinuity.
-     *
-     * Rotation lags more than translation, and the lag turns the output about
-     * pivotInTarget, the grip in the controller frame, so the grip stays in the
-     * hand while the weapon's angle catches up. The pivot is read every frame
-     * and never kept: the state is the filtered pose alone, and the pivot only
-     * names the point of it that follows the translation filter. A pivot kept
-     * from the first frame stays wrong until the next reset when that frame
-     * has the hand away from its controller, as the first frame after a load
-     * can, and every rotation then swings the weapon about that far point.
-     * Moving the pivot never steps the output, so recoil or animation in the
-     * measured grip cannot enter the tracking history through it.
-     */
     [[nodiscard]] inline bool update(State& state, const RE::NiTransform& target, const RE::NiTransform& room,
         const RE::NiPoint3& pivotInTarget, std::uint64_t sequence, float dt, bool discontinuity, Tuning config,
         RE::NiTransform& output)

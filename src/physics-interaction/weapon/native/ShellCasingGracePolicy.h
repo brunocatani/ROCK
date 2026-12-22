@@ -17,8 +17,6 @@ namespace rock::shell_casing_grace
 
         [[nodiscard]] bool expired(double seconds, std::uint64_t completedSolve) const noexcept
         {
-            // A small positive setting must allow the casing to move through
-            // one solve, even when it is shorter than the next physics step.
             return completedSolve > bornSolve && seconds >= expiresSeconds;
         }
     };

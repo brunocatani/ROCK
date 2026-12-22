@@ -1,6 +1,3 @@
-// Firing-grip detach: whether the firing hand may let go of the equipped
-// weapon, whether ROCK or an external provider owns that, and which part grab
-// the detached firing hand may take.
 #pragma once
 
 #include <string_view>
@@ -31,8 +28,6 @@ namespace rock::immersive_weapon_policy
 
     struct Config
     {
-        // Runtime snapshots fail closed until RockConfig publishes the loaded
-        // compiled/production setting for the current frame.
         bool firingGripDetachEnabled{ false };
         float firingGripReattachRadiusGameUnits{ 12.0f };
         float firingGripHapticDurationSeconds{ 0.10f };
@@ -87,11 +82,6 @@ namespace rock::immersive_weapon_policy
         return decision;
     }
 
-    /*
-     * PartCarry tests the firing grip first. Either physical hand may then
-     * acquire its own validated authored support seat. Other parts still
-     * require exact provider authority in integrated authored-only mode.
-     */
     [[nodiscard]] inline constexpr DetachedFiringHandPartGrabSelection resolveDetachedFiringHandPartGrab(
         const DetachedFiringHandPartGrabInput& input) noexcept
     {

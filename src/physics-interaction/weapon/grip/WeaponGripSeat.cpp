@@ -1,6 +1,3 @@
-// Resolves the firing seat for an equipped weapon: the harvested native seat,
-// a holding-grip override or the compiled minigun seat, mirrored for the left
-// hand.
 #include "physics-interaction/weapon/grip/WeaponGripSeat.h"
 
 #include "RockConfig.h"
@@ -19,8 +16,7 @@ namespace rock::weapon_grip_seat
 {
     namespace
     {
-        // User-approved Avenger Minigun hFRIK Weapon-in-primary-hand offset
-        // (power armor uses the same calibration); inverted below to Hand-in-Weapon.
+        // Minigun Weapon-in-Hand calibration; inverted below to Hand-in-Weapon.
         constexpr std::array<float, 9> kMinigunWeaponInFiringHandRotation{
             -0.12200000137090683f,
             0.9900000095367432f,
@@ -85,8 +81,6 @@ namespace rock::weapon_grip_seat
         seat.compiledMinigun = hasWeaponKeywordFlag(request.keywordFlags, WeaponKeywordFlag::Minigun) &&
             compiledMinigunSeat(minigun);
         seat.rightHandWeaponLocal = seat.compiledMinigun ? minigun : seat.lookup.rightHandWeaponLocal;
-        // FRIK's Weapon offset is in the live Weapon node frame, like the
-        // compiled minigun seat, so it takes no model registration shift.
         seat.userOffset = frik_weapon_offsets::find(request.weapon, request.weaponRoot, request.inPowerArmor);
         if (seat.userOffset && (seat.userOffset->replacesSeat() || seat.compiledMinigun || seat.harvested())) {
             seat.rightHandWeaponLocal = frik_weapon_offsets::seat(*seat.userOffset, seat.rightHandWeaponLocal);

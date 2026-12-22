@@ -1,5 +1,3 @@
-// Classifies an equipped weapon's size class (melee, pistol, rifle and so on)
-// from its keywords, its effective equip slot and the native melee type.
 #pragma once
 
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
@@ -84,8 +82,6 @@ namespace rock::weapon_classification_policy
             };
         }
 
-        // Both keywords conflict, and a mod can ship neither (the SIG pack's P320
-        // Ardent): how the gun is held still says which it is.
         if (isOneHandGunBehaviorSlot(input.effectiveEquipSlotFormID)) {
             return {
                 .sizeClass = WeaponSizeClass::Pistol,

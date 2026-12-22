@@ -1,5 +1,3 @@
-// Native sound handles for one private equipped graph (see
-// NativeEquippedAnimationAudio.cpp).
 #pragma once
 
 #include <array>
@@ -15,8 +13,6 @@ namespace RE
 
 namespace rock::native_equipped_animation_audio
 {
-    // One equipped graph's native sound handles. The primary actor keeps its
-    // own event sink; equal sound tags on two guns must never share a handle.
     class Channel
     {
         struct Voice

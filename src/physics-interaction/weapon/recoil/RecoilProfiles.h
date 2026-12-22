@@ -1,4 +1,3 @@
-// Recoil profiles per weapon family and hold, and the gains each profile uses.
 #pragma once
 
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
@@ -20,7 +19,6 @@ namespace rock::weapon_recoil_policy
         float rotation;
     };
 
-    // Independent profiles: tuning one hold must never retune another.
     inline constexpr ProfileGains kOneHand{ 1.0f, 1.0f };
     inline constexpr ProfileGains kFullTwoHand{ 1.0f, 1.0f };
     inline constexpr ProfileGains kCloseSupport{ 0.45f, 0.30f };
@@ -93,8 +91,6 @@ namespace rock::weapon_recoil_policy
         if (!weapon.resolved || weapon.sizeClass == WeaponSizeClass::Melee) {
             return Family::Default;
         }
-        // Effective instance keywords cover grip conversions and laser variants
-        // without treating plasma damage or a laser-sight attachment as a laser.
         if (hasWeaponKeywordFlag(weapon.keywordFlags, WeaponKeywordFlag::Laser) ||
             hasWeaponKeywordFlag(weapon.keywordFlags, WeaponKeywordFlag::LaserMusket) ||
             hasWeaponKeywordFlag(weapon.keywordFlags, WeaponKeywordFlag::GatlingLaser)) {
@@ -127,9 +123,6 @@ namespace rock::weapon_recoil_policy
         }
     }
 
-    // The physical support state selects the percentage independently of the
-    // recoil delivery/profile (provider visual support can retain OneHand's
-    // geometric profile while still being a supported hold).
     [[nodiscard]] inline constexpr float selectHoldPercent(const bool oneHanded, const float oneHandPercent,
         const float twoHandPercent) noexcept
     {
@@ -170,19 +163,12 @@ namespace rock::weapon_recoil_policy
         }
     }
 
-    // Percent has already been validated by ROCK's central settings loader.
-    // A latched bipod is always 10% of the native kick. Armor retains its
-    // fixed profile for non-lasers; lasers use their own strength in armor.
     [[nodiscard]] inline constexpr ProfileGains effectiveGains(const Family family, const Profile profile,
         const float percent) noexcept
     {
         if (profile == Profile::Bipod || (profile == Profile::PowerArmor && family != Family::Laser)) {
             return gainsFor(profile);
         }
-        // Lasers share the bipod attenuation for every hold, without stacking
-        // the close-support or pistol/rifle/heavy multipliers on top of it.
-        // A pistol's close support keeps its aim authority but uses the same
-        // recoil strength as a full two-hand grip.
         const auto strengthProfile =
             family == Family::Pistol && profile == Profile::CloseSupport ? Profile::FullTwoHand : profile;
         const auto base = family == Family::Laser ? kBipod : gainsFor(strengthProfile);

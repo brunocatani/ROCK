@@ -1,6 +1,3 @@
-// EquipVisualBridge: covers the gap between a loose weapon's pickup and the
-// equipped weapon's first rendered frame by keeping the loose model in the
-// hands, then hands the pose over to the equipped weapon.
 #include "physics-interaction/weapon/equip/EquipVisualBridge.h"
 #include "physics-interaction/hand/HandFingerMirrorMath.h"
 #include "physics-interaction/weapon/authored/VanillaWeaponGripFrame.h"
@@ -72,7 +69,6 @@ namespace rock
             } else if (!hand_finger_mirror_math::mirrorFingerLocalsAcrossHands<RE::NiTransform>(
                            std::span<const RE::NiTransform>(rightPose.localTransforms),
                            std::span<RE::NiTransform>(outTransforms))) {
-                // Exact skeleton mirror; bone order and mask are shared.
                 outTransforms = {};
                 return false;
             }
@@ -83,14 +79,7 @@ namespace rock
                     [](const RE::NiTransform& transform) { return isFiniteTransform(transform); });
         }
 
-        /*
-         * The glue reference must be the WAND (controller device node), never
-         * the hand bone. Hand-pose authority changes during the equip - the
-         * loose-grab wrap releasing, then the left carry's authored wrist -
-         * flip the bone's basis convention by ~180 degrees while the hand
-         * still looks correct, and a model glued through the old basis flips
-         * with it. The wand basis is authority-independent.
-         */
+        // Glue to the wand, not the hand bone (pose handoffs flip the bone basis ~180 deg).
         [[nodiscard]] RE::NiNode* resolveHandWandNode(bool isLeftHand)
         {
             auto* playerNodes = f4vr::getPlayerNodes();
@@ -100,18 +89,6 @@ namespace rock
             return isLeftHand ? playerNodes->SecondaryWandNode : playerNodes->primaryWandNode;
         }
 
-        /*
-         * DetachHavok destroyed the loose ref's physics during pickup; any
-         * collisionObject left on the orphaned graph is a dangling pointer the
-         * moment the queued ref delete runs. The bridge is visual-only, so
-         * drop them all before re-entering the scene graph.
-         */
-        /*
-         * Diagnostic: the largest translation recomputing an equipped
-         * model's subtree from its locals would move a descendant. Rigid
-         * world transport and native animation output write worlds without
-         * matching locals; the promotion handoff bakes them.
-         */
         float subtreeLocalDrift(RE::NiAVObject* root)
         {
             float drift = 0.0f;
@@ -154,8 +131,6 @@ namespace rock
             }
         }
 
-        // Blend translate + rotation toward the target; the model keeps its own
-        // scale because the equipped clone's scale is engine-owned.
         [[nodiscard]] RE::NiTransform blendWorldTransforms(const RE::NiTransform& from, const RE::NiTransform& to,
             float t)
         {
@@ -184,7 +159,6 @@ namespace rock
             for (int i = 0; i < 4; ++i) {
                 blended[i] = fromQuat[i] + (toQuat[i] * sign - fromQuat[i]) * t;
             }
-            // havokQuaternionToNiRows normalizes, making this an nlerp.
             result.rotate = transform_math::havokQuaternionToNiRows<RE::NiMatrix3>(blended);
             return result;
         }
@@ -286,7 +260,6 @@ namespace rock
         } else if (_hasFiringHandWeaponLocal) {
             _firingHandWeaponLocal = resolvedHandWeaponLocal;
         } else if (input.hasFiringHandWeaponLocal && isFiniteTransform(input.firingHandWeaponLocal)) {
-            // Preserve the authored loose hold captured before inventory transfer.
             _firingHandWeaponLocal = input.firingHandWeaponLocal;
             _hasFiringHandWeaponLocal = true;
             targetReason = "capturedLooseHoldFallback";
@@ -337,14 +310,6 @@ namespace rock
             }
         }
 
-        /*
-         * The pickup normally detaches the model inline before ActivateRef
-         * returns, so it is already orphaned here and attaches immediately.
-         * If the engine's remove message got queued cross-thread instead,
-         * the model is still parented (and still on screen); update() waits
-         * for the detach and attaches then. Either way ROCK never steals a
-         * live scene node.
-         */
         const bool attachedNow = !model->parent && tryAttachToWorldRoot();
         ROCK_LOG_INFO(Weapon,
             "EquipVisualBridge begin formID={:08X} hand={} attachedNow={} blend={:.2f}s requestedTimeout={:.2f}s "
@@ -366,8 +331,7 @@ namespace rock
         int budget = kSubtreeWalkBudget;
         clearCollisionObjectsRecursive(model, budget);
 
-        // Rename so ROCK's own scans and diagnostics can identify/exclude the
-        // bridge; the graph is destined for release, the NIF name is expendable.
+        // Tag name so ROCK's scene scans ignore this temporary bridge model.
         model->name = RE::BSFixedString("ROCK_EquipBridge");
         model->flags.flags &= ~kAppCulledFlag;
         model->local =
@@ -525,9 +489,6 @@ namespace rock
         synchronizeNativeInstanceCull(input.nativeVisual, _modelPresented);
 
         if (!_modelPresented) {
-            // A false presentation decision is terminal for the loose model.
-            // Keeping it as a hidden standby allowed later native graph loss
-            // during sheath/drop/throw to resurrect an equip-only phantom.
             clearModel("presentation-ended", _parent != nullptr);
             if (_handPoseHandoffActive) {
                 if (!publishHandPoseHandoff() ||
@@ -555,13 +516,6 @@ namespace rock
                 subtreeLocalDrift(model));
         }
         if (model && !_parent) {
-            /*
-             * A promoted equipped model stays on screen under its old biped
-             * parent until the unequip orphans it, and nothing else moves it
-             * there. Hold it at the captured hand pose through its local, so
-             * it follows the hand from the first frame; that parent is
-             * never re-parented or otherwise changed.
-             */
             if (model->parent && _equippedModelSource) {
                 RE::NiTransform wand{};
                 if (frik_hand_world_authority::tryGetHandlingWandWorld(_isLeftHand, wand) &&
@@ -573,12 +527,6 @@ namespace rock
                     rememberPresentedPose();
                 }
             }
-            /*
-             * Before ActivateRef's removal has completed, the retained graph
-             * is still visible under its original parent. Once it becomes an
-             * orphan, ROCK moves it under the world root without stealing a
-             * live scene node.
-             */
             if (!model->parent && !tryAttachToWorldRoot()) {
                 clear("attach-failed", false);
                 return;
@@ -589,9 +537,6 @@ namespace rock
         }
 
         model = _model.get();
-        // Once equipped hands own the pose, only the final equipped weapon
-        // solve may move their still-visible bridge. This early frame phase
-        // contains the native one-hand glue, before the two-hand solve.
         if (_followEquippedPose && !_equippedModelSource)
             return;
         if (model && _parent) {
@@ -608,16 +553,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * Rotation carrier selection. RIGHT bridges use ROCK's controller
-             * basis and the authored grip for placement. LEFT
-             * bridges must use the carry's solved pose supplied by the
-             * caller: this update runs before ROCK's carry re-poses the node
-             * each frame, so a live root read would return the right-glue or
-             * draw-animation orientation. Until a carrier is usable the model
-             * stays glued to the hand, and the short blend restarts when it
-             * becomes usable so the correction converges instead of snapping.
-             */
             RE::NiTransform nativeCarrierWorld{};
             bool nativePositionOnlyCarrierAvailable = false;
             if (_equippedModelSource) {
@@ -671,10 +606,6 @@ namespace rock
             }
             RE::NiTransform blendTarget{};
             bool haveBlendTarget = false;
-            // Support-only equips retain the captured wand-to-model relation;
-            // the authored wrist controls hand presentation, never weapon aim.
-            // An equipped source already sits exactly as it was rendered; the
-            // loose-weapon grip registration does not describe its root.
             if (!_supportOnly && !_equippedModelSource && !_capturedGrips.valid() && _hasFiringHandWeaponLocal) {
                 if (_hasPhysicalHandInWandLocal) {
                     const RE::NiTransform physicalHandWorld =
@@ -727,8 +658,6 @@ namespace rock
         }
 
         if (_handPoseHandoffActive) {
-            // Keep the wrist even while native removal still owns the model's
-            // parent. Pose publication does not take ownership of that scene.
             if (!publishHandPoseHandoff() ||
                 (_capturedGrips.primary.valid() && !publishCapturedHandWorld(model, false))) {
                 clearHandPoseHandoff("republish-failed", true, false);
@@ -757,8 +686,6 @@ namespace rock
             return;
         }
 
-        // Owning the lease does not prove the engine kept its cull bit. Native
-        // draw/animation can unhide this same child before the lease ends.
         const bool reasserting = _culledNativeInstance != nullptr;
         if (!reasserting) {
             _culledNativeInstance.reset(exactInstance);
@@ -832,8 +759,6 @@ namespace rock
                     rotationDistanceDegrees(bridgeHand, replacement.target),
                     hand_world_claim_registry_policy::tagView(replacement), replacement.priority, grip.fingerMask,
                     compensated);
-                // Separate a changed hand seat from movement of the whole
-                // weapon. This comparison remains meaningful while playing VR.
                 const auto native = equipped_weapon_visual_state::observe(_weaponFormID);
                 RE::NiPoint3 targetTranslation{};
                 if (native.exactInstance && native.weaponRoot &&
@@ -863,7 +788,6 @@ namespace rock
     {
         if (!_active || !_modelPresented || !_model || !_followEquippedPose || _equippedModelSource)
             return;
-        // Native pickup still owns a parented world model until its detach.
         if (!_parent)
             return;
         RE::NiPoint3 equippedTranslation{};
@@ -917,9 +841,6 @@ namespace rock
 
     void EquipVisualBridge::tracePoseHandoff(const char* stage, const RE::NiTransform& targetWorld)
     {
-        // At most eight samples per bridge, only during debug logging. Compare
-        // in the same current controller frame so walking/wrist motion between
-        // callbacks is not mistaken for a loose-to-equipped placement change.
         if (!logger::isDebugEnabled() || !_model || !_lastPresentedInDriverValid || _poseAuditSamples >= 8)
             return;
         const auto* driver = resolveHandWandNode(_isLeftHand);
@@ -953,14 +874,11 @@ namespace rock
         }
 
         clearHandPoseHandoff(reason ? reason : "equipped-pose-acquired", true, false);
-        // This is terminal for every hand count. Only begin() starts a new pose
-        // handoff; the remaining visual model lease cannot reclaim the wrist.
     }
 
     void EquipVisualBridge::clearModel(const char* reason, const bool detachFromParent)
     {
         auto* model = _model.get();
-        // Abandonment passes false and may refer to an already lost scene.
         if (detachFromParent && model && _parent && model->parent == _parent) {
             RE::NiPointer<RE::NiAVObject> detached;
             _parent->DetachChild(model, detached);

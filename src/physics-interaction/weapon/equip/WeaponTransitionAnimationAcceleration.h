@@ -1,5 +1,3 @@
-// Draw and put-away animation acceleration requests, service and evidence (see
-// WeaponTransitionAnimationAcceleration.cpp).
 #pragma once
 
 #include "physics-interaction/weapon/equip/WeaponTransitionAnimationAccelerationPolicy.h"
@@ -55,8 +53,6 @@ namespace rock::weapon_transition_animation_acceleration
         Identity identity{};
         std::uint32_t nativeWeaponState{ 0 };
         bool runtimeAllowed{ false };
-        // The gate that refused the runtime (static string), logged as the
-        // cancel reason; null when runtimeAllowed.
         const char* runtimeBlockedBy{ nullptr };
     };
 
@@ -93,13 +89,9 @@ namespace rock::weapon_transition_animation_acceleration
         }
     };
 
-    // Optional FO4VR 1.2.72 capability. A failed or partial install remains
-    // inert and leaves native clip time advancement untouched.
     [[nodiscard]] bool install() noexcept;
 
-    // Game-thread request/service API. Animation callbacks may run on a
-    // different engine thread; they consume only bounded atomic snapshots of
-    // the lease, player graph characters, and clips activated by that lease.
+    // Game thread for request/service; animation hooks run on engine worker threads.
     [[nodiscard]] RequestResult request(const RequestInput& input) noexcept;
     [[nodiscard]] ActivationEvidence observeExactLeaseActivation(RE::PlayerCharacter* player, const Identity& identity,
         weapon_transition_animation_acceleration_policy::Direction direction) noexcept;

@@ -1,5 +1,3 @@
-// The held weapon transfer sequence: from a weapon in the hand to the
-// inventory commit, grip acquisition and presentation, with cancel and recovery.
 #pragma once
 
 #include "physics-interaction/weapon/equip/EquippedWeaponTransitionPolicy.h"
@@ -44,8 +42,6 @@ namespace rock::held_weapon_transfer
         bool inventorySource{ false };
     };
 
-    // Main-thread logical ownership. Native placement and grip resources stay
-    // with their existing owners and acknowledge this sequence exactly once.
     struct State
     {
         std::uint64_t sequence{ 0 };
@@ -95,9 +91,6 @@ namespace rock::held_weapon_transfer
         return savedForm != 0 && savedForm == currentForm && savedInstance == currentInstance;
     }
 
-    // A subsequent physical equip or menu restoration can start before the
-    // provider next polls its completed switch. Preserve that terminal value;
-    // there is only one outstanding provider inventory command.
     inline constexpr void rememberInventoryCompletion(const State& current, State& completed) noexcept
     {
         if (current.request.inventorySource && current.phase == Phase::Terminal)
@@ -195,8 +188,6 @@ namespace rock::held_weapon_transfer
         if (!state.active())
             return;
         state.outcome = outcome;
-        // Resuming an already equipped item performs no inventory mutation.
-        // Failed grip restoration must never unequip it as compensation.
         state.phase = state.inventoryCommitted && !state.restoringEquippedGrip ? Phase::Recovering : Phase::Completing;
         finishIfReady(state);
     }

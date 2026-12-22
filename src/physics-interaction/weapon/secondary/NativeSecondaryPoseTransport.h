@@ -1,5 +1,3 @@
-// Moves presented poses between frames and nodes without accumulating the
-// native float error of rendered matrices.
 #pragma once
 
 #include <algorithm>
@@ -33,9 +31,6 @@ namespace rock::native_secondary_pose_transport
         return out;
     }
 
-    // Rendered matrices have native float error and may contain authored scale.
-    // The transpose shortcut is not their inverse: repeating that shortcut
-    // feeds the error into every descendant on every presentation pass.
     inline bool relative(const RE::NiTransform& parent, const RE::NiTransform& world, RE::NiTransform& local) noexcept
     {
         const auto quality = inspect(parent);
@@ -92,9 +87,6 @@ namespace rock::native_secondary_pose_transport
         {
             if (!_valid)
                 return;
-            // The scene owner uses exactly this operation on the rendered
-            // subtree. Keep its publication witnesses in that same frame;
-            // tracked hand movement is not a new native part animation.
             _publishedAnchor = transform_math::composeTransforms(delta, _publishedAnchor);
             _publishedWorld = transform_math::composeTransforms(delta, _publishedWorld);
         }
@@ -108,10 +100,6 @@ namespace rock::native_secondary_pose_transport
                 result = evaluated;
                 return true;
             }
-            // Reuse the evaluated relation when these are exactly our last
-            // writes. Reading our rounded world back as new animation loses
-            // sub-float position information at distant cell coordinates.
-            // Any external bone/geometry write captures a new evaluated pose.
             if (!_valid || !samePose(previous, _publishedAnchor) || !samePose(evaluated, _publishedWorld)) {
                 if (!relative(previous, evaluated, _local))
                     return false;

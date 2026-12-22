@@ -16,14 +16,12 @@ namespace rock
         constexpr std::uint32_t kInvalidBody = 0x7FFF'FFFFu;
         constexpr std::uint32_t kGroupMask = 0xFFFF'0000u;
 
-        // Position and orientation only: a lodged body's pose carries no scale.
         bool finite(const RE::NiTransform& value)
         {
             return transform_math::isFiniteRotation(value.rotate) && std::isfinite(value.translate.x) &&
                 std::isfinite(value.translate.y) && std::isfinite(value.translate.z);
         }
 
-        // The body, if it is still the one with this collision object.
         bool sameBody(RE::hknpWorld* world, std::uint32_t id, std::uintptr_t collisionObject)
         {
             if (id == kInvalidBody || !collisionObject)
@@ -51,13 +49,11 @@ namespace rock
             ROCK_LOG_INFO(Weapon, "Lodged weapon refused: slot={} target={} is no longer that body", slot, target.body);
             return false;
         }
-        // Without a group the filter cannot keep the weapon off him.
         const auto group = live.collisionFilterInfo & kGroupMask;
         if (!group) {
             ROCK_LOG_INFO(Weapon, "Lodged weapon refused: slot={} target={} has no collision group", slot, target.body);
             return false;
         }
-        // The service accepted this command only with a finite presentation.
         out.weaponWorld = native_interaction_service::weaponPresentation(slot);
         out.valid = true;
         out.slot = slot;
@@ -149,9 +145,6 @@ namespace rock
 
     const char* LodgedWeapons::follow(Entry& entry, RE::hknpWorld* world)
     {
-        // The bone's current body: an actor's limb changes bodies when his
-        // ragdoll is added, removed or replaced by the engine's. Returns the
-        // stage that failed, or nullptr.
         auto* bone = entry.target.bone.get();
         auto* collisionObject = bone ? bone->collisionObject.get() : nullptr;
         if (!collisionObject)
@@ -171,7 +164,6 @@ namespace rock
         const auto previous = entry.target.body;
         entry.target.body = id.value;
         entry.target.collisionObject = reinterpret_cast<std::uintptr_t>(collisionObject);
-        // Re-seat where the weapon is now on the new body.
         if (!anchor(entry, world, {}, false))
             return "re-seat-pose";
         if (group != entry.target.group) {
@@ -191,9 +183,6 @@ namespace rock
         entry.state.store(State::Free, std::memory_order_release);
         std::uint32_t restored = 0;
         if (liveWorld && entry.world == liveWorld) {
-            // A weapon that falls loose leaves with the body it was in, never
-            // with the drive's last catch-up velocity (which can be large when
-            // that body was knocked away).
             RE::hkVector4f carried{};
             if (dropsLoose && sameBody(liveWorld, entry.target.body, entry.target.collisionObject)) {
                 const auto target = havok_runtime::snapshotBody(liveWorld, RE::hknpBodyId{ entry.target.body });
@@ -204,7 +193,6 @@ namespace rock
             }
             for (std::uint32_t i = 0; i < entry.count; ++i) {
                 const auto& body = entry.bodies[i];
-                // Only the same body gets its filter back; a reused id is not ours.
                 if (sameBody(liveWorld, body.id, body.collisionObject) &&
                     havok_runtime::setFilterInfo(liveWorld, RE::hknpBodyId{ body.id }, body.filter)) {
                     if (dropsLoose && body.drive)
@@ -238,7 +226,6 @@ namespace rock
             }
             const auto reference = entry.reference.get();
             if (!reference || reference->IsDeleted() || reference->IsDisabled() || !reference->Get3D()) {
-                // Picked up, equipped, unloaded: its bodies are not ours to touch.
                 end(entry, nullptr, "reference-gone", false);
                 continue;
             }
@@ -246,7 +233,6 @@ namespace rock
             for (const auto* held : handReferences)
                 inHand = inHand || held == reference.get();
             if (inHand) {
-                // The hand drives it now, with the weapon's own collision.
                 end(entry, world, "taken-by-hand", false);
                 continue;
             }
@@ -254,9 +240,6 @@ namespace rock
             case Failure::None:
                 break;
             case Failure::TargetLost: {
-                // The engine swaps a limb's body when his ragdoll changes and
-                // adds the new one a few frames later; the step holds the
-                // weapon where it was meanwhile.
                 const auto now = std::chrono::steady_clock::now();
                 if (!entry.lostPending) {
                     entry.lostPending = true;
@@ -281,8 +264,6 @@ namespace rock
                 end(entry, world, "weapon-body-changed", true);
                 break;
             case Failure::PushedOff: {
-                // Off by how far, and how fast his body moved: a push, or a
-                // body the drive could not keep up with.
                 float targetSpeed = -1.0f;
                 if (sameBody(world, entry.target.body, entry.target.collisionObject)) {
                     const auto target = havok_runtime::snapshotBody(world, RE::hknpBodyId{ entry.target.body });
@@ -306,7 +287,6 @@ namespace rock
         float delta = 0.0f;
         if (!world || !havok_physics_timing::tryGetDriveDeltaSeconds(timing, delta))
             return;
-        // Drives one weapon body to a world pose for this substep.
         const auto drive = [&](const Body& body, const RE::NiTransform& seat) {
             alignas(16) float linear[4]{};
             alignas(16) float angular[4]{};
@@ -320,8 +300,6 @@ namespace rock
                 continue;
             const auto failure = entry.failure.load(std::memory_order_acquire);
             if (failure == Failure::TargetLost) {
-                // Hold it where it last sat while the frame thread looks for
-                // the bone's new body.
                 for (std::uint32_t i = 0; i < entry.count; ++i)
                     if (entry.bodies[i].drive && sameBody(world, entry.bodies[i].id, entry.bodies[i].collisionObject))
                         drive(entry.bodies[i], entry.bodies[i].lastSeat);
@@ -354,9 +332,6 @@ namespace rock
                 body.lastSeat = seat;
                 drive(body, seat);
             }
-            // Pushed off its seat (a wall, a floor under a corpse, a hit) for
-            // long enough: it comes out instead of fighting the push. Only
-            // this thread writes the off-seat clock.
             if (worst > kBreakGame) {
                 const float off = entry.offSeat.load(std::memory_order_relaxed) + delta;
                 entry.offSeat.store(off, std::memory_order_relaxed);

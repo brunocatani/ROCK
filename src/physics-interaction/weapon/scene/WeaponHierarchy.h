@@ -1,5 +1,3 @@
-// Resolves a weapon descendant's local and world transform through its
-// bounded parent path, with plausibility checks on every node.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -19,14 +17,6 @@ namespace rock::weapon_hierarchy
     [[nodiscard]] inline bool tryResolveDescendantLocalTransform(const RE::NiAVObject* ancestor,
         const RE::NiAVObject* descendant, RE::NiTransform& outDescendantLocal)
     {
-        /*
-             * Descendant world transforms can belong to a different scene-graph
-             * propagation epoch than the current weapon root. Compose the
-             * bounded parent path so callers receive one coherent local frame.
-             * Shoulder draw can also leave that coherent frame in presentation
-             * space; post-undraw callers remove that separately with a validated
-             * source-frame correction.
-             */
         outDescendantLocal = transform_math::makeIdentityTransform<RE::NiTransform>();
         if (!ancestor || !descendant) {
             return false;

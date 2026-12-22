@@ -1,4 +1,3 @@
-// Bounded depth-first traversal of a weapon scene graph.
 #pragma once
 
 #include <algorithm>
@@ -13,9 +12,7 @@ namespace rock::weapon_scene
         bool truncated{ false };
     };
 
-    // NiTArray is sparse: size() counts populated slots, while indexing uses
-    // slot positions through capacity(). A live Weapon may sit beyond size().
-    // Borrow nodes only for this traversal; stop on output, node, or slot bounds.
+    // NiTArray is sparse: iterate capacity(), not size().
     template <class Node, class Visitor>
     TraversalResult visitScene(Node* root, Visitor&& visit)
     {

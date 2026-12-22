@@ -1,6 +1,3 @@
-// Hand and weapon visual transitions: visual returns, locked-hand visuals, grip
-// hand pose publication, weapon visual/collision-resolved authority
-// application, and FRIK primary pose blocking.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 #include <ROCK/Weapon.h>
@@ -14,8 +11,6 @@ namespace rock
             return;
         }
 
-        // Only a successful authored alignment from THIS frame owns this
-        // position-only pose. A retained canonical is not a fresh publication.
         if (_firing.authoredHandWorldRefreshed) {
             RE::NiTransform driverWorld{};
             const bool driverValid = tryGetAuthoredPrimaryTrackedFiringHandWorld(driverWorld);
@@ -47,8 +42,6 @@ namespace rock
         }
 
         if (frik_hand_world_authority::weaponFilteringActive()) {
-            // Below grip/recoil authority: collision and recoil may replace
-            // this base later in the same frame, including with collision off.
             if (!frik_visual_authority::publishHandWorld("ROCK_WeaponFiltering", handFromBool(false),
                     physicalRightHandWorld, NATIVE_PHYSICAL_HAND_PRIORITY))
                 return;
@@ -60,9 +53,6 @@ namespace rock
             }
         }
 
-        // This source is identical whether the last collision residual was
-        // zero, sub-threshold, or blocked by a wall. Later managed grip/return
-        // publications may replace it as part of their existing ownership.
         _recoil.rightWeaponBase = requestedWeaponWorld;
         _recoil.rightHandBase = physicalRightHandWorld;
         _recoil.rightBaseValid = true;
@@ -134,11 +124,6 @@ namespace rock
     void TwoHandedGrip::updateHandVisualReturns(const float dt)
     {
         performance_profiler::ScopedTimer gripStageTimer(performance_profiler::Scope::EquippedGripVisualReturn);
-        // A return that starts at the grip pose pins the hand there until it
-        // advances, and a scope provider can hold the vanilla ScopeMenu open
-        // long after the player stops aiming. Under FRIK API v2.3 the scoped
-        // solver hand frame is a valid target, so a hand no role wants keeps
-        // returning while the menu is open.
         const scope_safe_hand_frame_math::DesiredHandAuthorityInput ownership{
             .gripping = _session.state == TwoHandedState::Gripping,
             .primaryHandAuthorityEnabled =
@@ -165,15 +150,6 @@ namespace rock
                 continue;
             }
 
-            /*
-             * Position-only carry re-seats the right hand at the authored
-             * grip the moment the session resumes. Returning to the physical
-             * wrist first showed the un-authored pose for a split second and
-             * then snapped. Target the authored seat on the live (possibly
-             * still returning) weapon so the return lands where the session
-             * resumes. The physical target stays the fallback for drops and
-             * for an implausibly distant seat.
-             */
             if (!isLeft) {
                 RE::NiTransform seatTargetWorld{};
                 if (tryResolveAuthoredPositionOnlySeatWorld(seatTargetWorld) &&
@@ -248,10 +224,8 @@ namespace rock
 
         RE::NiNode* nativeParent = _session.weaponNode->parent;
         const bool awaitingParentRestore = _leftCarry.weaponNodeReparented;
-        // The parent the carry leaves the node under until FRIK restores the game's hand.
         RE::NiNode* const carryParent = awaitingParentRestore ? _session.weaponNode->parent : nullptr;
         if (awaitingParentRestore) {
-            // FRIK restores the game's own handedness setting, not the right hand.
             bool gameLeftHanded = false;
             if (!frik_visual_authority::tryResolveHandIsLeft(frik_visual_authority::Hand::Primary, gameLeftHanded)) {
                 ROCK_LOG_SAMPLE_WARN(Weapon, 5000,
@@ -270,15 +244,6 @@ namespace rock
             return;
         }
 
-        /*
-         * Release the left-carry parent request before beginning the overlay:
-         * FRIK restores the game's parent hand in its next skeleton pass,
-         * before this return's first advance, so the parent-local return
-         * below lands on the restored parent. The return writes world
-         * transforms, so the frames the node still hangs under the carry
-         * parent render the same pose. The weapon-node write block stays held
-         * for the return (finalizeFrikWeaponOwnershipForFrame).
-         */
         releaseFiringHandWeaponNodeOwnership(_session.weaponNode);
 
         RE::NiTransform returnTargetLocal = _weaponNodeLocalBaseline;
@@ -306,9 +271,6 @@ namespace rock
         returnState.localTransition.durationSeconds = hand_visual_lerp_math::computeVisualReturnDuration(startLocal,
             returnState.lastTargetLocal, hand_visual_lerp_math::kEquippedWeaponReturnConfig);
         returnState.localTransition.durationInitialized = true;
-        // The grip solver stops publishing on this release frame; the normal
-        // return update has already run. Publish the initial return pose now
-        // so collision authority retains its target and any latched bipod.
         if (!applyWeaponReturnVisualAuthority(returnState, startWorld)) {
             return;
         }
@@ -335,17 +297,13 @@ namespace rock
                 ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "TwoHandedGrip: firing hand could not follow weapon return");
                 return false;
             }
-            // Retain the seat through the completed return's render frame.
-            // The next authored-primary frame replaces it or clears it via
-            // finishAuthoredPrimaryFiringGripFrame when native carry resumes.
             _firing.authoredHandWorldActive = true;
             _firing.authoredHandWorldRefreshed = true;
             recordScopeHandAuthorityPublication(scope_safe_hand_frame_math::HandAuthorityRole::PrimaryGrip, false);
             clearHandVisualReturn(false, "firing-hand-follows-weapon-return", false);
             recordPublishedHandWorld(false, handWorld);
         }
-        // Either hand's synchronous arm solve can move the weapon through
-        // its parent. Publish the common weapon pose after the hand claim.
+        // Publish weapon after hand: the arm solve moves its parent.
         if (!applyWeaponVisualAuthority(state.weaponNode, weaponWorld, state.weaponGenerationKey)) {
             if (state.keepFiringHandAttached) {
                 clearPrimaryGripWorldAuthority(false);
@@ -363,13 +321,7 @@ namespace rock
         if (!state.localTransition.active) {
             return;
         }
-        // Native intent was sampled before this return publishes. It cannot
-        // become a one-hand recoil base on the frame the return completes;
-        // authored carry supplies a fresh base on the following frame.
         _recoil.rightBaseValid = false;
-        // After a left carry FRIK restores the game's parent hand in its next
-        // skeleton pass; until then the node legitimately hangs under the
-        // parent the carry left it with. Any other parent ends the return.
         const bool parentChanged = currentWeaponNode && currentWeaponNode->parent != state.nativeParent &&
             !(state.carryParent && currentWeaponNode->parent == state.carryParent);
         if (!runtime_state::isLocalSkeletonReady() || !currentWeaponNode || currentWeaponNode != state.weaponNode ||
@@ -384,7 +336,6 @@ namespace rock
                 ++state.framesUnderCarryParent;
             }
             if (state.framesUnderCarryParent >= 3) {
-                // Diagnostic only: FRIK restores the parent within two frames.
                 ROCK_LOG_SAMPLE_DEBUG(Weapon, 2000,
                     "TwoHandedGrip: weapon return still under carry parent after {} frames",
                     state.framesUnderCarryParent);
@@ -489,7 +440,6 @@ namespace rock
         const std::uint64_t commandId, const RE::NiTransform& weaponWorld)
     {
         auto& state = _drawPresentation;
-        // Only until the reveal: from then on the weapon on screen is ROCK's.
         if (!state.armed || !commandId || state.owner != owner || state.commandId != commandId)
             return DrawPoseReport::NotPending;
         RE::NiTransform aim{};
@@ -497,8 +447,6 @@ namespace rock
             state.isLeft ? tryGetLeftWeaponAimWorld(1.0f, aim) : tryGetRightWeaponAimWorld(1.0f, aim);
         if (!aimKnown || !isFiniteTransform(aim))
             return DrawPoseReport::AimUnavailable;
-        // Rigid on both sides: the aim carries no model scale and the
-        // revealed weapon keeps its own.
         RE::NiTransform shown = weaponWorld;
         shown.scale = 1.0f;
         aim.scale = 1.0f;
@@ -518,8 +466,6 @@ namespace rock
         auto& state = _drawPresentation;
         if (!state.armed && !state.active)
             return false;
-        // The other hand's path may run for the same weapon before the
-        // destination hand takes it (a left draw starts on the right).
         if (state.isLeft != isLeft)
             return false;
         const auto& frame = runtime_state::currentFrame();
@@ -529,8 +475,6 @@ namespace rock
             state = {};
             return false;
         }
-        // Where the weapon was on screen before the reveal: the consumer's
-        // reported pose carried with the hand's aim, otherwise the aim itself.
         const auto startWeaponWorld = [&]() {
             if (!state.fromReport)
                 return aimWeaponWorld;
@@ -626,8 +570,6 @@ namespace rock
                 hand_visual_lerp_math::kEquippedWeaponReturnConfig);
             state.residual.durationInitialized = true;
             if (state.residual.durationSeconds <= 0.0f) {
-                // Inside the exact-handoff tolerance (the calibrated detach
-                // pose handoff): publish the solve unchanged.
                 ROCK_LOG_DEBUG(Weapon, "TwoHandedGrip: weapon handoff blend skipped residual=({:.3f}gu,{:.2f}deg)",
                     residualDistance, residualAngle);
                 state = {};
@@ -636,8 +578,6 @@ namespace rock
             ROCK_LOG_DEBUG(Weapon,
                 "TwoHandedGrip: weapon handoff blend started residual=({:.2f}gu,{:.1f}deg) duration={:.3f}s",
                 residualDistance, residualAngle, state.residual.durationSeconds);
-            // First publication continues the rendered pose exactly; the
-            // residual starts decaying on the next update.
             const RE::NiTransform continued =
                 hand_visual_lerp_math::applyHandoffResidual(solvedWeaponWorld, residualLocal, 0.0f);
             if (!isFiniteTransform(continued)) {
@@ -682,23 +622,18 @@ namespace rock
         const auto notArmed = [handName](const char* reason) {
             ROCK_LOG_DEBUG(Weapon, "TwoHandedGrip: firing handoff blend not armed hand={} reason={}", handName, reason);
         };
-        // The scoped frame publishes no locked hands, so the records below
-        // would not describe what is on screen.
         if (!hand_visual_lerp_math::kEquippedWeaponReturnEnabled || !weaponNode || _session.weaponGenerationKey == 0 ||
             _scope.menuOpenThisFrame) {
             notArmed("unavailable");
             return;
         }
 
-        // ROCK's own presentation from this or the previous frame is on
-        // screen. Otherwise FRIK placed the weapon and the node holds it.
         const std::uint64_t frameIndex = runtime_state::currentFrame().frameIndex;
         const bool renderedRecordCurrent =
             _visuals.hasLastRenderedWeaponWorld && _visuals.lastRenderedWeaponFrame + 1 >= frameIndex;
         const RE::NiTransform startWeaponWorld =
             renderedRecordCurrent ? _visuals.lastRenderedWeaponWorld : weaponNode->world;
 
-        // The support presentation shows the receiving hand on its seat.
         const std::size_t index = receivingHandIsLeft ? 0u : 1u;
         RE::NiTransform startHandWorld{};
         const char* handSource = "support-seat";
@@ -746,15 +681,11 @@ namespace rock
             clearFiringHandoffBlend("weapon-identity-or-solve-invalid", true);
             return false;
         }
-        // A new two-hand solve owns the weapon; the carry pose is only its
-        // basis pre-write and must stay unblended.
         if (ownsWeaponTransform()) {
             clearFiringHandoffBlend("support-solve-owns-weapon", true);
             return false;
         }
         const auto& frame = runtime_state::currentFrame();
-        // Every presented frame continues the previous one. A gap means
-        // another owner presented meanwhile, so the start no longer holds.
         if (frame.frameIndex > state.lastFrame + 1) {
             clearFiringHandoffBlend("presentation-interrupted", true);
             return false;
@@ -771,7 +702,6 @@ namespace rock
                 clearFiringHandoffBlend("non-finite-residual", true);
                 return false;
             }
-            // The hand residual includes the seat slide; the slower motion sets the window.
             state.durationSeconds =
                 (std::max)(hand_visual_lerp_math::computeVisualReturnDuration(state.weaponResidualLocal, identity,
                                hand_visual_lerp_math::kFiringHandoffBlendConfig),
@@ -800,8 +730,6 @@ namespace rock
                 "hand=({:.2f}gu,{:.1f}deg) duration={:.3f}s",
                 isLeft ? "left" : "right", weaponDistance, weaponAngle, handDistance, handAngle, state.durationSeconds);
         } else if (frame.frameIndex != state.lastFrame) {
-            // Advance once per frame: the left carry presents twice per frame
-            // (basis pre-write, then the final pose) and both must agree.
             state.elapsedSeconds = hand_visual_lerp_math::advanceTimedBlendElapsed(state.elapsedSeconds,
                 frame.deltaSeconds, state.durationSeconds);
             state.lastFrame = frame.frameIndex;
@@ -814,7 +742,6 @@ namespace rock
             state = {};
             return true;
         }
-        // Ease in and out so neither end of the slide has a velocity step.
         const float eased = linear * linear * (3.0f - 2.0f * linear);
         const auto blended = hand_visual_lerp_math::applySeatHandoff(inOutWeaponWorld, inOutHandWorld,
             state.weaponResidualLocal, state.startSeatInWeapon, eased);
@@ -837,15 +764,12 @@ namespace rock
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "TwoHandedGrip: firing handoff could not present the right hand");
             return false;
         }
-        // The authored seat's lifetime: the next authored frame replaces this
-        // claim, or finishAuthoredPrimaryFiringGripFrame clears it once
-        // nothing refreshes it.
         _firing.authoredHandWorldActive = true;
         _firing.authoredHandWorldRefreshed = true;
         recordScopeHandAuthorityPublication(scope_safe_hand_frame_math::HandAuthorityRole::PrimaryGrip, false);
         clearHandVisualReturn(false, "firing-handoff-hand-presented", false);
         recordPublishedHandWorld(false, handWorld);
-        // Publish the weapon after the hand: the arm solve moves its parent.
+        // Publish weapon after hand: the arm solve moves its parent.
         if (!applyWeaponVisualAuthority(weaponNode, weaponWorld, _session.weaponGenerationKey)) {
             clearPrimaryGripWorldAuthority(false);
             return false;
@@ -861,8 +785,6 @@ namespace rock
         if (!state.armed || state.handIsLeft) {
             return;
         }
-        // transitionToPrimaryOnly released the support seat, and the right
-        // carry presents only from the next frame. Show the start pose now.
         const RE::NiTransform handWorld =
             transform_math::composeTransforms(state.startWeaponWorld, state.startSeatInWeapon);
         (void)publishAuthoredPrimaryFiringGripFingerPose(false);
@@ -875,13 +797,10 @@ namespace rock
     bool TwoHandedGrip::presentNativeRightFiringHandoff(RE::NiNode* weaponNode)
     {
         const auto& state = _visuals.firingHandoff;
-        // An authored canonical is presented by the authored seat runtime.
         if ((!state.armed && !state.active) || state.handIsLeft || !weaponNode || _firing.authoredHandWorldRefreshed ||
             _firing.rightCanonicalSource == RightFiringCanonicalSource::AuthoredAnimation) {
             return false;
         }
-        // FRIK's native carry: the weapon hangs at its native baseline from
-        // the tracked hand, which is where FRIK resumes when the blend ends.
         RE::NiTransform handWorld{};
         if (!_hasWeaponNodeLocalBaseline || !isFiniteTransform(_weaponNodeLocalBaseline) ||
             !tryGetSolverHandTransform(false, handWorld) || !isUsableHandAuthorityTransform(handWorld)) {
@@ -893,8 +812,6 @@ namespace rock
         if (!resolveFiringHandoffBlend(false, weaponWorld, handWorld)) {
             return false;
         }
-        // This frame's native intent sample is not the presented pose and
-        // cannot become a one-hand recoil base (as for a weapon return).
         _recoil.rightBaseValid = false;
         if (!publishRightFiringHandoffPose(weaponNode, weaponWorld, handWorld)) {
             clearFiringHandoffBlend("native-right-publish-failed", true);
@@ -926,19 +843,12 @@ namespace rock
             return false;
         }
 
-        // The return reads the same physical-frame chain as the authored
-        // session, so the slerp endpoint and the resumed session agree on the
-        // tracked hand without reading ROCK's presented-hand output back.
         RE::NiTransform trackedRightHandWorld{};
         if (!tryGetAuthoredPrimaryTrackedFiringHandWorld(trackedRightHandWorld) ||
             !isFiniteTransform(trackedRightHandWorld)) {
             return false;
         }
 
-        // Use the same controller aim as AuthoredPrimaryFiringGripRuntime.
-        // At AfterArmSolve the node can contain graph output or our previous
-        // return, carried through FRIK's arm update. Neither is the endpoint
-        // that authored carry will publish when this transition completes.
         if (weaponNode->parent != nativeParent) {
             return false;
         }
@@ -967,13 +877,6 @@ namespace rock
     RE::NiTransform TwoHandedGrip::resolveLockedHandVisualTarget(const RE::NiTransform& targetWorld,
         const RE::NiTransform* liveHandWorld, float dt, LockedHandVisualLerpState& state)
     {
-        /*
-         * Authored, provider-owned, and visual-only support paths retain their
-         * independent external-hand transition. Normal dynamic full-authority
-         * acquisition is intercepted by resolveDynamicSupportAcquisitionHandTarget
-         * so the support hand shares the weapon correction alpha. An already
-         * seated firing hand has a completed lerp and rides that weapon pose.
-         */
         if (!g_rockConfig.rockWeaponSupportGripHandLerpEnabled) {
             state = {};
             return targetWorld;
@@ -982,12 +885,6 @@ namespace rock
         if (!state.initialized) {
             const RE::NiTransform startWorld =
                 (liveHandWorld && isFiniteTransform(*liveHandWorld)) ? *liveHandWorld : targetWorld;
-            /*
-             * The settings map the seat distance. The angle mapping shares the
-             * equipped-weapon return bounds so a hand that is already at the
-             * grip point but twisted (a firing-grip reattach with the palm on
-             * the grip) still slerps into the seat instead of snapping.
-             */
             const float durationSeconds = hand_visual_lerp_math::computeVisualReturnDuration(startWorld, targetWorld,
                 hand_visual_lerp_math::VisualReturnConfig{
                     .minSeconds = g_rockConfig.rockWeaponSupportGripHandLerpTimeMin,
@@ -1041,9 +938,6 @@ namespace rock
             !_scope.secondaryOwnsPresentation && _scope.anchorWeaponNode == weaponNode &&
             _scope.anchorGenerationKey == effectiveGenerationKey;
 
-        // This solve runs before FRIK aligns its scope camera. Only reuse the
-        // calibration captured at AfterWeaponPosition; an early capture would
-        // freeze a camera/weapon relationship from different frame phases.
         const NativeScopeCameraFollowCapture scopeCameraFollow =
             scopeAnchorMatchesAuthority ? captureNativeScopeCameraFollow(weaponNode) : NativeScopeCameraFollowCapture{};
 
@@ -1094,7 +988,6 @@ namespace rock
                     NativeScopeCameraWriteSource::WeaponVisualAuthority, scopeCameraFollow, scopeCameraResult,
                     scopeTargetReady ? _scope.anchorSource : native_scope_sight_anchor_policy::AnchorSource::None);
         }
-        // FRIK's re-glue and weapon pass must skip this node from now on.
         noteFrikWeaponNodeWrite();
         return true;
     }
@@ -1121,9 +1014,6 @@ namespace rock
             else
                 ROCK_LOG_SAMPLE_WARN(Weapon, 2000, "Weapon filtering hand authority clear failed");
         }
-        // Scope reconstruction and canonical capture still need to know which
-        // rendered roots are contaminated. This witness never selects between
-        // a raw weapon-world input and the collision-free intent publisher.
         _visuals.weaponCollisionHandPresentationFromPreviousFrame = _visuals.weaponCollisionHandAuthorityLive;
         const bool leftCleared = clearWeaponCollisionHandAuthority(true);
         const bool rightCleared = clearWeaponCollisionHandAuthority(false);
@@ -1191,16 +1081,7 @@ namespace rock
             if (!pulse.requested) {
                 continue;
             }
-            /*
-             * The hand ROCK requested against the requested weapon is this
-             * frame's grip claim (published by the grip update earlier in
-             * the frame), not the rendered bone: under FRIK API v2 the bone
-             * still shows last frame's target. A hand without a claim is the
-             * controller hand.
-             * Only lower-layer grip targets are inputs. PAPER's animation is
-             * already anchored to the resolved weapon; reframing it again
-             * subtracts controller movement from a stationary bipod pose.
-             */
+            // Read the grip claim, not the rendered bone (still last frame under FRIK v2).
             RE::NiTransform requestedHandWorld{};
             const bool requestedHandValid =
                 frik_visual_authority::tryGetPublishedHandWorld(handFromBool(pulse.isLeft), requestedHandWorld,
@@ -1224,14 +1105,7 @@ namespace rock
                 const auto hand = handFromBool(pulse.isLeft);
                 pulse.applied = frik_visual_authority::publishHandWorld(WEAPON_COLLISION_HAND_TAG, hand,
                     pulse.targetWorld, WEAPON_COLLISION_HAND_PRIORITY);
-                /*
-                 * Retain the high-priority result through rendering. Clearing
-                 * it here synchronously reselects the live priority-100 firing
-                 * and support targets, erasing the collision correction. The
-                 * next PhysicsInteraction frame clears this tag. Every frame's
-                 * weapon intent comes from its collision-isolated driver;
-                 * rendered hand roots never select that intent source.
-                 */
+                // Keep claim through render; clearing it synchronously restores priority-100 targets.
                 pulse.retained = pulse.applied;
                 if (pulse.retained) {
                     _visuals.weaponCollisionHandAuthorityLive[pulse.isLeft ? 0u : 1u] = true;
@@ -1246,12 +1120,7 @@ namespace rock
             }
         }
 
-        /*
-         * A firing-hand pulse can propagate through the weapon's native parent
-         * chain. Publish the solver-authoritative weapon last so the final
-         * rendered weapon pose is exact while both hands keep the rigid
-         * pre-collision weapon-local relationship captured above.
-         */
+        // Publish weapon after hand pulses: the arm solve propagates through the weapon parent.
         const bool weaponPublished =
             applyWeaponVisualAuthority(weaponNode, resolvedWeaponWorld, authorityGenerationKey, false);
         if (!weaponPublished || !handPulsesSucceeded) {
@@ -1290,9 +1159,6 @@ namespace rock
             ? &returningHand.lastApplied
             : liveHandWorld;
         const RE::NiTransform appliedFiringHandWorld =
-            // A loose-to-equipped transfer already owns a seated wrist. A new
-            // acquisition would first publish the unposed physical hand and
-            // then animate it back onto the grip, despite uninterrupted holding.
             _firing.transferredPrimaryGrip.valid()
             ? firingHandWorld
             : resolveLockedHandVisualTarget(firingHandWorld, acquisitionStart, dt, _visuals.primaryHandLerp);
@@ -1328,17 +1194,6 @@ namespace rock
         const RE::NiTransform partGripHandWorld = resolvePartGripHandWorld(grip, weaponNode);
         const std::size_t handIndex = isLeft ? 0u : 1u;
         const auto& returningHand = _visuals.returningHands[handIndex].transition;
-        /*
-         * A hand ROCK already shows on the weapon starts any seat lerp from
-         * where it was shown, never from its controller. A single-anchor
-         * part-carry pivot seats exactly on its own hand, so its lerp never
-         * initializes; a firing-grip reattach turns it into a two-hand
-         * support whose seat is off the controller, and a lerp from the
-         * controller turned the support hand 54-97 degrees in one frame
-         * (observed at runtime). The record is cleared when a
-         * hand's presentation ends, so a fresh grab still starts at the
-         * controller.
-         */
         const RE::NiTransform* acquisitionStart =
             returningHand.active && isUsableHandAuthorityTransform(returningHand.lastApplied)
             ? &returningHand.lastApplied
@@ -1353,7 +1208,6 @@ namespace rock
             ? resolveDynamicSupportAcquisitionHandTarget(partGripHandWorld, grip.visualLerp)
             : resolveLockedHandVisualTarget(partGripHandWorld, acquisitionStart, dt, grip.visualLerp);
         {
-            // Diagnostic: support-hand twitch on firing-grip reattach.
             const std::size_t index = handIndex;
             auto& trace = _partGripVisualTrace[index];
             trace.frameIndex = runtime_state::currentFrame().frameIndex;

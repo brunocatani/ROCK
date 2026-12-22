@@ -1,20 +1,3 @@
-// World bounds of a weapon model ROCK has moved after the engine's update.
-//
-// ROCK and FRIK place the weapon after the engine's scene update and refresh
-// world transforms only (UpdateWorldData), so every bound the renderer culls by
-// stays where the engine last put the weapon. A gun ROCK holds in the off hand
-// still hangs under the firing hand's bone, so it was culled with that hand:
-// it vanished whenever the firing hand left the view, and sights near the face
-// were tested at the wrong place.
-//
-// The renderer culls a BSFadeNode's shapes from the node's flattened geometry
-// list, one precomputed bound per shape, not from the shapes themselves. The
-// first-person skeleton's fade node lists the weapon's shapes beside the body's,
-// and the weapon root's fade node lists them again. refresh() recomputes the
-// shapes' world bounds from their final transforms, copies them into every
-// fade-node list entry of those shapes (in the model and above it), and widens
-// each ancestor's sphere bound until one already contains the model. The engine
-// rebuilds all of these itself in its next update.
 #pragma once
 
 #include "RE/NetImmerse/NiAVObject.h"
@@ -40,16 +23,7 @@ namespace rock::weapon_world_bounds
         inline constexpr std::size_t kMaximumShapes = 256;
         inline constexpr std::uint32_t kMaximumListEntries = 4096;
 
-        /*
-         * FO4VR 1.2.72 BSFadeNode, raw disassembly of its constructor
-         * (0x1427A7720): it stores vtable 0x1430A5F08 and initialises the
-         * flattened geometry BSTArray at +0x1A8 and the merged-bound array at
-         * +0x1C0. The same vtable was read live from the equipped weapon root,
-         * which the game's RTTI names BSFadeNode, and that root's list held one
-         * entry per weapon shape: bound (+0x00), shape pointer (+0x10), flags
-         * (+0x18), 0x20 bytes each; the array keeps data at +0x00, capacity at
-         * +0x08 and size at +0x10. Only exact BSFadeNodes are touched.
-         */
+        // FO4VR 1.2.72 BSFadeNode: vtable 0x30A5F08, flattened geometry BSTArray +0x1A8 (0x20-byte entries).
         inline constexpr std::uintptr_t kBSFadeNodeVTableRva = 0x30A5F08;
         inline constexpr std::ptrdiff_t kFlattenedGeometryArrayOffset = 0x1A8;
 
@@ -101,7 +75,6 @@ namespace rock::weapon_world_bounds
             return distance(outer.center, inner.center) + inner.fRadius <= outer.fRadius;
         }
 
-        // Smallest sphere holding both.
         [[nodiscard]] inline RE::NiBound merge(const RE::NiBound& a, const RE::NiBound& b) noexcept
         {
             if (!usable(a))
@@ -125,8 +98,6 @@ namespace rock::weapon_world_bounds
             return object && *reinterpret_cast<const std::uintptr_t*>(object) == vtable;
         }
 
-        // Copies the refreshed bound of each listed shape of the model into the
-        // fade node's flattened list. A list that is not plausible is left alone.
         inline void refreshFlattenedList(RE::NiAVObject* fadeNode, const Shapes& shapes) noexcept
         {
             auto& list = *reinterpret_cast<FlattenedGeometryArray*>(
@@ -162,8 +133,6 @@ namespace rock::weapon_world_bounds
             auto* geometry = object->IsGeometry();
             if (!geometry)
                 geometry = object->IsTriShape();
-            // A skinned shape is drawn from its bones; its bound is the
-            // engine's to compute and is kept, here and in the lists.
             if (!geometry || geometry->GetRuntimeData().skinInstance)
                 return;
             const auto& model = geometry->GetRuntimeData().modelBound;
@@ -178,7 +147,6 @@ namespace rock::weapon_world_bounds
         }
     }
 
-    // Frame thread, after the model's final world transforms for this frame.
     inline void refresh(RE::NiAVObject* root) noexcept
     {
         if (!root)
@@ -192,8 +160,6 @@ namespace rock::weapon_world_bounds
         for (std::size_t i = 0; i < fadeNodes.count; ++i)
             detail::refreshFlattenedList(const_cast<RE::NiAVObject*>(fadeNodes.objects[i]), shapes);
 
-        // Ancestors: every fade node's list, and the sphere bounds until one
-        // already contains the model.
         const RE::NiAVObject* child = root;
         bool widening = true;
         auto* ancestor = root->parent;

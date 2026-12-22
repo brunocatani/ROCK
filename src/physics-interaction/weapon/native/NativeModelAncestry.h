@@ -1,4 +1,3 @@
-// Read-only check whether a native scene node lies inside a protected model.
 #pragma once
 
 #include <cstdint>
@@ -13,9 +12,7 @@ namespace rock::native_model_ancestry
         Unreadable
     };
 
-    // Read-only native scene ancestry. NiAVObject+28 is independently used by
-    // 1C5E90 (detach) and 2DB2B0/its retirement callers. Unreadable/cyclic input
-    // is not evidence that destructive work is outside a protected model.
+    // NiAVObject::parent at +0x28.
     inline Relation within(const void* node, const void* root) noexcept
     {
         if (!root)

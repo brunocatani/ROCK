@@ -1,5 +1,3 @@
-// Which weapons get ROCK's manual scope: native scope identity, magnified scope
-// structure, overlay index and magnification.
 #pragma once
 
 #include <cmath>
@@ -12,21 +10,9 @@
 namespace rock::manual_scope_target_policy
 {
     inline constexpr std::uint32_t kMaximumNativeOverlayIndex = 16;
-    // Reticle for a scope whose ZOOM authors no overlay: the long-scope
-    // reticle of Fallout4.esm ZM_Standard_Scope_x10 (overlay 8), chosen over
-    // the x4 crosshair (overlay 6). The overlay is independent of magnification.
     inline constexpr std::uint32_t kDefaultOverlayIndex = 8;
     inline constexpr float kDefaultMagnification = 4.0f;
-    // A weapon without native HasScope is a scope only from this authored
-    // ZOOM magnification, whatever its names or structure say: below it are
-    // iron sights and red dots, including red dots whose record says "scope"
-    // ("[Scope] Aimpoint PRO" at 1.5). Native scopes below it render at
-    // kDefaultMagnification.
     inline constexpr float kMinimumScopeMagnification = 2.0f;
-    // ZOOM alone admits a weapon without HasScope, a scope name or ScopeAiming
-    // structure only from 3. Bench census of 197 guns: red dot, laser and
-    // holo sights author 2.0 to 2.4; the magnified optics found by ZOOM
-    // alone author 4.0 to 4.5 (hybrid, ACOG, revolver scope).
     inline constexpr float kMinimumZoomOnlyScopeMagnification = 3.0f;
 
     [[nodiscard]] inline constexpr bool matchesNativeIdentity(std::uintptr_t publishedWeapon,
@@ -111,7 +97,6 @@ namespace rock::manual_scope_target_policy
         return std::isfinite(authoredMagnification) && authoredMagnification >= kMinimumZoomOnlyScopeMagnification;
     }
 
-    // ROCK's own scope evidence for a weapon without native HasScope.
     [[nodiscard]] inline bool hasManualScopeEvidence(bool explicitScopeModelInstalled,
         bool magnifiedScopeStructurePresent, float authoredMagnification) noexcept
     {
@@ -131,16 +116,6 @@ namespace rock::manual_scope_target_policy
         return hasInstance ? instanceHasScope : baseHasScope;
     }
 
-    /*
-     * Some weapon authors ship a magnified optic model but omit Fallout's
-     * native HasScope flag. The resolved instance flag remains the authority
-     * for native activation. An installed attachment with a model whose record
-     * name says "scope" is the cheap path; the structural check above
-     * recognizes the native ScopeAiming plus ScopeViewParts/ScopeFade contract
-     * of generically named magnified optics. Model paths are not evidence:
-     * Fallout keeps iron and reflex sights in "Scopes" folders, and the vanilla
-     * reflex sight model is HandmadeScope.nif.
-     */
     [[nodiscard]] inline constexpr bool hasExplicitScopeIdentity(std::string_view recordName,
         std::string_view modelPath) noexcept
     {

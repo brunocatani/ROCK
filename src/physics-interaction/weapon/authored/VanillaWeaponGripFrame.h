@@ -1,5 +1,3 @@
-// Moves an authored grip from the vanilla model's frame to the gripped model's
-// frame (see VanillaWeaponGripFrame.cpp).
 #pragma once
 
 #include <cmath>
@@ -36,9 +34,6 @@ namespace rock::vanilla_weapon_grip_frame
         return valid;
     }
 
-    // Animation poses stay in the library's original coordinate system.
-    // Convert a borrowed copy for the actual model being gripped. No scene
-    // writes, retained nodes, preset offsets, or animation rotation changes.
     [[nodiscard]] bool resolveModelTranslation(std::uint32_t formId, const RE::NiAVObject* model,
         RE::NiPoint3& outTranslation);
 

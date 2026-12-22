@@ -1,5 +1,3 @@
-// Classifies weapon emitter nodes (laser, flashlight, reticle) from their
-// names and AddOnNode values, and parses the AddOnNode number.
 #pragma once
 
 #include <cstddef>
@@ -104,11 +102,7 @@ namespace rock::weapon_emitter_policy
         return Kind::Unknown;
     }
 
-    /*
-     * Weapon NIFs conventionally encode the BSValueNode payload in names such
-     * as AddOnNode130. CommonLibF4VR exposes the RTTI but no verified class
-     * layout, so the authored decimal suffix is the safe V1 source of truth.
-     */
+    // CommonLibF4VR lacks a verified BSValueNode layout; parse the decimal suffix from the name.
     [[nodiscard]] inline constexpr AddOnNodeValue parseAddOnNodeValue(std::string_view name) noexcept
     {
         constexpr std::string_view prefix = "AddOnNode";

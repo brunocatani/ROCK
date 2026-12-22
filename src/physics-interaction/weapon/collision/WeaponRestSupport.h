@@ -1,5 +1,3 @@
-// Rest-surface checks shared by loose weapon references and the retained
-// equipped-drop compound.
 #pragma once
 
 #include <cmath>
@@ -10,7 +8,6 @@
 
 namespace rock::weapon_rest_support
 {
-    // Shared by loose references and the retained equipped-drop compound.
     inline bool sameSurfacePose(const RE::NiTransform& a, const RE::NiTransform& b)
     {
         const auto delta = a.translate - b.translate;

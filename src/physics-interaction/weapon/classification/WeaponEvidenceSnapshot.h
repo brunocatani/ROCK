@@ -1,5 +1,3 @@
-// WeaponEvidenceSnapshot: an immutable published copy of a weapon's profile
-// evidence and emitter records, shared with readers by reference count.
 #pragma once
 
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
@@ -11,9 +9,6 @@
 
 namespace rock
 {
-    // Owns the immutable published records, including their strings and points.
-    // A borrowed record is valid only while this snapshot remains alive. Native
-    // addresses in a record still require the caller's thread/generation checks.
     class WeaponEvidenceSnapshot
     {
     public:

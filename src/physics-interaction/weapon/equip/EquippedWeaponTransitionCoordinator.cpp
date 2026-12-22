@@ -1,6 +1,3 @@
-// EquippedWeaponTransitionCoordinator: carries a held weapon through equip,
-// draw and presentation until the equipped weapon is in the hand, recovering
-// from native draw or visibility failures and finishing each transition once.
 #include "physics-interaction/weapon/equip/EquippedWeaponTransitionCoordinator.h"
 #include "RockConfig.h"
 
@@ -128,7 +125,6 @@ namespace rock
             return;
         const auto& request = _heldTransfer.request;
         if (world != request.world || skeleton != request.skeleton) {
-            // No old handles or inventory compensation may cross a lifecycle.
             traceHeldTransfer("lifecycle-abandoned");
             abandonSceneGraph();
         } else if (!held_weapon_transfer::sourceCurrent(_heldTransfer, held, reference, grab, world, skeleton)) {
@@ -148,8 +144,6 @@ namespace rock
                 (!_boundIdentity.valid() && _expectedIdentity.formID == _heldTransfer.targetForm);
             held_weapon_transfer::recovered(_heldTransfer);
             releasePendingNativeCull(true);
-            // A menu or another provider may already own presentation of a
-            // different item. Retiring this request cannot cancel that work.
             if (ownsPresentation)
                 finish(TerminalResult::IdentityLost, "held-transfer-identity-retired", true);
             traceHeldTransfer("recovered-or-superseded");
@@ -189,9 +183,6 @@ namespace rock
                 _heldTransfer.sequence, current.formID);
         }
         if (state == 0 && _heldRecoveryAttempts >= 2) {
-            // Native holster is the safe terminal presentation if exact
-            // inventory compensation was refused. Keep the identity-bound
-            // fire guard until an explicit equip supersedes this item.
             releasePendingNativeCull(true);
         }
     }
@@ -412,8 +403,6 @@ namespace rock
             _menuEntryCaptured = false;
         }
 
-        // Observe current presentation even after the transition watchdog
-        // completes. Reuse the same bounded weapon observation for recovery.
         auto visual = equipped_weapon_visual_state::Snapshot{};
         if (current.valid() && input.visualAuthorityAvailable && (_active || input.localSkeletonReady) &&
             !input.menuBlocking && !input.compatibilityBlocking) {
@@ -465,10 +454,6 @@ namespace rock
         }
 
         if (input.nativeWeaponAnimationActive) {
-            // Reload/bolt owners deliberately replace or hide the same Weapon
-            // graph. Yield both the exact-child cull and the temporary hand
-            // pose; a completed equip needs no further watchdog after this
-            // explicit ownership transfer.
             _bridge.completeHandPoseHandoff("native-weapon-animation");
             if (_policyState.nativeHandoffObserved) {
                 finish(TerminalResult::NativeAnimationHandoff, "native-weapon-animation-after-handoff", true);
@@ -500,20 +485,12 @@ namespace rock
         const bool lateNativeLoss =
             _policyState.nativeHandoffObserved && _policyState.missingFrames == 0 && !nativeRenderableBeforeAdvance;
         if (lateNativeLoss && !_lateRecoveryWindowGranted) {
-            // Give the exact attach repair its own bounded window even when a
-            // stale detach arrives on the original watchdog's final frame.
             _activeSeconds = 0.0f;
             _lateRecoveryWindowGranted = true;
         }
 
-        // ROCK's own cull of the native instance (bridge or held inventory
-        // equip) is presentation ownership, not a visibility fault to repair.
         const bool bridgeOwnsCull = _bridge.ownsNativeInstanceCull(visual.exactInstance) ||
             (_holdNativeUntilHandoff && visual.exactInstance && _pendingNativeCull.get() == visual.exactInstance);
-        // A held inventory equip waits for the generated firearm pose as a
-        // bridged trigger equip does, once a draw clip of its acceleration
-        // lease has activated (a drawn-to-drawn swap may play none), and only
-        // within that lease; otherwise the stable-frame handoff alone decides.
         const bool inventoryPoseGate = _holdNativeUntilHandoff &&
             _activeSeconds < weapon_transition_animation_acceleration_policy::kLeaseTimeoutSeconds;
         bool nativePoseReady = true;
@@ -588,8 +565,6 @@ namespace rock
 
         const auto applyDrawSubmissionOutcome = [this](const native_equipped_weapon_draw::Result& result) noexcept {
             if (result.result == native_equipped_weapon_draw::SubmitResult::GraphPending) {
-                // Loading is not a rejected draw. Service it next frame,
-                // within the existing deadline, without the action retry delay.
                 _policyState.nextDrawRequestAtSeconds = _drawRecoveryElapsedSeconds;
                 if (_policyState.drawRequests)
                     --_policyState.drawRequests;
@@ -753,9 +728,6 @@ namespace rock
         if ((_heldTransfer.phase == held_weapon_transfer::Phase::AwaitGrip || _holdNativeUntilHandoff) &&
             !_bridge.isActive() && visual.exactInstance &&
             equipped_weapon_visual_state::isLocallyVisible(visual.exactInstance)) {
-            // Native geometry may arrive after the model bridge has gone
-            // (notably menu recovery). Hide only until actual hand acquisition,
-            // or for a held inventory equip until its native handoff.
             if (_pendingNativeCull.get() != visual.exactInstance)
                 releasePendingNativeCull(true);
             _pendingNativeCull.reset(visual.exactInstance);
@@ -773,8 +745,6 @@ namespace rock
     void EquippedWeaponTransitionCoordinator::finalizeVisualPresentation()
     {
         trigger_equip_readiness_trace::renderedHands();
-        // Diagnose part movement even after the short visual bridge is gone.
-        // Re-resolve from the live current identity, never a retained node.
         if (trigger_equip_readiness_trace::partCaptureActive()) {
             const auto current = readCurrentIdentity();
             if (current.valid()) {
@@ -944,14 +914,6 @@ namespace rock
             identity.equipIndex);
 
         if (completesSuppressedHeldDraw) {
-            /*
-             * The scoped EquipManager transaction deliberately suppressed
-             * its synchronous draw action after committing this exact held
-             * weapon. Submit the coordinator-owned replacement now, while
-             * the identity is still exact, so clip acceleration is armed at
-             * the real draw boundary. The normal timed policy remains only
-             * as bounded recovery if native state does not acknowledge it.
-             */
             const auto result = native_equipped_weapon_draw::submitExactCurrent(
                 native_equipped_weapon_draw::Identity{
                     .formID = _boundIdentity.formID,
@@ -968,15 +930,6 @@ namespace rock
                 native_equipped_weapon_draw::submitResultName(result.result));
         } else if (source != Source::HeldTriggerEquip && source != Source::HeldGripZoneEquip &&
             source != Source::InventoryEquip) {
-            /*
-             * Native equips (Pip-Boy, favorites, other mods) and the redraw
-             * after a menu or workbench play their own draw clip at native
-             * speed, and the native equip hide lasts until it ends (~200 ms
-             * after the Pip-Boy closed, observed at runtime). Arm the same
-             * bounded draw-clip acceleration lease that ROCK's own draws use:
-             * it only speeds this identity's Equip/EquipFast clips while the
-             * native state is Drawing (or briefly Drawn for a late clip).
-             */
             const auto acceleration = weapon_transition_animation_acceleration::request(
                 weapon_transition_animation_acceleration::RequestInput{
                     .player = f4vr::getPlayer(),
@@ -1025,7 +978,6 @@ namespace rock
             _bridge.abandonSceneGraph();
         }
         if (_holdNativeUntilHandoff) {
-            // Never leave a held inventory equip's weapon culled past its transition.
             _holdNativeUntilHandoff = false;
             releasePendingNativeCull(releaseSceneGraph);
         }

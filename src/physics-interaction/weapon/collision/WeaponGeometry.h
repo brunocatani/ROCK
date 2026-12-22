@@ -11,28 +11,8 @@
 #include "physics-interaction/VectorMath.h"
 #include "physics-interaction/weapon/collision/WeaponGeometryTask.h"
 
-/*
- * Weapon geometry helpers are grouped here because collision hull construction and interaction probe math are one geometry policy surface.
- */
-
-// ---- Weapon collision geometry math ----
-
 namespace rock::weapon_collision_geometry_math
 {
-    /*
-     * Weapon mesh collision is generated in weapon-root local space so every
-     * hull follows the firearm as one package. FO4VR firearms can have many
-     * visible mod parts, but those parts still need one coherent package frame
-     * rather than independent source-node frames.
-     *
-     * FO4VR's native transform compose helper applies child-local vectors
-     * through the parent's column basis: world.x = local dot column0, not row0.
-     * The hand collider path already uses this convention in PalmTransform.
-     * Generated weapon hulls must use one coherent package frame for both
-     * center placement and body orientation; mixing column-space centers with
-     * row-space body rotation makes every hull spin around its own center
-     * instead of moving as one weapon package.
-     */
     namespace detail
     {
         template <class Value>
@@ -623,9 +603,6 @@ namespace rock::weapon_collision_geometry_math
 
         constexpr std::size_t kSliceCount = 7;
         if (singlePass) {
-            // Accumulate the same eight extrema per slice without rescanning
-            // the cloud for each direction. Inclusive boundaries intentionally
-            // put an exact boundary vertex into both adjacent slices, as before.
             std::array<std::array<std::size_t, 8>, kSliceCount> winners{};
             std::array<std::array<float, 8>, kSliceCount> scores{};
             std::array<float, kSliceCount> starts{}, ends{};
@@ -767,15 +744,6 @@ namespace rock::weapon_collision_geometry_math
         std::size_t targetPoints, std::size_t maxPoints, float maxSupportError, bool incrementalValidation,
         ConvexSupportFitResult<Vector>& result)
     {
-        /*
-         * Weapon visual meshes often contain dense bevels, triangle duplicates,
-         * and decorative surface loops that do not change the convex envelope.
-         * This reducer keeps real mesh vertices only: it chooses directional
-         * support points, measures support-function error against the original
-         * cloud, then repairs with the worst missing support points. The result
-         * is a bounded convex input that preserves collision silhouette without
-         * splitting a single render source only because it had many triangles.
-         */
         result = {};
         result.inputPointCount = points.size();
         result.maxPointCount = maxPoints;
@@ -828,9 +796,6 @@ namespace rock::weapon_collision_geometry_math
         result.validationDirectionCount = validationDirections.size();
         SupportDirection worstDirection{};
         if (incrementalValidation) {
-            // Original directional maxima never change during repair. Cache
-            // their winning indices once, then update only the selected maxima.
-            // This retains the same directions, tie order and acceptance test.
             std::vector<std::size_t> originalIndices(validationDirections.size());
             std::vector<float> originalSupports(validationDirections.size());
             std::vector<float> selectedSupports(validationDirections.size(), -std::numeric_limits<float>::infinity());
@@ -1195,13 +1160,6 @@ namespace rock::weapon_collision_geometry_math
         return gapSquared;
     }
 
-    /*
-     * A weapon's authored source centers are not a safe rejection signal: long
-     * barrels, stocks, and attachments can legitimately be far from the root
-     * origin. Build connectivity from source AABBs instead. Only an entire
-     * non-anchor component with a large empty gap to every assembled component
-     * is rejected. Ambiguous inventories fail open so collider fidelity wins.
-     */
     inline DetachedComponentFilterResult findDetachedSourceComponentIndices(
         const std::vector<DetachedComponentInput>& inputs, float componentJoinTolerance, float minimumDetachedGap)
     {
@@ -1316,17 +1274,8 @@ namespace rock::weapon_collision_geometry_math
     }
 }
 
-// ---- Weapon interaction probe math ----
-
 namespace rock::weapon_interaction_probe_math
 {
-    /*
-     * ROCK drives two-handed weapon selection from an active near-hand search
-     * instead of relying only on solver contact events. Generated hand and weapon
-     * bodies are both keyframed, so FO4VR may not report a contact even when the
-     * left hand is visually touching the weapon. This helper keeps the proximity
-     * test explicit and testable.
-     */
     template <class Vector>
     inline float pointAabbDistanceSquared(const Vector& point, const Vector& boundsMin, const Vector& boundsMax)
     {
@@ -1345,14 +1294,6 @@ namespace rock::weapon_interaction_probe_math
         const float safeRadius = (std::max)(0.0f, radius);
         return distanceSquared <= safeRadius * safeRadius;
     }
-
-    /*
-     * Part AABBs are broadphase only. The runtime rank receives exact cached
-     * triangle-surface distance, so a tiny part whose box overlaps the palm
-     * cannot steal an unrelated grab. Specificity and semantics break only an
-     * exact surface-distance tie. Diagonal is used instead of volume so flat
-     * authored parts do not degenerate to zero and beat everything.
-     */
 
     struct ProbeCandidateRank
     {

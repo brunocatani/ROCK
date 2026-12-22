@@ -1,32 +1,12 @@
-// Loaded and reserve ammo counts for one equipped weapon slot, by the native
-// HUD ammo rule.
 #pragma once
 
 #include <cstdint>
 
-/*
- * Loaded and reserve rounds of one equipped weapon slot, computed by the rule
- * of the native HUD ammo producer (FO4VR 1.2.72, 0x140A193B0, raw
- * disassembly), applied to that slot's equipment index instead of the
- * default index:
- * - no counter without a ranged weapon (base type >= 7) or for a weapon
- *   flagged kNotPlayable;
- * - no ammo: 0 loaded, 0 reserve;
- * - the count is the loaded rounds for the two special ammo forms (0x2F30E0),
- *   the weapon's capacity for non-playable ammo (ammo flag bit 1), otherwise
- *   the inventory count;
- * - charged ammo (TESAmmo data.health > 0) shows the count as reserve;
- *   otherwise reserve is the count less the loaded rounds.
- *
- * One correction: the inventory count also holds the rounds loaded in the
- * other slot's weapon when both use the same uncharged ammo, so they are not
- * reserve. The native producer misses this because it reads one index.
- */
+// Mirrors FO4VR 1.2.72 native HUD ammo producer (0x140A193B0), minus rounds loaded in the other slot.
 namespace rock::equipped_ammo
 {
     struct Facts
     {
-        // An item at the index whose base weapon type is ranged.
         bool weapon{ false };
         bool notPlayable{ false };
         bool hasAmmo{ false };
@@ -36,7 +16,6 @@ namespace rock::equipped_ammo
         bool nonPlayableAmmo{ false };
         std::uint32_t capacity{ 0 };
         std::int32_t inventoryCount{ 0 };
-        // Loaded rounds of the other slot's weapon when it uses the same ammo.
         std::uint32_t otherLoadedSameAmmo{ 0 };
     };
 

@@ -1,5 +1,3 @@
-// Weapon body banks: lifecycle, retirement, collision enablement, atomic
-// body-id publication, drive queueing, and retired-body servicing.
 #include "physics-interaction/weapon/collision/WeaponCollisionInternal.h"
 #include "physics-interaction/weapon/native/ShellCasingGrace.h"
 
@@ -79,14 +77,6 @@ namespace rock
                                                        : PhysicsCallbackQuiescenceGate::MutationLease{};
         const std::uint32_t retiredBodyCount = bankWeaponBodyCount(activeWeaponBodies());
 
-        /*
-         * The engine owns the equipped weapon scene graph. Once its identity,
-         * instance, or root changes, every cached NiAVObject pointer from the
-         * previous graph becomes invalid immediately. Remove the generated body
-         * bank from all collision and publication paths before visual
-         * stabilization or staged body creation can return.
-         * Native body payloads still use the normal delayed reclamation path.
-         */
         clearAtomicBodyIds();
         clearWeaponEmitterSnapshot();
         resetWeaponBodySetGeneration();
@@ -201,8 +191,6 @@ namespace rock
             if (!instance.body.isValid())
                 continue;
             DroppedWeaponCollision::Part part;
-            // Multi-child hulls are always source-local; a single hull is only
-            // when its source-local point cloud exists (buildGeneratedSourceShape).
             const bool sourceLocal = instance.geometry &&
                 (instance.geometry->childLocalPointCloudsGame.size() > 1 ||
                     !instance.geometry->sourceLocalPointsGame.empty());
@@ -278,12 +266,6 @@ namespace rock
             if (instance.body.retireFromWorld(_cachedBhkWorld, payload) && payload.occupied()) {
                 retireWeaponBodyPayload(payload);
             } else {
-                /*
-                 * Releasing a generated wrapper immediately after a rebuild was
-                 * observed to leave native readers with stale collision-object
-                 * pointers. If retirement cannot produce a payload, clear ROCK's
-                 * ownership without calling the immediate destructor path.
-                 */
                 ROCK_LOG_ERROR(Weapon,
                     "Generated weapon body {} could not be retired; wrapper ownership cleared without immediate native "
                     "release",
@@ -372,7 +354,7 @@ namespace rock
         const std::uint64_t version = _published.version.load(std::memory_order_relaxed);
         _published.version.store((version | 1ull) + 1ull, std::memory_order_release);
         if (isSecondaryWeapon()) {
-            return; // Shell casing grace tracks the primary's hulls only.
+            return;
         }
         const auto snapshot = getWeaponBodySnapshotAtomic();
         shell_casing_grace::publishWeapon(_identity.cachedFormID, snapshot.generationKey,
@@ -441,8 +423,6 @@ namespace rock
             _scopeTargetPreview.target.scopeWeaponIdentity = target.weaponIdentity;
             _scopeTargetPreview.target.scopeInstanceIdentity = target.instanceIdentity;
         }
-        // No generated sight yet (valid=false): the anchor resolves to the
-        // firing grip until publishAtomicBodyIds replaces this snapshot.
         auto preview = _scopeTargetPreview.target;
         preview.weaponGenerationKey = _identity.observedOwnershipKey;
         preview.equippedWeaponOwnershipKey = _identity.observedOwnershipKey;
@@ -464,8 +444,6 @@ namespace rock
         RE::NiAVObject* packageDriveNode = resolvePackageDriveNode(bank, nullptr);
         NativeScopeSightAnchorSnapshot nativeScopeSightAnchorSnapshot = buildNativeScopeSightAnchorSnapshot(
             _identity.cachedBodySetKey, _identity.cachedOwnershipKey, _identity.cachedFormID, evidenceSnapshot);
-        // The geometry root is authoritative; the census line was already
-        // written when the same equipped weapon was resolved before geometry.
         const bool previewed = _scopeTargetPreview.observedKey != 0 &&
             _scopeTargetPreview.observedKey == _identity.cachedWeaponKey;
         const auto manualScopeTarget = resolveEquippedManualScopeTarget(packageDriveNode, _equipIndex, !previewed);

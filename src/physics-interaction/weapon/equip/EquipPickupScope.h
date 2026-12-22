@@ -1,5 +1,3 @@
-// EquipPickupScope: marks the exact reference and count ROCK is picking up for
-// an equip, so the weapon provider's isEquipPickup query can report it.
 #pragma once
 #include <cstdint>
 
@@ -28,8 +26,6 @@ namespace rock::equip_pickup
         Scope& operator=(const Scope&) = delete;
     };
 
-    // Weapon isEquipPickup: the exact reference and count ROCK is acquiring
-    // for an equip on this thread.
     inline bool matches(std::uint32_t reference, std::uint32_t count) noexcept
     {
         return reference && count && current.reference == reference && current.count == count;

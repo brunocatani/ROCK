@@ -1,6 +1,3 @@
-// TwoHandedGrip's recoil: takes native hand recoil from FRIK, delivers it to
-// the hand that carries the weapon, and applies one-handed recoil to the
-// right hand.
 #include "physics-interaction/weapon/collision/DynamicWeaponCollision.h"
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
@@ -79,9 +76,6 @@ namespace rock
 
         const RE::NiTransform identity = transform_math::makeIdentityTransform<RE::NiTransform>();
         if (g_rockConfig.rockEmergencyDisableRecoil) {
-            // Accept before every profile/ownership/drawn-weapon gate: declining
-            // would hand native recoil back to FRIK. A zero mask consumes native
-            // hand recoil without delivering any replacement to either hand.
             self->clearOneHandRecoilClaim();
             state.controlledKickActive = false;
             state.rightNeedsNeutralFrame = false;
@@ -103,9 +97,6 @@ namespace rock
         const bool nativeKick = isFiniteTransform(sample->nativeKickLocal) &&
             (hand_world_claim_registry_policy::translationDeltaGameUnits(sample->nativeKickLocal, identity) > 0.05f ||
                 hand_world_claim_registry_policy::rotationDeltaDegrees(sample->nativeKickLocal, identity) > 0.1f);
-        // Native strength still needs ROCK's physical firing-hand routing.
-        // Declining would leave the kick in the game's primary hand, including
-        // when that hand is empty and ROCK carries the weapon in the other one.
         const auto* const handedMode = f4vr::leftHandedModeSetting();
         if (!handedMode || !f4vr::IsWeaponDrawn()) {
             return false;
@@ -124,8 +115,6 @@ namespace rock
                     (self->_session.state == TwoHandedState::Gripping &&
                         self->_firing.transferredPrimaryGrip.valid()) ||
                     (self->usesLeftFiringCarry() && self->_leftCarry.weaponNodeOwnershipBlockEngaged)));
-        // Like armor, the laser profile also controls FRIK's native hand path
-        // when ROCK does not currently own a weapon presentation target.
         if (context.immersiveRecoil && !ownedCarry && context.family != Family::Laser &&
             (context.profile == Profile::OneHand || context.profile == Profile::FullTwoHand)) {
             return false;
@@ -140,8 +129,6 @@ namespace rock
             return false;
         }
         if (ownedCarry && !self->captureOwnedWeaponRecoil(controlled, context)) {
-            // Keep a valid neutral response: ROCK owns the final weapon and
-            // hand seats, so native fallback is not an independent delivery.
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "Weapon recoil: owned carry frame unavailable; holding recoil neutral");
             controlled = identity;
         }
@@ -220,8 +207,6 @@ namespace rock
             _recoil.ticket.invalidate();
             return false;
         }
-        // Most frames carry no captured recoil; only a pending one needs a
-        // filtered carrier frame.
         if (!_recoil.ticket.ready || !_recoil.ticket.valid) {
             return false;
         }
@@ -269,8 +254,6 @@ namespace rock
 
     bool TwoHandedGrip::isOneHandRecoilEnvelopeActive() const noexcept
     {
-        // Gated on the path itself, so a kick flag left over from a holster, a
-        // grip or a disabled setting never holds FRIK's weapon-node write block.
         return canUseRightOneHandRecoil() && (_recoil.controlledKickActive || _recoil.rightNeedsNeutralFrame);
     }
 
@@ -318,9 +301,6 @@ namespace rock
             return false;
         }
 
-        // One bounded claim, renewed after native/authored alignment and before
-        // collision. FRIK consumes it with no additional kick. The current
-        // controller-derived base never contains the preceding frame's recoil.
         if (scope_safe_hand_frame_math::shouldPublishLockedHandVisualAuthority(_scope.menuOpenThisFrame)) {
             if (!frik_visual_authority::publishHandWorld(ONE_HAND_RECOIL_TAG, frik_visual_authority::Hand::Right,
                     handTarget, GRIP_HAND_POSE_PRIORITY)) {

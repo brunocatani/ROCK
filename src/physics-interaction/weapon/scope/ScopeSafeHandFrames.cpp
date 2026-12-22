@@ -1,4 +1,3 @@
-// ScopeMenu-safe hand frames and deferred scope hand-authority role clears.
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 
 namespace rock
@@ -30,9 +29,6 @@ namespace rock
             driverFrameAuthorityWasActive && !_scope.driverFrameAuthorityActive;
 
         if (scopeStateChanged) {
-            // FRIK 2.3 keeps solving the arms while scoped. A menu edge does
-            // not acquire a new grip: preserve its interpolation state so a
-            // seated hand cannot jump back to controller intent and re-seat.
             ROCK_LOG_INFO(Weapon,
                 "TwoHandedGrip: native scope hand-frame menu={} solver={} leftCache={} rightCache={} "
                 "gripAlpha=({:.3f},{:.3f},{:.3f})",
@@ -44,8 +40,6 @@ namespace rock
                 partGrip(true).visualLerp.lastAlpha, partGrip(false).visualLerp.lastAlpha);
         }
 
-        // Central game delta; an unmeasurable frame holds the rebase
-        // interpolation instead of advancing it by fabricated time.
         const float frameDeltaSeconds = std::isfinite(dt) && dt > 0.0f ? (std::min)(dt, 0.1f) : 0.0f;
         const auto refreshHand = [this, weaponNode, driverFrameAuthorityStoppedThisFrame, frameDeltaSeconds](
                                      bool isLeft, const EquippedWeaponScopeHandDriverFrame& driverFrame) {
@@ -60,9 +54,6 @@ namespace rock
             bool rootHandValid = rootSampleAllowed && tryGetRootFlattenedHandBoneTransform(isLeft, rootHandWorld);
             const bool driverValid = driverFrame.valid && isUsableHandAuthorityTransform(driverFrame.world);
             if (rootHandValid && _scope.driverFrameAuthorityActive) {
-                // A scoped sample is cached as the driver relation and never
-                // re-taken while the menu is held, so refuse an unplaced arm
-                // rather than latch it for the rest of the hold.
                 const float dx = rootHandWorld.translate.x - driverFrame.world.translate.x;
                 const float dy = rootHandWorld.translate.y - driverFrame.world.translate.y;
                 const float dz = rootHandWorld.translate.z - driverFrame.world.translate.z;
@@ -86,9 +77,6 @@ namespace rock
                     state.hasLastHandWorld && state.consecutiveDriverMissFrames < SCOPE_DRIVER_MISS_GRACE_FRAMES;
                 if (scope_safe_hand_frame_math::shouldStartRootRebase(_scope.manualActivationRequested,
                         driverFrameAuthorityStoppedThisFrame, reconstructedHandValid, recentScopedHandAvailable)) {
-                    // The previous ROCK output is the continuity authority.
-                    // hFRIK may resume non-scope damping from a stale internal
-                    // sample on this exact edge even though its driver is finite.
                     const RE::NiTransform& continuityHandWorld =
                         recentScopedHandAvailable ? state.lastHandWorld : reconstructedHandWorld;
                     const RE::NiTransform rootRebaseLocalStart = transform_math::composeTransforms(
@@ -150,10 +138,6 @@ namespace rock
                 return;
             }
 
-            // A transient hFRIK arm-driver miss must not become an ownership
-            // release/reacquire loop. Hold only a few frames: a real driver
-            // loss must still fail closed instead of pinning the weapon in the
-            // world indefinitely.
             if (resolutionMode == scope_safe_hand_frame_math::ResolutionMode::LastKnown) {
                 ++state.consecutiveDriverMissFrames;
                 state.currentHandWorld = state.lastHandWorld;
@@ -173,10 +157,6 @@ namespace rock
                 continue;
             }
 
-            // Position-only presentation owns the rendered firing hand. Every
-            // solver consumer must keep seeing controller intent, so replay
-            // the cached physical wrist/driver relation instead of reading
-            // ROCK's previous authored hand output from the flattened tree.
             RE::NiTransform physicalHandWorld{};
             RE::NiTransform driverWorld{};
             if (tryResolvePhysicalHandFrame(isLeft, physicalHandWorld, driverWorld)) {
@@ -201,8 +181,6 @@ namespace rock
         const std::size_t index = isLeft ? 0u : 1u;
         const auto roleBit = scope_safe_hand_frame_math::roleMask(role);
         _scope.handAuthorityPublishedThisFrame[index] |= roleBit;
-        // A successfully republished role is live again; a clear requested for
-        // the same role while ScopeMenu was open is obsolete.
         _scope.deferredHandAuthorityClears[index] &=
             static_cast<scope_safe_hand_frame_math::HandAuthorityRoleMask>(~roleBit);
     }
@@ -238,14 +216,6 @@ namespace rock
         if (!frik_visual_authority::isAvailable()) {
             return;
         }
-        /*
-         * The deferral keeps hFRIK from restoring the tracked arm between two
-         * ROCK roles while the ScopeMenu is open. A hand no role wants any
-         * more has no next role to wait for, and a scope provider can keep
-         * the vanilla ScopeMenu open long after the player stops aiming, so
-         * such a hand is released now; hands with a live role still wait for
-         * the menu to close.
-         */
         const bool scopeMenuOpen = _scope.menuOpenThisFrame;
 
         const auto pendingBefore = _scope.deferredHandAuthorityClears;
@@ -304,9 +274,6 @@ namespace rock
             }
         }
 
-        // A stale-tag clear can ask hFRIK to restore an arm. Preserve the
-        // already-solved weapon/scope frame; live replacement hand authority
-        // was published before this reconciliation and remains selected.
         if (clearAttempted) {
             restoreScopeHandAuthorityCleanupVisuals(visualSnapshot);
         }

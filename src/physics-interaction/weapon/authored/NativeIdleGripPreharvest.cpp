@@ -1,7 +1,3 @@
-// Idle grip preharvest: samples a weapon's native first-person idle animation
-// off screen, one weapon at a time, to record its authored firing and support
-// hand relations before the player grips it. Validates every native entry
-// point and layout before use and fails closed.
 #include "physics-interaction/weapon/authored/NativeIdleGripPreharvest.h"
 #include "physics-interaction/weapon/grip/PipeFiringGripPolicy.h"
 #include "physics-interaction/weapon/native/NativeSubgraphMetadata.h"
@@ -76,36 +72,21 @@ namespace rock::native_idle_grip_preharvest
         constexpr std::ptrdiff_t kSkeletonParentIndicesOffset = 0x18;
         constexpr std::ptrdiff_t kSkeletonParentCountOffset = 0x20;
         constexpr std::ptrdiff_t kSkeletonBoneCountOffset = 0x30;
-        // hkaSkeleton's reference pose is a bone-indexed hkQsTransform array.
-        // FO4VR's skeleton copy path independently establishes pointer/count
-        // at +0x38/+0x40 with a 0x30-byte element stride.
         constexpr std::ptrdiff_t kSkeletonReferencePoseOffset = 0x38;
         constexpr std::ptrdiff_t kSkeletonReferencePoseCountOffset = 0x40;
         constexpr std::ptrdiff_t kBindingFromBindingWithTriggersOffset = 0x10;
         constexpr std::ptrdiff_t kAnimationFromBindingOffset = 0x18;
         constexpr std::ptrdiff_t kTrackToBoneMappingOffset = 0x20;
         constexpr std::ptrdiff_t kTrackToBoneMappingCountOffset = 0x28;
-        // FO4VR hkaAnimation constructors and independent sample paths establish
-        // type/duration/transform-count/float-count at +0x10/+0x14/+0x18/+0x1C.
         constexpr std::ptrdiff_t kAnimationTypeOffset = 0x10;
         constexpr std::ptrdiff_t kAnimationDurationOffset = 0x14;
         constexpr std::ptrdiff_t kAnimationTransformTrackCountOffset = 0x18;
         constexpr std::ptrdiff_t kAnimationFloatTrackCountOffset = 0x1C;
-        // hkaAnimationBinding's FO4VR constructor places the byte reflected as
-        // blendHint immediately after its three track/partition arrays;
-        // hkbClipGenerator::vfunction24 at 0x14192D9A0 independently passes
-        // binding+0x50 to generateInternal's BlendHint parameter.
         constexpr std::ptrdiff_t kBindingBlendHintOffset = 0x50;
         constexpr std::ptrdiff_t kAnimationResourceFlagsOffset = 0x0C;
         constexpr std::ptrdiff_t kAnimationResourceDataOffset = 0x20;
         constexpr std::ptrdiff_t kRootContainerFromAnimationDataOffset = 0x08;
 
-        // GetClipGeneratorBinding at 0x141774800 and the loaded-subgraph map
-        // walker at 0x141777570 independently establish this layout. Bethesda's
-        // load-completion path at 0x1417743B0 selects the same entry by the
-        // SubgraphHandle stored at +0x00. That handle remains authoritative
-        // when malformed mod metadata gives the binding table a different
-        // identifier from its AnimationStanceData/AnimationFileData key.
         constexpr std::ptrdiff_t kGraphLoadedSubgraphsOffset = 0x3A0;
         constexpr std::ptrdiff_t kLoadedSubgraphsEntriesOffset = 0x00;
         constexpr std::ptrdiff_t kLoadedSubgraphsCountOffset = 0x10;
@@ -150,9 +131,7 @@ namespace rock::native_idle_grip_preharvest
                 "RArm_Finger53",
             };
 
-        // Index order must match the live capture's support finger table
-        // (AuthoredWeaponGripCapture.cpp): TwoHandedGrip consumes the
-        // support finger locals by position.
+        // Index order must match AuthoredWeaponGripCapture.cpp.
         constexpr std::array<const char*, authored_weapon_grip_library::kFiringFingerBoneCount>
             kLeftSupportFingerBoneNames{
                 "LArm_Finger11",
@@ -181,8 +160,6 @@ namespace rock::native_idle_grip_preharvest
 
         static_assert(sizeof(HkQsTransform) == 0x30);
 
-        // Opaque one-pointer mirror of Bethesda's BShkbHkxDB resource handle.
-        // The native move assignment below is the sole owner-transfer/release path.
         struct AnimationResourceHandle
         {
             void* entry{ nullptr };
@@ -308,8 +285,6 @@ namespace rock::native_idle_grip_preharvest
             IncompleteFiringFingerPose,
         };
 
-        // The support relation rides the primary sample: its failure never
-        // fails the primary pose, it only leaves the entry without support.
         enum class SupportExtractionFailure : std::uint8_t
         {
             None,
@@ -388,11 +363,9 @@ namespace rock::native_idle_grip_preharvest
             RE::BSTSmallArray<RE::SubgraphIdentifier, 2> subgraphIdentifiers{};
             AnimationResourceHandle idleClipResource{};
             std::array<char, 260> idleClipPath{};
-            // The subgraph the direct idle clip was chosen from; sampling the
-            // loading clip needs no subgraph handle after that.
             std::uint64_t idleClipSubgraphIdentifier{ 0 };
-            RE::TESObjectWEAP* weapon{ nullptr }; // Stable loaded-form identity; never owns the form.
-            RE::TESRace* race{ nullptr }; // Stable loaded-form identity; never owns the form.
+            RE::TESObjectWEAP* weapon{ nullptr };
+            RE::TESRace* race{ nullptr };
             authored_weapon_grip_library::WeaponVariantIdentity variant{};
             std::uint64_t graphProfileKey{ 0 };
             std::uintptr_t instanceIdentity{ 0 };
@@ -405,10 +378,7 @@ namespace rock::native_idle_grip_preharvest
             bool graphHolderConstructed{ false };
             bool longLoadLogged{ false };
             bool warmOnly{ false };
-            // ConsumerWarm: the consumerWarm entry this load fills.
             std::uint8_t consumerSlot{ 0xFF };
-            // The weapon subgraph request was released once the direct idle
-            // clip was requested (the native release empties the handles).
             bool subgraphReleased{ false };
             CandidateOrigin origin{ CandidateOrigin::Unknown };
         };
@@ -435,8 +405,6 @@ namespace rock::native_idle_grip_preharvest
             bool inPowerArmor{};
         };
 
-        // One requested inventory firearm. weapon is a stable loaded-form
-        // identity; resources are empty until its load completes.
         struct ConsumerWarm
         {
             std::uint64_t owner{ 0 };
@@ -462,9 +430,7 @@ namespace rock::native_idle_grip_preharvest
 
         [[nodiscard]] Runtime& runtime()
         {
-            // Deliberate process-lifetime ownership. An in-flight Bethesda IO
-            // task must not be synchronously cancelled from DLL/static teardown;
-            // the OS reclaims it with the game process.
+            // Intentional leak: never cancel in-flight Bethesda IO at DLL unload.
             static Runtime* instance = new Runtime();
             return *instance;
         }
@@ -605,9 +571,7 @@ namespace rock::native_idle_grip_preharvest
                 return false;
             }
 
-            // Bethesda initializes an empty BSTSmallArray with its inline-storage bit set.
-            // CommonLibF4VR leaves a default array in null heap mode, so reserve and verify
-            // the embedded two-element buffer before exposing the object to native code.
+            // CommonLib leaves BSTSmallArray in null heap mode; reserve sets the inline-storage bit.
             output.reserve(kSubgraphOutputInlineCapacity);
             const auto* expectedInlineData =
                 reinterpret_cast<const std::byte*>(&output) + kSmallArrayInlineStorageOffset;
@@ -784,8 +748,6 @@ namespace rock::native_idle_grip_preharvest
             auto& job = state.job;
             performance_profiler::ScopedTimer releaseTimer(performance_profiler::Scope::HarvestJobRelease);
             if (job.idleClipResource.entry) {
-                // Bethesda's own RHandleType move assignment releases the old
-                // BShkbHkxDB entry through the correct deferred-release queue.
                 AnimationResourceHandle empty{};
                 state.native.moveAnimationResourceHandle(&job.idleClipResource, &empty);
             }
@@ -818,10 +780,6 @@ namespace rock::native_idle_grip_preharvest
             warm.referenceFormId = 0;
         }
 
-        // The only full weapon subgraphs ROCK keeps: a held loose gun's, so a
-        // trigger equip from the hand does not wait on the native load, and a
-        // consumer's inventory guns, for the same reason on an inventory
-        // equip. ROCK itself samples only the idle clip.
         [[nodiscard]] bool keepsSubgraphWarm(const Job& job) noexcept
         {
             if (!job.weapon || job.weapon->weaponData.type != RE::WEAPON_TYPE::kGun)
@@ -830,15 +788,6 @@ namespace rock::native_idle_grip_preharvest
                 job.origin == CandidateOrigin::ConsumerWarm;
         }
 
-        /*
-         * Whether the full subgraph load should keep running once the idle
-         * clip loads on its own. A loose gun's subgraph is only kept while a
-         * hand holds it. Left loading for a gun the player merely pointed at,
-         * it was released at the end of the job with the load in flight, and
-         * that native release held the frame 8 to 32 ms (the larger the
-         * weapon's animation set, the longer). A gun grabbed later gets its
-         * own warm-only load, as it always did.
-         */
         [[nodiscard]] bool subgraphLoadStillWanted(const Runtime& state, const Job& job) noexcept
         {
             if (!keepsSubgraphWarm(job))
@@ -858,8 +807,6 @@ namespace rock::native_idle_grip_preharvest
             if (!holder || !holder->animationGraphManager || job.subgraphHandles.empty())
                 return;
             if (job.origin == CandidateOrigin::ConsumerWarm) {
-                // The set may have changed while this weapon loaded; an
-                // unclaimed load is released with the job.
                 if (job.consumerSlot >= state.consumerWarm.size())
                     return;
                 auto& entry = state.consumerWarm[job.consumerSlot];
@@ -1160,9 +1107,6 @@ namespace rock::native_idle_grip_preharvest
             return true;
         }
 
-        // Havok animation samplers are game code, so the vtable slot must point into
-        // Fallout4VR.exe's .text. A range compare instead of a page-protection query:
-        // VirtualQuery cost grows with the region size (NativeMemory.h).
         [[nodiscard]] bool addressIsGameCode(const void* address)
         {
             const auto text = REL::Module::get().segment(REL::Segment::text);
@@ -1219,9 +1163,7 @@ namespace rock::native_idle_grip_preharvest
                 sampledLocal.translation[1],
                 sampledLocal.translation[2],
             };
-            // hkaAnimation's quaternion matrix is the opposite stored-axis
-            // convention from ROCK's NiTransform relationships. Convert it at
-            // this boundary for both the Weapon and finger-bone locals.
+            // hkaAnimation quaternion matrix uses opposite stored-axis convention from NiTransform.
             outLocal.rotate = transform_math::transposeRotation(
                 transform_math::havokQuaternionToNiRows<RE::NiMatrix3>(sampledLocal.rotation));
             outLocal.scale = sampledLocal.scale[0];
@@ -1261,10 +1203,6 @@ namespace rock::native_idle_grip_preharvest
             return view;
         }
 
-        // Graph-local transform of one bone at the sampled clip time: its
-        // animation track when the binding animates it, otherwise the
-        // skeleton reference pose (the engine's own rule for untracked
-        // bones).
         [[nodiscard]] bool readSampledBoneLocal(const int boneIndex, const int transformTrackCount,
             const std::span<const std::int16_t> mapping,
             const std::array<HkQsTransform, kMaxBonesAndTracks>& sampledTracks,
@@ -1335,16 +1273,6 @@ namespace rock::native_idle_grip_preharvest
                 authored_weapon_grip_library::kCompleteFiringFingerMask & ~outPose.enabledMask);
         }
 
-        /*
-         * Support relation from the same sampled clip: LArm_Hand in Weapon
-         * plus the left finger locals. Both hands are composed from graph-
-         * local bone transforms down their arm chains to the shared root,
-         * then reduced exactly like the live capture
-         * (inverse(primary) * support, re-expressed through the primary
-         * hand-in-weapon). This is the settled authored pose; the live
-         * equipped-graph capture is only a fallback for clips this cannot
-         * serve.
-         */
         [[nodiscard]] SupportExtractionFailure trySampleSupportGrip(Runtime& state, void* skeleton, const int boneCount,
             const int transformTrackCount, const std::span<const std::int16_t> mapping,
             const std::span<const std::int16_t> parentIndices,
@@ -1594,8 +1522,6 @@ namespace rock::native_idle_grip_preharvest
                 trySampleSupportGrip(state, skeleton, boneCount, transformTrackCount, mapping, parents, sampledTracks,
                     referencePose, handBoneIndex, outHandInWeapon, outSupport, diagnostics.supportMissingFingerMask);
 
-            // Later samples also reject a support pose that cannot be resolved
-            // consistently across the idle, even though poses are session-only.
             diagnostics.validationSampleCount = 1;
             bool supportSamplesConsistent = outSupport.valid;
             if (std::isfinite(diagnostics.animationDurationSeconds) &&
@@ -1913,9 +1839,6 @@ namespace rock::native_idle_grip_preharvest
             return ExtractionResult::Failed;
         }
 
-        // The weapon subgraph's animation file list comes from the lookup
-        // tables, not from the loaded subgraph: the idle clip path is known as
-        // soon as the subgraph is requested.
         [[nodiscard]] bool idleClipPathsKnown(const Runtime& state, const RE::BSAnimationGraphManager& manager)
         {
             const auto& job = state.job;
@@ -1991,10 +1914,7 @@ namespace rock::native_idle_grip_preharvest
 
                 std::int32_t role = kWeaponAnimationRole;
                 std::int32_t priority = kIoTaskPriority;
-                // A private sampler must not register this candidate's idle
-                // roots on the real player's primary animation process. Native
-                // 10162B0 always takes that side effect; 1016340 accepts owned
-                // metadata instead (also used by ExtraAnimGraphPreload).
+                // Use 1016340 (takes owned metadata) instead of 10162B0, which mutates the player's idle roots.
                 auto* visualsRace = player->GetVisualsRace();
                 if (!visualsRace) {
                     failJob(state, "nativeVisualsRaceUnavailable");
@@ -2021,10 +1941,6 @@ namespace rock::native_idle_grip_preharvest
                 return true;
             }
             std::int32_t priority = kIoTaskPriority;
-            // Sampling needs one idle clip, loaded directly in milliseconds; a
-            // whole weapon subgraph (all of 1HM for a knife) can take seconds,
-            // and the index-1 weapon stays hidden until its grip is learned.
-            // Warming exists to load the subgraph, so it still waits for it.
             performance_profiler::ScopedTimer pollTimer(performance_profiler::Scope::HarvestLoadPoll);
             if (!job.subgraphReleased &&
                 !state.native.isAnimationSubGraphLoaded(&holder->animationGraphManager, &job.subgraphHandles,
@@ -2047,8 +1963,6 @@ namespace rock::native_idle_grip_preharvest
             ExtractionResult extractionResult = ExtractionResult::Failed;
             performance_profiler::ScopedTimer sampleTimer(performance_profiler::Scope::HarvestClipSample);
             if (job.phase == Phase::IdleClipLoading) {
-                // The clip and its subgraph are already chosen; only the
-                // direct resource is still loading.
                 constexpr auto firstPerson = native_idle_grip_preharvest_policy::kFirstPersonGraphIndex;
                 auto* graph = manager->graph.size() > firstPerson
                     ? manager->graph[static_cast<decltype(manager->graph)::size_type>(firstPerson)].get()
@@ -2069,8 +1983,6 @@ namespace rock::native_idle_grip_preharvest
             }
             sampleTimer.stop();
             if (extractionResult == ExtractionResult::Pending) {
-                // The idle clip now loads on its own: stop the full subgraph
-                // load unless this weapon's subgraph is kept warm.
                 if (job.phase == Phase::IdleClipLoading && !job.subgraphReleased && !job.subgraphHandles.empty() &&
                     !subgraphLoadStillWanted(state, job)) {
                     performance_profiler::ScopedTimer releaseTimer(
@@ -2293,7 +2205,6 @@ namespace rock::native_idle_grip_preharvest
                 return;
             }
 
-            // The holder, the player's graph projects and the background manager: native work on this frame.
             performance_profiler::ScopedTimer holderTimer(performance_profiler::Scope::HarvestGraphHolderStart);
             void* constructed = state.native.graphHolderCtor(state.job.graphHolderStorage.data());
             if (constructed != state.job.graphHolderStorage.data()) {
@@ -2396,8 +2307,6 @@ namespace rock::native_idle_grip_preharvest
         state.heldReferences = {};
         for (auto& warm : state.warm)
             releaseWarmResources(state, warm);
-        // World loss: inventory instances do not survive it. Consumers send
-        // their set again for the new world generation.
         for (auto& entry : state.consumerWarm) {
             releaseWarmResources(state, entry.resources);
             entry = {};
@@ -2427,7 +2336,6 @@ namespace rock::native_idle_grip_preharvest
         }
         if (others + distinct > state.consumerWarm.size())
             return false;
-        // Keep what is still requested; release the rest of this owner's.
         for (auto& entry : state.consumerWarm) {
             if (entry.owner != owner)
                 continue;
@@ -2479,7 +2387,6 @@ namespace rock::native_idle_grip_preharvest
         auto* player = f4vr::getPlayer();
         const bool powerArmor = f4vr::isInPowerArmor();
         for (auto& entry : state.consumerWarm) {
-            // Loaded for another race or armor state: load it again.
             if (!entry.resources.handles.empty() &&
                 (!player || entry.resources.race != player->race || entry.resources.inPowerArmor != powerArmor)) {
                 releaseWarmResources(state, entry.resources);

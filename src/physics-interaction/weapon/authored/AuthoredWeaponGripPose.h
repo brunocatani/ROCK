@@ -1,5 +1,3 @@
-// AuthoredWeaponGripPose: the authored grip pose carried by value across the
-// equipped reference's inventory transfer.
 #pragma once
 
 #include "RE/NetImmerse/NiTransform.h"
@@ -12,22 +10,16 @@
 
 namespace rock
 {
-    // Value-only pose carried across the equipped reference's inventory transfer.
-    // The request/handle owns lifetime; no scene or provider pointer is retained.
     struct AuthoredWeaponGripPose
     {
         loose_weapon_authored_grab_policy::Role role{ loose_weapon_authored_grab_policy::Role::None };
         RE::NiTransform handWeaponLocal{};
-        // Physical controller placement is independent of the authored visual wrist.
         RE::NiTransform placementHandWeaponLocal{};
         std::array<RE::NiTransform, 15> fingerLocals{};
         std::uint32_t weaponFormId{ 0 };
         std::uint16_t fingerMask{ 0 };
         bool isLeft{ false };
 
-        // Placement uses the same physical palm as equipped alignment. The
-        // generated physics proxy has a different pivot; callers derive its
-        // constraint anchor from this pose instead of moving this pose to it.
         [[nodiscard]] RE::NiTransform placementWorld(const RE::NiTransform& physicalHandWorld, float modelScale,
             const RE::NiPoint3& palmInHand) const
         {

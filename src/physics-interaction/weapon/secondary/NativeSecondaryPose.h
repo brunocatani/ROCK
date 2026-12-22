@@ -1,4 +1,3 @@
-// The second weapon's pose in its firing hand's wand, for guns and melee.
 #pragma once
 
 #include "physics-interaction/weapon/authored/HoldingGripAdapter.h"
@@ -17,9 +16,6 @@ namespace rock::native_secondary_pose
         return holding_grip_math::valid(holding_grip_math::fromNative(rootWorld));
     }
 
-    // The firing hand's weapon orientation in its wand, as for the first
-    // weapon: ROCK's controller basis, which the left hand mirrors laterally
-    // and trims by the player's left aim trim.
     inline RE::NiTransform firingWeaponInWand(bool isLeft, float leftYawDegrees, float leftPitchDegrees) noexcept
     {
         const auto basis = weapon_aim_basis::weaponInController();
@@ -30,9 +26,6 @@ namespace rock::native_secondary_pose
             left_firing_position_only_math::mirrorRightWeaponInWandOrientation(basis));
     }
 
-    // Weapon orientation follows the controller through weaponInWand;
-    // authored contact seats the physical palm, shifted by handTargetOffset
-    // in hand space (the left firing grip offset). No world pose is frozen.
     inline bool solve(const RE::NiTransform& controller, const RE::NiTransform& physicalHand,
         const RE::NiTransform& seat, const RE::NiPoint3& palm, float modelScale, const RE::NiTransform& weaponInWand,
         const RE::NiPoint3& handTargetOffset, RE::NiTransform& weapon, RE::NiTransform& hand) noexcept
@@ -55,9 +48,6 @@ namespace rock::native_secondary_pose
             holding_grip_math::valid(holding_grip_math::fromNative(hand));
     }
 
-    // A melee weapon, as the first weapon's melee carry: the authored grip
-    // rotated onto the physical wrist plus the melee pitch in the controller,
-    // with the authored palm seated on the physical palm.
     inline bool solveMelee(const RE::NiTransform& controller, const RE::NiTransform& physicalHand,
         const RE::NiTransform& seat, const RE::NiPoint3& palm, float modelScale, float pitchDegrees,
         RE::NiTransform& weapon, RE::NiTransform& hand) noexcept

@@ -1,5 +1,3 @@
-// Loads the holding-grip files from Data/F4SE/Plugins/ROCK/HoldingGrips once at
-// startup and answers lookups by weapon, grip node, hand and power armor.
 #include "physics-interaction/weapon/authored/HoldingGripRecords.h"
 #include <Windows.h>
 #include <algorithm>
@@ -26,7 +24,6 @@ namespace rock::holding_grips
 
     }
 
-    // Startup only, before animation/interaction callbacks; records remain immutable.
     void load(const std::filesystem::path& directory)
     {
         try {

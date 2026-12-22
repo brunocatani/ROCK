@@ -1,5 +1,3 @@
-// Submits a native draw of the exact current equipped weapon and recovers a
-// draw the engine only partly accepted.
 #include "physics-interaction/weapon/native/NativeEquippedWeaponDraw.h"
 
 #include "physics-interaction/native/NativeCodeBytes.h"
@@ -71,9 +69,6 @@ namespace rock::native_equipped_weapon_draw
             bool active{ false };
         };
 
-        // Game-thread only. The animation thread publishes evidence through
-        // atomics; this witness binds synchronous activation to one exact
-        // rejected submission before a later frame may complete it.
         PartialActionWitness s_partialActionWitness{};
 
         [[nodiscard]] bool prepareDrawEntryMatchesVerifiedRuntime() noexcept
@@ -312,10 +307,6 @@ namespace rock::native_equipped_weapon_draw
                 return result;
             }
             if (!held_weapon_equip_state_policy::shouldSubmitDrawFollowup(result.stateBefore)) {
-                // A swap into an already drawn hand stays Drawn while native
-                // plays the new weapon's equip clip; the lease admits that
-                // late clip (Drawn is accelerated for Draw) exactly as it
-                // does for a native favorites or Pip-Boy equip.
                 if (result.stateBefore ==
                         static_cast<std::uint32_t>(held_weapon_equip_state_policy::NativeWeaponState::Drawing) ||
                     result.stateBefore ==
@@ -352,8 +343,6 @@ namespace rock::native_equipped_weapon_draw
                     result.result = afterGraph.result;
                     return result;
                 }
-                // Native graph commit may itself acknowledge the draw. Re-read
-                // state before deciding whether another action is necessary.
                 result.stateBefore = f4vr::getNativeWeaponState(current.player);
                 result.stateAfter = result.stateBefore;
                 if (!held_weapon_equip_state_policy::shouldSubmitDrawFollowup(result.stateBefore)) {
@@ -373,8 +362,6 @@ namespace rock::native_equipped_weapon_draw
                     return result;
                 }
 
-                // Every recovery draw presents and fires at once, as a
-                // trigger equip does.
                 held_weapon_instant_transition::prepareInstantDraw(current.player);
             }
 
@@ -385,12 +372,7 @@ namespace rock::native_equipped_weapon_draw
             result.stateAfter = f4vr::getNativeWeaponState(current.player);
             const auto evidenceAfter = observeDrawActivationEvidence(current.player, expected);
             copyEvidence(result, evidenceAfter);
-            /*
-             * FO4VR 1.2.72 at 0x140F78D10 changes the native weapon state
-             * synchronously whenever ActionDraw is accepted. An unchanged
-             * retryable state therefore means the action was rejected; the
-             * void CommonLib boundary must not be reported as success.
-             */
+            // FO4VR 1.2.72 (0x140F78D10) updates weapon state synchronously when ActionDraw accepts.
             result.result =
                 result.stateAfter == result.stateBefore ? SubmitResult::NativeActionRejected : SubmitResult::Submitted;
             if (result.result == SubmitResult::NativeActionRejected) {

@@ -1,5 +1,3 @@
-// Hooks native model retirement and culling so an equipped model ROCK still
-// presents is not detached or hidden by another equipped model's teardown.
 #include "physics-interaction/weapon/native/NativeEquippedModelLifetime.h"
 #include <REL/Relocation.h>
 #include <Windows.h>
@@ -38,9 +36,9 @@ namespace rock::native_equipped_model_lifetime
         QueueDetach s_queueDetach = nullptr;
         Detach s_detach = nullptr;
         Cull s_cull = nullptr;
-        bool s_installed = false; // Load only. Partially installed hooks forward unchanged.
-        std::atomic<std::uint64_t> s_revision{ 0 }; // UI/native owner -> FRIK frame owner.
-        std::atomic<std::uint32_t> s_cullLogs{ 0 }; // Native callbacks may occur on different threads.
+        bool s_installed = false;
+        std::atomic<std::uint64_t> s_revision{ 0 };
+        std::atomic<std::uint32_t> s_cullLogs{ 0 };
 
         using native_model_ancestry::Relation;
         using native_model_ancestry::within;
@@ -54,18 +52,10 @@ namespace rock::native_equipped_model_lifetime
 
         struct Retirement
         {
-            // Strong references exist only for one synchronous native retirement.
-            // Nothing from this context survives a queued job or a frame.
             std::array<ProtectedModel, 44> models{};
             std::size_t count = 0;
             std::uint32_t pruned = 0, rejected = 0, unreadable = 0;
-            // Ownership sets, built once before the native call. The native
-            // connection search visits every node of the biped tree; walking
-            // each node's parents with guarded page-checked reads per
-            // protected model cost ~190 ms per replacement equip (observed at
-            // runtime). Sorted for binary search.
-            // inside:    every node in a protected boundary's subtree.
-            // ancestors: every protected root and each of its ancestors.
+            // Sorted pointer sets for O(log N) checks during native connection walks.
             std::vector<const void*> inside, ancestors;
             bool insideComplete = true, ancestorsReadable = true;
         };
@@ -87,8 +77,6 @@ namespace rock::native_equipped_model_lifetime
             }
         }
 
-        // Same relation as native_model_ancestry::within(root, node) == Inside
-        // for every node at once: the root and the parents above it.
         void collectAncestors(const void* root, std::vector<const void*>& out, bool& readable)
         {
             for (std::uint32_t depth = 0; root && depth < 128; ++depth) {
@@ -101,7 +89,7 @@ namespace rock::native_equipped_model_lifetime
                 root = parent;
             }
             if (root)
-                readable = false; // Cycle or over-deep chain.
+                readable = false;
         }
 
         void buildOwnership(Retirement& context) noexcept
@@ -116,7 +104,6 @@ namespace rock::native_equipped_model_lifetime
                     set->erase(std::unique(set->begin(), set->end()), set->end());
                 }
             } catch (...) {
-                // Allocation failure: no set can prove a node is outside.
                 context.insideComplete = context.ancestorsReadable = false;
             }
         }
@@ -139,11 +126,6 @@ namespace rock::native_equipped_model_lifetime
             Retirement* _previous;
         };
 
-        // A node crosses ownership when it lies inside a protected boundary,
-        // or, for a delete, when it is a protected root or one of its
-        // ancestors. A set that could not be built completely cannot prove
-        // a node is outside, so it fails closed exactly as an unreadable
-        // parent walk did.
         bool crossesOwnership(RE::NiAVObject* node, bool deleting) noexcept
         {
             auto* context = s_retirement;
@@ -158,11 +140,9 @@ namespace rock::native_equipped_model_lifetime
 
         std::uint32_t findConnection(RE::NiAVObject* root, void* query) noexcept
         {
-            // 2DB2B0 recursively searches by BSConnectPoint parent name. A
-            // surviving gun is a separate namespace, even with identical names.
             if (crossesOwnership(root, false)) {
                 ++s_retirement->pruned;
-                return 0; // no match here; native traversal continues elsewhere
+                return 0;
             }
             return s_findConnection(root, query);
         }
@@ -210,15 +190,11 @@ namespace rock::native_equipped_model_lifetime
                 (biped == native_hand_equipment::playerBiped(true) ||
                     biped == native_hand_equipment::playerBiped(false));
             if (playerBiped) {
-                // Native melee collision attached to a second melee model
-                // leaves the physics world before the model does.
                 RE::NiAVObject* root = nullptr;
                 if (native_memory::tryReadField(record, 0x30, root) && root)
                     native_secondary_melee::beforeModelRetired(root);
             }
             if (playerBiped && handWeaponRecord(record, outgoing, retiringRoot)) {
-                // Current native records, not the changed actor equipment array,
-                // own the surviving models during a retirement/rebuild callback.
                 for (std::uint32_t slot = 0; slot < 44; ++slot) {
                     const auto* candidate = static_cast<const std::byte*>(biped) + 0x10 + slot * 0x58;
                     RE::TESObjectWEAP* weapon = nullptr;
@@ -228,9 +204,6 @@ namespace rock::native_equipped_model_lifetime
                     auto& protectedModel = context.models[context.count++];
                     protectedModel.root.reset(root);
                     protectedModel.boundary.reset(root);
-                    // Protect a distinct hand attachment from name matching as
-                    // well. A shared parent cannot be pruned wholesale because
-                    // it may also contain the actual outgoing model.
                     if (root->parent && within(retiringRoot, root->parent) == Relation::Outside)
                         protectedModel.boundary.reset(root->parent);
                     protectedModel.form = weapon->formID;
@@ -276,30 +249,11 @@ namespace rock::native_equipped_model_lifetime
                 native_memory::tryReadField(middle, 0x4A0, flags);
         }
 
-        // 140DCF5E0 (called by the equip executor 140E72DA0 at 140E73280 for
-        // a hand slot) hides the actor's weapons with reason 2 until the
-        // native draw cleanup clears it (~190 ms, observed at runtime).
-        // For ROCK's equip into index 1 that hide only blanks the unchanged
-        // primary for a frame and delays the second gun, which ROCK presents
-        // itself once its model is complete; it is skipped for that equip.
-        // With both weapons worn, the executor changes one of them and the
-        // other stays: hiding blanked the survivor for 200 ms (dropping the
-        // second weapon, observed at runtime). Skipped as well.
+        // Native weapon-hide return addresses (FO4VR 1.2.72): 140DCF5E0 (equip, reason 2), Pip-Boy (reason 0), 140DBE6D0 (put-away, reason 2).
         constexpr std::uintptr_t kEquipHideReturn = 0xDCF669;
         constexpr std::uint32_t kEquipHideReason = 2;
-        // Opening the Pip-Boy hides the drawn weapon with reason 0 from this
-        // return address (observed at runtime). ROCK
-        // keeps weapons in hand inside menus, so that hide is skipped.
         constexpr std::uintptr_t kPipboyHideReturn = 0xC34826;
         constexpr std::uint32_t kPipboyHideReason = 0;
-        // 140DBE6D0 (a drawn actor starts putting its weapon away; an equip
-        // that changes a worn weapon goes through it) hides with reason 2 as
-        // well. Both hides last until the next draw's cleanup 140DBE590, which
-        // a paused menu holds off until it closes. Applied inside a menu they
-        // kept the second weapon hidden for the whole menu and blanked both
-        // weapons for two frames at its exit. ROCK presents the weapons in
-        // menus and through that draw, so neither runs then; a weapon still
-        // awaiting its pose is hidden by the menu hold.
         constexpr std::uintptr_t kPutAwayHideReturn = 0xDBE710;
         std::atomic<std::uint32_t> s_skippedHides{ 0 };
         thread_local std::uint32_t t_survivorScopes = 0;
@@ -358,7 +312,7 @@ namespace rock::native_equipped_model_lifetime
             return result;
         }
 
-        std::uint64_t s_completedRevision = 0, s_reportedRevision = 0; // FRIK frame only
+        std::uint64_t s_completedRevision = 0, s_reportedRevision = 0;
         std::uint8_t s_reportedFlags = 0xFF;
         std::array<std::uintptr_t, 2> s_reportedRoots{};
     }
@@ -410,9 +364,6 @@ namespace rock::native_equipped_model_lifetime
                         attachment ? attachment->GetAppCulled() : true, geometry.shapes, flags);
                 }
             }
-            // Zero means the native controller has released ALL hide owners.
-            // Do not erase reload/script/animation hide bits to make a gun show.
-            // Complete this inventory handoff once; no permanent visibility force.
             if (flags != 0)
                 return;
             if (views[0].root && views[1].root &&
@@ -440,7 +391,6 @@ namespace rock::native_equipped_model_lifetime
                 if (!attachment || node != attachment)
                     return;
             }
-            // Both paths have been validated before changing either hand.
             std::uint32_t restored = 0;
             for (std::size_t i = 0; i < paths.size(); ++i)
                 for (std::size_t j = 0; j < counts[i]; ++j) {
@@ -479,8 +429,7 @@ namespace rock::native_equipped_model_lifetime
             void** original;
         };
 
-        // Queue/detach guards enter immediately AFTER the unchanged native null
-        // test. The relocated prefixes contain no relative branches or RIP data.
+        // Queue/detach hooks enter after the native null check (PI prefixes).
         const std::array<Entry, 5> entries{
             { { "Equipped model retire", 0x1C5FB0,
                   { 0x48, 0x8B, 0xC4, 0x44, 0x88, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x55, 0x53, 0x41, 0x54 }, 15,
@@ -508,8 +457,7 @@ namespace rock::native_equipped_model_lifetime
                 return false;
             }
         }
-        // Independent readers/writers establish middleHigh+4A0, including the
-        // mask operations below their validated prefixes (ED11B0/ED1240).
+        // middleHigh+0x4A0 weapon hide-owner mask (ED11B0/ED1240).
         constexpr std::array<std::uint8_t, 8> cullField{ 0x41, 0x80, 0xB9, 0xA0, 0x04, 0, 0, 0 };
         std::array<std::uint8_t, 8> actual{};
         if (!native_memory::guardedCopyFromMemory(reinterpret_cast<void*>(REL::Offset(0xED11BC).address()),
@@ -530,8 +478,6 @@ namespace rock::native_equipped_model_lifetime
             for (const auto& entry : entries) {
                 if (!entry_trampoline_hook::install(entry.name, entry.rva, entry.bytes.data(), entry.size, entry.hook,
                         *entry.original)) {
-                    // Disabled wrappers preserve ordinary native behavior if a
-                    // later installation fails; no protection scope is entered.
                     ROCK_LOG_ERROR(Init,
                         "Equipped model lifetime installation incomplete; hand-directed equipment unavailable");
                     return false;

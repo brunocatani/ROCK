@@ -1,5 +1,3 @@
-// Native scope hooks: scope menu messages, housing configuration, overlay and
-// field of view, and the second weapon's scope target.
 #include "physics-interaction/weapon/scope/NativeScopeData.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -56,9 +54,6 @@ namespace rock::native_scope_data
         std::atomic<std::uint64_t> s_scopeMessageSample{ 0 };
         std::atomic<std::uint32_t> s_overlayInvocationCount{ 0 };
         std::atomic<std::uint64_t> s_overlaySample{ 0 };
-        // Callbacks run synchronously on their native UI/render/equip threads.
-        // Only the mode, housing-dirty flag and diagnostic counters cross
-        // those threads; no engine pointers do.
         std::atomic<std::uint32_t> s_overlayFallbacks{ 0 };
         std::atomic<std::uint32_t> s_overlayFailures{ 0 };
         std::atomic<std::uint32_t> s_zoomFallbackFrames{ 0 };
@@ -101,17 +96,13 @@ namespace rock::native_scope_data
         {
             if (!s_enabled.load(std::memory_order_acquire))
                 return s_processScopeMessage(menu, message);
-            // Observation only. Bethesda owns Show, its fade callback, Hide,
-            // input-layer removal and the menu object's lifetime.
             const auto type = static_cast<std::uint32_t>(*message.type);
             std::uint32_t payload = 0xFFFFFFFFu;
             bool payloadValid = false;
             if (message.type == RE::UI_MESSAGE_TYPE::kShow || message.type == RE::UI_MESSAGE_TYPE::kUpdate) {
                 const auto* data = message.QData();
                 std::uintptr_t dataVtable = 0;
-                // BSUIMessageData payload: native sender 0x1420D93F0 writes
-                // vtable 0x142D56B40 and +0x28. Other Update payload classes
-                // must not be interpreted as the scope begin/end enum.
+                // BSUIMessageData: vtable 0x2D56B40, payload +0x28.
                 payloadValid = data &&
                     native_memory::tryReadValue(reinterpret_cast<const std::uintptr_t*>(data), dataVtable) &&
                     dataVtable == REL::Offset(0x2D56B40).address() && native_memory::tryReadField(data, 0x28, payload);
@@ -133,8 +124,6 @@ namespace rock::native_scope_data
         void configureHousing(void* worldScope, std::uint32_t overlay)
         {
             if (!configureManual(worldScope, overlay)) {
-                // Native equip still owns this call if the optional repair
-                // cannot establish the renderer's current state.
                 s_configureHousing(worldScope, overlay);
             }
         }
@@ -145,9 +134,6 @@ namespace rock::native_scope_data
             if (!s_enabled.load(std::memory_order_acquire)) {
                 return s_invokeOverlay(objectInterface, object, result, method, args, count, displayObject);
             }
-            // This is ScopeMenu's SetOverlay call, not a global Scaleform hook.
-            // Use a value owned by this callback so neither the weapon's ZOOM
-            // nor native caller's argument storage needs restoration.
             const bool secondary = s_secondaryActive.load(std::memory_order_acquire);
             const bool replace = count == 1 && args && args[0].IsUInt() &&
                 (secondary || !policy::isValidNativeOverlayIndex(args[0].GetUInt()));
@@ -174,19 +160,13 @@ namespace rock::native_scope_data
         {
             if (!s_enabled.load(std::memory_order_acquire))
                 return s_scopeFieldOfView(weapon, baseFov, instance);
-            // 0x140D835AF is exclusively the native mono-scope render pass.
-            // Its RCX/R8 are held by the caller for the entire render. The
-            // same instance/base ZOOM fields are read by 0x140332CB0 and
-            // 0x140332B80; +0x20 is magnification, not a degree-valued FOV.
-            // Do not hook the general weapon getter: that would change ADS,
-            // NPC cameras, and the separate world/first-person FOV paths.
+            // 0x140D835AF is mono-scope render only; ZOOM +0x20 is magnification (not FOV degrees).
             if (!weapon || !std::isfinite(baseFov) || baseFov <= 0.0f || baseFov >= 180.0f) {
                 s_zoomReadFailureStage.store(1, std::memory_order_relaxed);
                 s_zoomReadFailures.fetch_add(1, std::memory_order_relaxed);
                 return 90.0f;
             }
             if (s_secondaryActive.load(std::memory_order_acquire)) {
-                // 0x140332CB0's own projection, with the second weapon's ZOOM.
                 const float magnification = s_secondaryMagnification.load(std::memory_order_relaxed);
                 const float renderedFov = policy::magnifiedFieldOfView(baseFov, magnification);
                 s_projectionSample.store((static_cast<std::uint64_t>(
@@ -219,9 +199,6 @@ namespace rock::native_scope_data
             if (!authored) {
                 s_zoomFallbackFrames.fetch_add(1, std::memory_order_relaxed);
             }
-            // One coherent pair, sampled later on the game thread. This
-            // records the native result as well as the selected zoom so an
-            // in-game report need not infer projection from an OMOD label.
             const auto zoomBits = std::bit_cast<std::uint32_t>(policy::resolveMagnification(magnification));
             s_projectionSample.store((static_cast<std::uint64_t>(zoomBits) << 32) |
                     std::bit_cast<std::uint32_t>(renderedFov),
@@ -229,8 +206,6 @@ namespace rock::native_scope_data
             return renderedFov;
         }
 
-        // The call reaches the native function or another plugin's detour; the
-        // hooks call through whichever is there (write_call returns it).
         [[nodiscard]] bool callMatches(std::uintptr_t site, std::uintptr_t target)
         {
             const auto resolved =
@@ -266,22 +241,14 @@ namespace rock::native_scope_data
         if (s_installed) {
             return true;
         }
-        // Raw FO4VR 1.2.72 witnesses: equip 0x140F0A9F0 and ScopeMenu
-        // 0x140BC7F00 independently read the ZOOM overlay at +0x24. The
-        // mono renderer 0x140D831F0 passes its weapon/instance and base FOV
-        // to 0x140332CB0, which implements 2*atan(tan(FOV/2)/zoom).
         constexpr std::array<std::uint8_t, 10> visibilityPrefix{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC,
             0x20 };
-        // The ScopeMenu message slot holds the native handler or another plugin's,
-        // which ROCK's handler calls through.
         const auto messageSlot = RPS::Runtime::HookChain::resolveSlot(REL::Offset(0x2D5AC30).address(),
             REL::Offset(0xBC7F00).address());
         if (messageSlot.foreign()) {
             ROCK_LOG_INFO(Init, "ScopeMenu message handler already replaced by {}; ROCK calls through it",
                 messageSlot.owner);
         }
-        // Independent native readers of the HasScope bit: geometry keeps
-        // the scope active; the player aiming transition admits ScopeMenu.
         constexpr std::array<std::uint8_t, 6> geometryExtract{ 0xC1, 0xEB, 0x15, 0x80, 0xE3, 0x01 };
         constexpr std::array<std::uint8_t, 5> menuExtract{ 0xC1, 0xE8, 0x15, 0x24, 0x01 };
         const std::uintptr_t processMessage = messageSlot.callee;
@@ -343,9 +310,7 @@ namespace rock::native_scope_data
             return false;
         }
         std::uint8_t active = 0;
-        // Getter 0x141D947B0 and setter 0x141D947A0 independently witness
-        // request byte +3. 0x140EFAA60 uses the same byte and calls
-        // 0x140C8E340 to show/hide WSScope's current lens layers.
+        // 0x6239343: WSScope active request byte.
         if (!native_memory::tryReadValue(reinterpret_cast<const std::uint8_t*>(REL::Offset(0x6239343).address()),
                 active) ||
             active > 1) {
@@ -354,9 +319,7 @@ namespace rock::native_scope_data
         }
         s_configureHousing(worldScope, policy::resolveOverlay(overlay));
         s_housingModified.store(true, std::memory_order_release);
-        // Configure hides both lens layers even when the renderer is already
-        // active. A repeated state transition will not show them: Bethesda
-        // returns early when its activation byte has not changed.
+        // Configure hides lens layers even when active; re-show explicitly.
         if (active != 0) {
             s_setScopeVisibility(worldScope, true);
         }
@@ -378,8 +341,6 @@ namespace rock::native_scope_data
             !s_housingModified.load(std::memory_order_acquire))
             return;
 
-        // Resolve current engine objects afresh. No equip/render callback
-        // publishes an engine pointer for the game thread to retain.
         std::uintptr_t worldScope = 0;
         std::uintptr_t vtable = 0;
         std::uint8_t active = 0;
@@ -454,8 +415,6 @@ namespace rock::native_scope_data
                 "Native scope SetOverlay calls={} authored={} selected={} fallback={} applied={}", overlays,
                 static_cast<std::uint32_t>(sample), (sample >> 32) & 0xFFFF, (sample >> 48) & 1, (sample >> 49) & 1);
         }
-        // Game-frame observer, never called by the UI/render callbacks. Each
-        // category reports once per session, avoiding render-loop log churn.
         static bool overlayReported = false;
         static bool zoomReported = false;
         static bool failureReported = false;

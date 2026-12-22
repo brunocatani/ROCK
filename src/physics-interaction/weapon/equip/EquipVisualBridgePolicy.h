@@ -1,5 +1,3 @@
-// Pose solves for the equip visual bridge, so the retained loose model and the
-// equipped hands share one weapon pose, and the presentation lease timing.
 #pragma once
 
 #include "physics-interaction/weapon/grip/WeaponSupport.h"
@@ -7,8 +5,6 @@
 
 namespace rock::equip_visual_bridge_policy
 {
-    // The retained loose geometry and the equipped hands must use the same
-    // current-frame weapon solve, accounting for their model registration.
     template <class Transform, class Point>
     [[nodiscard]] inline Transform registeredLooseWorld(const Transform& equippedWorld,
         const Point& sourceModelTranslation, const Point& equippedModelTranslation)
@@ -47,9 +43,6 @@ namespace rock::equip_visual_bridge_policy
             firingLeft);
     }
 
-    // The detached loose model is visual-only. It may cover the native
-    // inventory-to-first-person gap, but it must never become a persistent
-    // substitute for the equipped weapon's render and collision authority.
     constexpr float kMaximumPresentationLeaseSeconds = 1.0f;
 
     [[nodiscard]] inline constexpr float effectivePresentationLeaseSeconds(const float requestedSeconds) noexcept

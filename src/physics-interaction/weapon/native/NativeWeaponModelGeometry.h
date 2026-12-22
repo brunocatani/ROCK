@@ -1,4 +1,3 @@
-// Counts a weapon model's geometry once per construction or identity change.
 #pragma once
 
 #include <cstdint>
@@ -30,7 +29,6 @@ namespace rock::native_weapon_model_geometry
         }
     }
 
-    // Construction/identity transition only, not a per-frame full tree scan.
     inline Census inspect(RE::NiAVObject* root) noexcept
     {
         Census result{};

@@ -1,18 +1,9 @@
-// Native body identity and solve progress for the equipped-to-loose handoff.
-// An Auto Drop's throw comes from Hand::composeCarriedWeaponThrow; a Toggle Drop
-// is thrown later by the ordinary held-object release path.
 #pragma once
 
 #include <cstdint>
 
 namespace rock::equipped_weapon_drop_momentum
 {
-    /*
-     * A body slot and motion ID are both reusable in hknp. This key carries
-     * the stable native ownership evidence available from ROCK's exact-reference
-     * body scan so a rebuilt body can never inherit a pending placement
-     * intended for an older generation.
-     */
     struct BodyIdentityKey
     {
         std::uint32_t bodyId{ 0x7FFF'FFFF };
@@ -24,10 +15,6 @@ namespace rock::equipped_weapon_drop_momentum
         std::uintptr_t physicsSystemInstanceIdentity{ 0 };
     };
 
-    // A scene scan enumerates every body in a shared physics system through
-    // whichever wrapper it encounters first. That wrapper is discovery evidence,
-    // not necessarily the body's native owner. Keep the native owner in the
-    // snapshot; require the discovery to identify the same live system/body.
     [[nodiscard]] constexpr bool matchesDiscoveredBody(const BodyIdentityKey& nativeIdentity,
         std::uint32_t discoveredBodyId, std::uint32_t discoveredMotionId,
         std::uintptr_t discoveredSystemInstance) noexcept

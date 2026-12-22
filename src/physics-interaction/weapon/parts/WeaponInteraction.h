@@ -1,20 +1,12 @@
 #pragma once
 
-/*
- * Weapon interaction routing is grouped here so offhand reservation and semantic route selection stay together without becoming part of collision generation.
- */
-
 #include <ROCK/Grab.h>
 #include <cstdint>
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
 #include "physics-interaction/weapon/grip/WeaponSupport.h"
 
-// ---- Weapon interaction router ----
-
 namespace rock
 {
-    // The firing-grip station has its own spatial admission. Normal support
-    // and provider part grabs continue through their existing routes below.
     [[nodiscard]] inline bool canAcquireFiringGripHandoff(const bool insideFiringGripZone,
         const WeaponInteractionRuntimeState& runtimeState, const bool providerWhitelistActive)
     {
@@ -31,18 +23,6 @@ namespace rock
             std::uint8_t touchGraceFramesRemaining{ 0 };
         };
 
-        /*
-         * The small legacy-palm overlap can flicker for a presentation frame
-         * at collider seams. Keep a two-frame touch lease so a continuously
-         * touching hand cannot be reclassified as an authored proximity snap.
-         * The lease affects provenance only; a valid current touch/probe
-         * candidate is still required before a grab can start.
-         *
-         * Clock domain: deliberately a consecutive-publication count, not an
-         * elapsed duration. The flicker it bridges is quantized per
-         * presentation frame, so the number of missed publications to
-         * tolerate is rate-independent while its elapsed time is not.
-         */
         [[nodiscard]] inline constexpr WeaponInteractionAcquisitionSource resolve(State& state, bool touchObserved,
             bool candidateResolved)
         {
@@ -63,15 +43,6 @@ namespace rock
                                     : WeaponInteractionAcquisitionSource::ProximityProbe;
         }
     }
-
-    /*
-     * Left-hand weapon behavior needs one authority. Generated layer 44 weapon
-     * colliders can describe authored parts, but ROCK's live weapon interaction
-     * is still one equipped weapon package, not independent child bodies. This
-     * router therefore keeps normal semantic contacts usable for support grip.
-     * PAPER consumes reload/socket/action evidence through the provider API and
-     * owns all physical reload action decisions.
-     */
 
     inline WeaponInteractionDecision routeWeaponInteraction(const WeaponInteractionContact& contact,
         const WeaponInteractionRuntimeState& runtimeState)
@@ -104,8 +75,6 @@ namespace rock
         return decision;
     }
 }
-
-// ---- Offhand interaction reservation ----
 
 namespace rock
 {

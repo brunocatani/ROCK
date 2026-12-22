@@ -1,6 +1,3 @@
-// Firing-grip zone for loose weapons: projects the learned firing grip onto a
-// held loose weapon, tracks whether the holding palm is inside it, resolves
-// authored grab poses and near grabs, and probes the hover candidate.
 #include "physics-interaction/weapon/grip/LooseWeaponGripZone.h"
 #include "physics-interaction/weapon/classification/WeaponTypePolicy.h"
 #include "physics-interaction/weapon/grip/PipeFiringGripPolicy.h"
@@ -59,12 +56,8 @@ namespace rock::loose_weapon_grip_zone
 
         std::array<HandZoneState, 2> s_handStates{};
 
-        // Hover probe over the not-yet-grabbed selection candidate; fully
-        // separate from the held-weapon state so grabbing never inherits a
-        // stale hover result (and vice versa).
         std::array<HandZoneState, 2> s_hoverStates{};
 
-        // Per-frame publication from PhysicsInteraction; see the header.
         CanonicalPrimaryHandFrame s_canonicalPrimaryHandFrame{};
         CanonicalPrimaryHandFrame s_physicalLeftHandFrame{};
 
@@ -94,12 +87,6 @@ namespace rock::loose_weapon_grip_zone
 
         std::size_t handIndex(const bool isLeft) { return isLeft ? 0u : 1u; }
 
-        /*
-         * The loose model's geometry mirror plane, by the rule equipped
-         * weapons use (WeaponCollision::holdingMirrorPlane): the weighted
-         * median of each mesh's bounds in weapon space. Measured once per
-         * model and kept for the few most recent models.
-         */
         holding_grip_math::MirrorPlane looseMirrorPlane(const RE::TESObjectWEAP* weapon, RE::NiAVObject* root)
         {
             struct Entry
@@ -163,9 +150,6 @@ namespace rock::loose_weapon_grip_zone
 
         bool isFinitePoint(const RE::NiPoint3& point) { return vector_math::hasFiniteComponents(point); }
 
-        // The authored grip fixes the visual wrist in weapon space. ROCK's
-        // controller aim independently defines physical carry orientation;
-        // probing hands never move the authored target on the loose weapon.
         bool tryResolveGripWorldForModel(const bool isLeft, const RE::TESObjectWEAP* weapon, RE::NiAVObject* looseRoot,
             HandZoneState& state, RE::NiTransform* outTestedHandWorld = nullptr)
         {
@@ -173,11 +157,6 @@ namespace rock::loose_weapon_grip_zone
                 state.reason = "missingWeaponForm";
                 return false;
             }
-            /*
-             * Throwables are hand-thrown refs, not first-person weapon
-             * attachments. Do not project their grip zone through FRIK primary
-             * offsets; force/pull arrivals seat them through the hand proxy.
-             */
             if (weapon->weaponData.type == RE::WEAPON_TYPE::kGrenade ||
                 weapon->weaponData.type == RE::WEAPON_TYPE::kMine) {
                 state.reason = "throwableSkipsAuthoredGrip";
@@ -189,16 +168,6 @@ namespace rock::loose_weapon_grip_zone
                 return false;
             }
 
-            /*
-             * ROCK's canonical authored weapon frame is always the physical
-             * right-hand/native weapon frame. Native game handedness is not a
-             * ROCK input and cannot change controller or offset identity.
-             * The published physical frame is the source: the rendered
-             * RArm_Hand bone is ROCK's own output while a support lock, part
-             * carry, or authored seat presents it, and mirroring a left hold
-             * through that seat rotated every loose grab taken while the
-             * right hand carried the equipped weapon.
-             */
             constexpr bool canonicalHandIsLeft = false;
             RE::NiPoint3 canonicalPalmWorld{};
             RE::NiTransform canonicalHandWorld{};
@@ -261,10 +230,6 @@ namespace rock::loose_weapon_grip_zone
                 return false;
             }
 
-            /*
-             * Compare the physical hands used for ROCK's controller-based
-             * seat and left-hand mirror with the provider's tracked hands.
-             */
             {
                 RE::NiTransform firstPersonRight{};
                 const bool rightValid = frik_visual_authority::tryGetHandWorldTransform(
@@ -304,14 +269,6 @@ namespace rock::loose_weapon_grip_zone
                                 ? tracked_hand_isolation_policy::translationGameUnits(leftHandWorld, firstPersonLeft)
                                 : -1.0f);
                     }
-                    /*
-                     * The left hand holds a loose weapon exactly as it holds
-                     * an equipped one: the right seat mirrored across the
-                     * model's geometry plane plus the left firing grip
-                     * offset, aimed by the mirrored controller basis with the
-                     * left aim trim, and placed so the seat's palm lands on
-                     * the left palm shifted by the left aim offset.
-                     */
                     RE::NiTransform leftSeat{};
                     RE::NiTransform leftAimWorld{};
                     if (weapon_grip_seat::leftFiringSeat(canonicalHandWeaponLocal, looseMirrorPlane(weapon, looseRoot),
@@ -550,8 +507,6 @@ namespace rock::loose_weapon_grip_zone
                     gate.approachDirectionWorld.z };
                 state.lastDirectionValid = true;
             }
-            // The visible activation cone is the capture area. Requiring mesh
-            // touch here made its indicator promise a seat the grab ignored.
             supportEligible = sharedZone ? firingEligible : debug.valid && gate.spatialPass;
             debug.eligible = supportEligible;
             const auto indicator = activation::evaluateIndicator({
@@ -578,8 +533,6 @@ namespace rock::loose_weapon_grip_zone
             nearest != selection::Role::None) {
             out.nearestRole = nearest;
         }
-        // Indicator ownership follows the selected station; overlapping roles
-        // never produce two markers for the same hand's acquisition.
         if (out.role == selection::Role::Firing || sharedZone) {
             state.indicatorCount = 0;
             if (firingEligible && firingZone.indicatorValid) {
@@ -591,8 +544,6 @@ namespace rock::loose_weapon_grip_zone
         if (out.role == selection::Role::None) {
             return false;
         }
-        // Hover resolves only the zone and role. Capture/mirror all 15 finger
-        // transforms once, when the grab commits through tryResolveAuthoredGrabPose.
         return true;
     }
 
@@ -666,8 +617,6 @@ namespace rock::loose_weapon_grip_zone
         }
 
         next.palmToGripDistance = vector_math::distance(next.palmWorld, next.gripWorld);
-        // A hold at the authored support seat is itself the station: it
-        // settles there for a support equip.
         next.insideRadius = supportSeatHeld || (firingGripEligible && next.palmToGripDistance <= equipRadiusGameUnits);
         if (next.insideRadius && heldSettled) {
             next.insideSettledSeconds += (std::max)(0.0f, dt);
@@ -694,12 +643,6 @@ namespace rock::loose_weapon_grip_zone
             return;
         }
 
-        /*
-         * Cheap identity gate before any projection work: the hover probe is
-         * fed the raw selection candidate every frame and most selections are
-         * not weapons. Non-weapons clear silently instead of churning the
-         * unavailable-reason log the way the held path does.
-         */
         auto* baseForm = candidateRef->GetObjectReference();
         if (!baseForm || !baseForm->As<RE::TESObjectWEAP>()) {
             state = {};

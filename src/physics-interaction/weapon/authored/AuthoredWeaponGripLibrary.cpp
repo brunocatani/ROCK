@@ -1,6 +1,3 @@
-// The authored grip library: animation-authored firing and support hand
-// relations per weapon variant, published by the idle preharvest or a live
-// capture and looked up when a hand grips the weapon.
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripLibrary.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -210,12 +207,6 @@ namespace rock::authored_weapon_grip_library
             destination->occupied = true;
         }
 
-        /*
-         * A successful off-screen idle sample is the asset-authored source of
-         * truth. Live graph capture remains a compatibility fallback for an
-         * asset that cannot be harvested, but it must never replace a
-         * preharvested relation or make the exact finger pose disappear.
-         */
         if (!authored_weapon_grip_authority_policy::shouldAcceptPublication(!newIdentity,
                 publicationAuthority(destination->source), publicationAuthority(source))) {
             return true;
@@ -224,10 +215,6 @@ namespace rock::authored_weapon_grip_library
         if (destination->captureSequence != captureSequence) {
             destination->rightPositionOnlyHandWeaponLocal = {};
             destination->hasRightPositionOnlyHandWeaponLocal = false;
-            // The paired support relation belongs to the authored pose, not
-            // to one capture instance: the same idle republished from a new
-            // source (live -> preharvest) keeps it. A
-            // materially different canonical invalidates it.
             if ((destination->hasSupportRelation || destination->supportPoseAbsent) &&
                 !authored_weapon_grip_authority_policy::handRelationValueMatches(destination->rightHandWeaponLocal,
                     rightHandWeaponLocal)) {
@@ -296,8 +283,6 @@ namespace rock::authored_weapon_grip_library
             if (entry.captureSequence == 0) {
                 return false;
             }
-            // A live equipped-graph capture is a per-frame read that can
-            // land mid-blend; it never displaces the clip-sampled relation.
             if ((entry.supportPoseAbsent && !isNativeIdleAuthority(source)) ||
                 !authored_weapon_grip_authority_policy::shouldAcceptPublication(entry.hasSupportRelation,
                     publicationAuthority(entry.supportSource), publicationAuthority(source))) {
@@ -306,8 +291,6 @@ namespace rock::authored_weapon_grip_library
             if (entry.hasSupportRelation && entry.supportSource == source &&
                 authored_weapon_grip_authority_policy::handRelationValueMatches(entry.supportHandWeaponLocal,
                     supportHandWeaponLocal)) {
-                // Same authored pose within idle-sway tolerance: keep the
-                // stored value and sequence.
                 return true;
             }
             const bool firstRelation = !entry.hasSupportRelation;
@@ -352,7 +335,6 @@ namespace rock::authored_weapon_grip_library
     {
         if (!pipe_firing_grip_policy::useCompiledDefault(result.found, result.vanillaPipePose))
             return;
-        // FRIK stores Weapon-in-Hand; authored consumers need Hand-in-Weapon.
         const auto handInWeapon =
             transform_math::invertTransform(pipe_firing_grip_policy::weaponInHand<RE::NiTransform>());
         if (!transform_math::isNonCollapsedTransform(handInWeapon))
@@ -412,11 +394,6 @@ namespace rock::authored_weapon_grip_library
             }
         }
 
-        // Equipped and loose scene graphs occasionally omit P-Grip at
-        // different wrapper depths. Prefer the sole native-idle authority over
-        // an exact-key live fallback: that generic live entry is commonly
-        // created while the equipped subtree is incomplete and must not erase
-        // the exact loose pose. Multiple native-idle variants remain ambiguous.
         switch (authored_weapon_grip_authority_policy::selectLookup(exactVariantMatch != nullptr,
             exactVariantMatch && isNativeIdleAuthority(exactVariantMatch->source),
             exactVariantMatch && exactVariantMatch->variantKey == 0, nativeIdleMatchCount, formMatchCount)) {

@@ -1,5 +1,3 @@
-// A private native behavior graph for one equipped weapon: loads and validates
-// it, advances it, sets its variables, collects its events and places its bones.
 #include "physics-interaction/weapon/native/NativeEquippedActionGraph.h"
 #include <Windows.h>
 #include <algorithm>
@@ -79,7 +77,7 @@ namespace rock::native_equipped_action_graph
     {
         alignas(16) std::array<std::byte, 0x18> storage{};
         RE::BGSObjectInstance item{ nullptr, nullptr };
-        RE::Actor* player{}; // Persistent player; request/callback owner validates identity.
+        RE::Actor* player{};
         RE::TESRace* race{};
         Handles handles;
         Identifiers identifiers;
@@ -111,7 +109,7 @@ namespace rock::native_equipped_action_graph
 
         std::array<RE::NiPointer<RE::NiNode>, kMaxBones> bones{};
         RE::NiPointer<RE::NiNode> root;
-        RE::NiNode* weapon{}; // Owned by bones/root.
+        RE::NiNode* weapon{};
         std::size_t boneCount{};
         Events events{};
         std::size_t eventCount{};
@@ -155,8 +153,7 @@ namespace rock::native_equipped_action_graph
                 if (!baseHandles.empty())
                     native<void (*)(ManagerRef*, Handles*)>(0x7F43C0)(&h->animationGraphManager, &baseHandles);
             }
-            // Caller checks readiness before destruction; native 812450 may
-            // otherwise synchronously wait for its background loader.
+            // Native 812450 blocks on background loader if destroyed before ready.
             native<void (*)(void*)>(0x811F50)(storage.data());
         }
 
@@ -258,9 +255,6 @@ namespace rock::native_equipped_action_graph
             return true;
         if (!REL::Module::IsVR() || REL::Module::get().version() != F4SE::RUNTIME_VR_1_2_72)
             return false;
-        // Constructors/destructors and load/subgraph entries are shared with the
-        // verified preharvest path. Bind/update/activation use the native manager,
-        // not hka clip sampling or an independent simulation clock.
         s_validated = bytesMatch(0x811F10, std::to_array<std::uint8_t>({ 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20 })) &&
             bytesMatch(0x811F50, std::to_array<std::uint8_t>({ 0x48, 0x89, 0x5C, 0x24, 0x10 })) &&
             bytesMatch(0x811FE0, std::to_array<std::uint8_t>({ 0x48, 0x89, 0x5C, 0x24, 0x18 })) &&
@@ -300,8 +294,6 @@ namespace rock::native_equipped_action_graph
         s.item = item;
         if (!s.race)
             return false;
-        // Native routines consume inline capacity bits; reserve the two real
-        // project results using the same storage correction as preharvest.
         s.handles.reserve(2);
         s.identifiers.reserve(2);
         s.baseHandles.reserve(2);
@@ -338,16 +330,11 @@ namespace rock::native_equipped_action_graph
             return Load::Failed;
         if (s.phase == 1) {
             s.stage = "private-base-subgraph-request";
-            // Full native evaluation needs role zero as well as the weapon
-            // role. The old sampler needed only role one because it sampled an
-            // individual clip, which is insufficient for a running graph.
             Keywords baseKeywords;
             int baseRole = 0, basePriority = 3;
             Metadata baseMetadata;
             using Request = bool (*)(RE::Actor*, RE::TESRace*, RE::BSAnimationGraphManager*, int*, Keywords*, int*,
                 Handles*, Identifiers*, Metadata*);
-            // ExtraAnimGraphPreload permits an empty optional base subgraph;
-            // the loaded behavior project remains the base in that case.
             (void)native<Request>(0x1016340)(s.player, s.race, manager, &baseRole, &baseKeywords, &basePriority,
                 &s.baseHandles, &s.baseIdentifiers, &baseMetadata);
             Keywords keywords;
@@ -362,13 +349,7 @@ namespace rock::native_equipped_action_graph
                     &s.identifiers, &metadata) ||
                 s.handles.empty() || s.identifiers.empty())
                 return Load::Failed;
-            // Weapon roots first, in request order (the third-person weapon
-            // root resolves rifle attack/reload idles), then the base
-            // request's roots: the native player's idle-root list always holds
-            // the base MTBehavior roots beside the weapon's. Names are aliased
-            // at lookup, as natively (see NativeSecondaryActions idleRoots).
-            // No person filter: filtering by the player's person mode removed
-            // the rifles' attack idles.
+            // Weapon roots first, then base roots; no person filter (rifles use 3rd-person attack idles).
             if (!s.addRoots(metadata) || !s.addRoots(baseMetadata))
                 return Load::Failed;
             s.phase = 2;
@@ -390,9 +371,6 @@ namespace rock::native_equipped_action_graph
             for (const auto& graph : manager->graph) {
                 if (!graph)
                     return Load::Failed;
-                // Variable initialization receives this private graph directly.
-                // Do not register the actor mediator: our indexed owner consumes
-                // its native events after the native update returns.
                 if (!native<bool (*)(void*, const GraphRef*)>(
                         0xF2ED40)(static_cast<RE::IAnimationGraphManagerHolder*>(s.player), &graph))
                     return Load::Failed;
@@ -502,8 +480,7 @@ namespace rock::native_equipped_action_graph
         auto& s = *_impl;
         if (s.phase != 3 || !s.weapon || !holding_grip_math::valid(holding_grip_math::fromNative(target)))
             return false;
-        // This is a detached scene root. updateTransformsDown deliberately
-        // leaves parentless nodes alone, so publish its world explicitly.
+        // updateTransformsDown skips parentless roots; publish world explicitly.
         s.root->local.MakeIdentity();
         s.root->world = s.root->local;
         f4vr::updateTransformsDown(s.root.get(), false);

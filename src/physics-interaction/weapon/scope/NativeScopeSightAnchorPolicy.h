@@ -1,5 +1,3 @@
-// Resolves the scope sight anchor, accepting generated scope geometry only
-// while it belongs to the exact equipped weapon.
 #pragma once
 
 #include "physics-interaction/VectorMath.h"
@@ -23,12 +21,6 @@ namespace rock::native_scope_sight_anchor_policy
         std::uint32_t weaponFormID{ 0 };
     };
 
-    /*
-     * Generated bodies can remain published while a replacement weapon is
-     * staged. The reusable first-person Weapon node is therefore not an
-     * ownership witness. Scope geometry is usable only when its body-set
-     * publication still belongs to the exact equipped instance and form.
-     */
     [[nodiscard]] inline constexpr bool matchesCurrentEquippedWeapon(const PublicationIdentity& published,
         const PublicationIdentity& current) noexcept
     {
@@ -52,14 +44,6 @@ namespace rock::native_scope_sight_anchor_policy
         return vector_math::hasFiniteComponents(point);
     }
 
-    /*
-     * Generated Scope or Sight geometry places the anchor when the weapon has
-     * it. Without it (unscoped weapons, and scope parts whose geometry is not
-     * published) the anchor sits at the exact equipped firing-grip seat,
-     * moved by a weapon-local offset that leaves the hand/weapon relation alone.
-     *
-     * Generated geometry remains authoritative whenever it is valid.
-     */
     template <class Point>
     [[nodiscard]] inline ResolvedAnchor<Point> resolve(const bool generatedSightValid,
         const Point& generatedSightWeaponLocal, const bool firingGripValid, const Point& firingGripWeaponLocal,

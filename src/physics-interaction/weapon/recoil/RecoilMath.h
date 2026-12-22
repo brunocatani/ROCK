@@ -1,5 +1,3 @@
-// Recoil kick math: building the controlled kick, mirroring it across the body
-// and resolving it in world and carrier space.
 #pragma once
 
 #include "physics-interaction/TransformMath.h"
@@ -10,7 +8,6 @@
 
 namespace rock::weapon_recoil_authority_math
 {
-    // Numerical identity tolerance, not a recoil strength/dead-zone setting.
     template <class Transform>
     [[nodiscard]] inline bool hasKick(const Transform& local) noexcept
     {
@@ -136,8 +133,6 @@ namespace rock::weapon_recoil_authority_math
         const Transform& nativeKickParentWorld, const Transform& nativePrimaryWandWorld,
         const Transform& nativeOffhandWandWorld, const bool targetIsNativeOffhand)
     {
-        // Conjugating identity at distant world coordinates can introduce
-        // cancellation noise. A neutral sample must remain exactly neutral.
         if (!hasKick(nativeKickLocal)) {
             return transform_math::makeIdentityTransform<Transform>();
         }
@@ -155,9 +150,6 @@ namespace rock::weapon_recoil_authority_math
             transform_math::composeTransforms(kickLocal, transform_math::invertTransform(kickParentWorld)));
     }
 
-    // Preserve the authored kick relative to the physical firing controller.
-    // Filtering moves that controller's presentation frame after the callback;
-    // retaining a world-space pivot would change the kick's lever arm and axes.
     template <class Transform>
     [[nodiscard]] inline Transform resolveCarrierLocalDelta(const Transform& kickLocal, const Transform& parentWorld,
         const Transform& primaryWandWorld, bool nativeOffhand)

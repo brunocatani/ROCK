@@ -1,9 +1,5 @@
 #pragma once
 
-/*
- * Weapon type declarations are grouped here so semantic IDs, evidence payloads, and hard limits stay in one stable public weapon surface without changing their namespaces.
- */
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,8 +8,6 @@
 #include "RE/NetImmerse/NiPoint.h"
 #include "RE/NetImmerse/NiTransform.h"
 
-// ---- Weapon semantic types ----
-
 namespace RE
 {
     class NiAVObject;
@@ -21,14 +15,6 @@ namespace RE
 
 namespace rock
 {
-    /*
-     * Weapon collision hulls are now gameplay entities, not anonymous debug
-     * shapes. ROCK treats the equipped weapon as one coherent object with a
-     * fixed primary grip and a semantic offhand/support point so contact
-     * routing, finger poses, reload sockets, and generated collision bodies all
-     * talk about the same weapon part.
-     */
-
     enum class WeaponPartKind : std::uint8_t
     {
         Receiver = 0,
@@ -63,11 +49,6 @@ namespace rock
         Count = 29,
     };
 
-    /*
-     * Coarse whole-weapon handling class, distinct from WeaponPartKind, which
-     * classifies individual generated bodies. The V1 name is retained for ABI
-     * compatibility; this is not inferred from physical weight.
-     */
     enum class WeaponSizeClass : std::uint8_t
     {
         Melee = 0,
@@ -76,10 +57,6 @@ namespace rock
         Heavy = 3,
     };
 
-    /*
-     * Records the authored runtime signal that produced a WeaponSizeClass
-     * decision. Values are aligned with api::weapon::ClassificationSource.
-     */
     enum class WeaponClassificationSource : std::uint8_t
     {
         None = 0,
@@ -88,15 +65,6 @@ namespace rock
         EquipSlot = 3,
     };
 
-    /*
-     * One bit per Fallout4.esm WeaponType* keyword ROCK checks through the
-     * equipped weapon's effective instance keyword form. The engine applies
-     * installed OMOD keyword changes to this data and falls back to the base WEAP
-     * keyword form when instance keyword data is absent. A bitmask instead of a
-     * single enum value preserves valid combinations such as CombatShotgun's
-     * WeaponTypeRifle, the grip/animation category, and WeaponTypeShotgun, the
-     * specific family.
-     */
     enum class WeaponKeywordFlag : std::uint64_t
     {
         None = 0,
@@ -213,11 +181,6 @@ namespace rock
         FiringGripZone,
     };
 
-    /*
-     * Which signal produced a part classification. NIF name tokens are author
-     * discretion; slot/rig anchors are structural (connect points and engine
-     * rig nodes the game itself depends on) and therefore outrank names.
-     */
     enum class WeaponPartClassificationSource : std::uint8_t
     {
         NameToken = 0,
@@ -238,11 +201,6 @@ namespace rock
         bool gameplayCritical{ false };
         bool cosmetic{ false };
         WeaponPartClassificationSource classificationSource{ WeaponPartClassificationSource::NameToken };
-        /*
-         * Vanilla attach-point keyword FormID of the owning slot when a slot
-         * anchor classified this part; 0 otherwise (including mod-added attach
-         * points, which cannot be paired to a keyword at runtime yet).
-         */
         std::uint32_t attachPointFormId{ 0 };
     };
 
@@ -256,8 +214,6 @@ namespace rock
         bool anchorAtPoint{};
         RE::NiPoint3 worldPoint{};
         RE::NiTransform attachmentWorld{};
-        // The thumb and index tips of the hand that found the point, in that
-        // hand's own frame: the capture tells a pinch from a palm grab by them.
         bool pinchFingersValid{};
         RE::NiPoint3 thumbTipHandLocal{};
         RE::NiPoint3 indexTipHandLocal{};
@@ -274,13 +230,6 @@ namespace rock
         WeaponActionRole actionRole{ WeaponActionRole::None };
         WeaponGripPoseId fallbackGripPose{ WeaponGripPoseId::None };
         bool reloadActionAuthority{ false };
-        /*
-         * Semantic generated colliders need two roots. interactionRoot is the
-         * gameplay transform authority used by support-grip solvers and must
-         * stay on the equipped weapon package root. sourceRoot is the authored
-         * visual part that produced this contact and is retained for debug and
-         * future profile binding. Mixing these is what lets child parts detach.
-         */
         RE::NiAVObject* interactionRoot{ nullptr };
         RE::NiAVObject* sourceRoot{ nullptr };
         std::uint64_t weaponGenerationKey{ 0 };
@@ -290,13 +239,6 @@ namespace rock
         WeaponInteractionAcquisitionSource acquisitionSource{ WeaponInteractionAcquisitionSource::None };
     };
 
-    /*
-     * Grab diagnostics intentionally live beside the semantic contact types
-     * instead of inside the contact itself. ROCK keeps collision callbacks on
-     * compact numeric data, while the main-thread grab edge reports the weapon
-     * form, current weapon node, and generated NIF source that produced a
-     * routed two-hand contact.
-     */
     struct WeaponInteractionDebugInfo
     {
         std::string weaponName;
@@ -350,18 +292,8 @@ namespace rock
     };
 }
 
-// ---- Weapon collision evidence ----
-
 namespace rock
 {
-    /*
-     * ROCK publishes equipped-weapon evidence for external systems without
-     * owning any reload profile or authoring policy. PAPER consumes these POD-ish
-     * descriptors to decide how reload bodies map onto the current weapon, while
-     * ROCK keeps the evidence tied only to generated collision geometry and
-     * semantic contact classification.
-     */
-
     struct WeaponEvidencePoint3
     {
         float x{ 0.0f };
@@ -392,11 +324,6 @@ namespace rock
         WeaponEvidenceBounds3 localBoundsGame{};
         std::vector<WeaponEvidencePoint3> localMeshPointsGame{};
         std::uint32_t pointCount{ 0 };
-        /*
-         * FormID of the installed OMOD whose attach point owns this part's
-         * slot anchor; 0 when the part was not slot-classified or no installed
-         * mod matches the slot's attach-point keyword.
-         */
         std::uint32_t omodFormId{ 0 };
     };
 
@@ -416,18 +343,10 @@ namespace rock
         std::uint32_t omodFormId{ 0 };
         std::uint32_t attachPointFormId{ 0 };
         std::uint64_t weaponGenerationKey{ 0 };
-        /*
-           * Frame-to-frame identity tokens only. Refresh follows validated
-           * child-slot paths from live roots (rediscovering changed paths by
-           * bounded traversal), never dereferencing a retained address. Rebuild-time part classification
-         * may dereference ownerRootAddress only from a just-collected local
-         * snapshot while the same main-thread tree traversal is still active.
-         */
+        // Identity tokens only; never dereference.
         std::uintptr_t transformNodeAddress{ 0 };
         std::uintptr_t effectNodeAddress{ 0 };
         std::uintptr_t ownerRootAddress{ 0 };
-        // Internal-only trust bit: ownerRootAddress came from an actual P-* or
-        // rig anchor, rather than the candidate traversal root fallback.
         bool ownerRootStructural{ false };
         std::array<float, 9> rotate{};
         std::array<float, 3> translate{};
@@ -452,16 +371,7 @@ namespace rock
     }
 }
 
-// ---- Weapon collision limits ----
-
 namespace rock
 {
-    /*
-     * Weapon mesh collision is generated as several convex hull bodies so long
-     * guns can keep stock, receiver, barrel, magazine, and accessories separated
-     * instead of collapsing into one broad hull. This cap is shared rather than a
-     * private literal so collision creation, debug publishing, and tests stay on
-     * the same body budget.
-     */
     inline constexpr std::size_t MAX_WEAPON_COLLISION_BODIES = 100;
 }

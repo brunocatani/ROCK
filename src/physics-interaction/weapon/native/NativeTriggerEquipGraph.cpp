@@ -46,10 +46,6 @@ namespace rock::native_trigger_equip_graph
         std::uintptr_t collect(RE::PlayerCharacter* player, Keywords* output)
         {
             if (t_scope && t_scope->player == player && output) {
-                // ED93E0 prefers animation equipment cached in AIProcess over
-                // the newly equipped item. Supply the committed exact instance
-                // only for this synchronous native weapon-subgraph operation.
-                // EDA2F0 is also used by native idle-grip preharvest.
                 reinterpret_cast<void (*)(RE::BGSObjectInstance*, Keywords*)>(
                     REL::Offset(0xEDA2F0).address())(t_scope->object, output);
                 return 1;
@@ -94,8 +90,6 @@ namespace rock::native_trigger_equip_graph
             return Result::Unavailable;
         auto* weapon = static_cast<RE::TESObjectWEAP*>(object);
         auto* instance = equipped->item.instanceData.get();
-        // This path is exclusively for firearms. Melee equipment keeps its
-        // native draw ordering and does not wait on firearm graph evidence.
         auto* weaponData = instance ? static_cast<RE::TESObjectWEAP::InstanceData*>(instance) : &weapon->weaponData;
         if (weaponData->type != RE::WEAPON_TYPE::kGun)
             return Result::Ready;
@@ -111,13 +105,9 @@ namespace rock::native_trigger_equip_graph
         RE::BGSObjectInstance exact(object, instance);
         const Scope scope{ player, &exact };
         const ScopedKeywords useExact(scope);
-        // Native DCF5E0 uses this request/update order. E8D090 stages new
-        // handles; E15B50 checks loading and commits them through E8D190.
-        // Do not move handles ourselves or submit draw against a pending set.
         const bool requested =
             reinterpret_cast<bool (*)(void*, RE::PlayerCharacter*)>(REL::Offset(0xE8D090).address())(process, player);
-        // Native pending handle array is at handles+60 (current at +40).
-        // Record exact first-person resource reuse, not merely a same-form hit.
+        // Pending handle array +0x60, current +0x40.
         std::uint64_t firstPersonHandle{};
         std::uint32_t capacity{}, count{};
         void* currentMiddle{};
@@ -135,9 +125,7 @@ namespace rock::native_trigger_equip_graph
         }
         const bool warmResource = native_idle_grip_preharvest::isSubgraphWarm(firstPersonHandle);
         reinterpret_cast<void (*)(RE::PlayerCharacter*, bool)>(REL::Offset(0xE15B50).address())(player, !requested);
-        // Native action/event callbacks may replace process storage. Reacquire
-        // it before inspecting the post-commit set; keep no borrowed AIProcess
-        // storage pointer across those callbacks.
+        // Re-read process storage: callbacks above may replace it.
         if (!native_memory::tryReadField(player, 0x300, process) || !process ||
             !native_memory::tryReadField(process, 8, middle) || !middle)
             return Result::Unavailable;

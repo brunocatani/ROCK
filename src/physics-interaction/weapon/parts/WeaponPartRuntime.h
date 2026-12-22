@@ -1,5 +1,3 @@
-// Provider part targets: matches hand contacts on weapon parts against the
-// targets a provider registered and resolves the grab mode they grant.
 #pragma once
 
 #include <array>
@@ -31,13 +29,6 @@ namespace rock::weapon_part_runtime
         MatchSupportRole = 1u << 5,
         MatchSocketRole = 1u << 6,
         MatchActionRole = 1u << 7,
-        /*
-         * A non-exclusive target grants its grab mode on match but does not
-         * activate whitelist gating: contacts that match no target keep their
-         * normal grip behavior instead of being blocked. Exclusive targets
-         * (flag absent) preserve the original session semantics where an
-         * active whitelist rejects every unmatched part grip.
-         */
         NonExclusive = 1u << 8,
     };
 

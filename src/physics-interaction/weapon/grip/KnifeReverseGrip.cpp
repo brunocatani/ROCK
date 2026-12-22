@@ -1,5 +1,3 @@
-// Reverse grip for one-handed melee weapons: per-hand toggle state, the
-// reversed seat, and saving and restoring it with the save game.
 #include "physics-interaction/weapon/grip/KnifeReverseGrip.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -21,13 +19,9 @@ namespace rock::knife_reverse_grip
             bool reversed{ false };
         };
 
-        // Frame thread only: written by the grab input pass, read by the
-        // equipped weapon placements later in the same frame.
         std::array<HandState, 2> s_hands{};
 
-        // form << 1 | reversed, plus kPresent. The saved snapshot is written by
-        // the frame thread on every change; the pending restore by the
-        // save-load callbacks, consumed by the frame thread.
+        // Packed atomic: (formID << 1) | reversed | kPresent.
         constexpr std::uint64_t kPresent = 1ull << 40;
         std::array<std::atomic<std::uint64_t>, 2> s_saved{};
         std::array<std::atomic<std::uint64_t>, 2> s_pending{};
@@ -48,7 +42,6 @@ namespace rock::knife_reverse_grip
 
     bool appliesTo(const RE::TESObjectWEAP* weapon) noexcept
     {
-        // Automatic melee (the Ripper) keeps its native trigger attack.
         if (!weapon || weapon->weaponData.flags.any(RE::WEAPON_FLAGS::kAutomatic))
             return false;
         const auto type = weapon->weaponData.type.get();
@@ -61,8 +54,6 @@ namespace rock::knife_reverse_grip
     {
         auto& state = handState(isLeft);
         const auto hand = isLeft ? "left" : "right";
-        // A menu or detached grip reports no knife for a while; the grip is
-        // kept until the weapon itself leaves the hand's equipment.
         if (state.formID && state.formID != wornForm0 && state.formID != wornForm1) {
             if (state.reversed)
                 ROCK_LOG_INFO(Weapon, "Knife grip normal hand={} weapon={:08X}: unequipped", hand, state.formID);
@@ -73,7 +64,6 @@ namespace rock::knife_reverse_grip
             state = { .formID = knifeFormID, .reversed = false };
             publish(isLeft, state);
         }
-        // A loaded save's grip, the first time the hand carries a knife.
         if (const auto pending = knifeFormID ? s_pending[isLeft ? 1u : 0u].exchange(0, std::memory_order_relaxed) : 0;
             pending && static_cast<std::uint32_t>((pending & ~kPresent) >> 1) == knifeFormID) {
             state.reversed = (pending & 1u) != 0;
@@ -113,7 +103,7 @@ namespace rock::knife_reverse_grip
     RE::NiTransform reverseSeat(const RE::NiTransform& seat, const bool isLeft, const float flatPlaneZ) noexcept
     {
         const auto palm = computeGrabPalmPointWorldFromHandBasis(seat, isLeft);
-        // Half turn about weapon X through (any, palm.y, flatPlaneZ).
+        // 180 deg about weapon X through (any, palm.y, flatPlaneZ).
         auto flip = transform_math::makeIdentityTransform<RE::NiTransform>();
         flip.rotate.entry[1][1] = -1.0f;
         flip.rotate.entry[2][2] = -1.0f;

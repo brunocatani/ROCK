@@ -1,5 +1,3 @@
-// Moves the presented weapon rigidly: validates the whole subtree, then applies
-// one transform delta to the root and its descendants.
 #pragma once
 
 #include "RE/NetImmerse/NiNode.h"
@@ -108,8 +106,6 @@ namespace rock::weapon_scene_presentation
             return false;
         }
 
-        // Validate the entire bounded tree before the first write so an
-        // invalid modded node cannot leave a partially moved presentation.
         std::size_t objectCount = 0;
         if (!validateWeaponPresentationSubtree(weaponNode, presentationWorldDelta, 0, objectCount)) {
             return false;

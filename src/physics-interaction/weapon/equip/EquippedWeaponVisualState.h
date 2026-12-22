@@ -1,4 +1,3 @@
-// Equipped weapon visibility observation (see EquippedWeaponVisualState.cpp).
 #pragma once
 
 #include <array>
@@ -27,7 +26,6 @@ namespace rock::equipped_weapon_visual_state
         bool instanceLocallyVisible{ false };
     };
 
-    // Owned by the transition coordinator and cleared with its skeleton state.
     struct ObservationCache
     {
         weapon_scene::Path<RE::NiAVObject> weaponPath;
@@ -39,13 +37,9 @@ namespace rock::equipped_weapon_visual_state
     [[nodiscard]] Snapshot observe(std::uint32_t weaponBaseFormID, std::uintptr_t excludedInstanceAddress = 0,
         ObservationCache* cache = nullptr) noexcept;
     [[nodiscard]] bool isLocallyVisible(const RE::NiAVObject* node) noexcept;
-    // Records the call site of every change for the weapon visibility trace.
     void setLocallyVisible(RE::NiAVObject* node, bool visible,
         std::source_location site = std::source_location::current()) noexcept;
 
-    // The last setLocallyVisible call ROCK made on a node, from a small ring
-    // of recent calls. Diagnostic only: fields of one entry are written
-    // without a lock, so a concurrent write can mix two entries.
     struct VisibilityWrite
     {
         const char* file{ nullptr };

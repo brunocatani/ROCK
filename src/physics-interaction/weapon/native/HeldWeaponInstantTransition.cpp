@@ -30,10 +30,6 @@ namespace rock::held_weapon_instant_transition
         constexpr std::uintptr_t kPrepareDrawEntry = 0xEF8E60;
         constexpr std::uintptr_t kEquipManagerPrepareCallsite = 0xE10794;
         constexpr std::ptrdiff_t kAttackCooldownOffset = 0x908;
-        // Startup-only installation. Every player equip that EquipManager draws
-        // (trigger equip, Pip-Boy, favorites, other mods' equips) is prepared
-        // for instant presentation and fire; bashing and other actors never
-        // reach this callsite's redirect.
         bool s_attackDelayRemovalInstalled = false;
         bool s_presentationDeadlineVerified = false;
 
@@ -78,9 +74,7 @@ namespace rock::held_weapon_instant_transition
 
         DrawWeaponMagicHands s_originalDrawWeaponMagicHands = nullptr;
         std::atomic<bool> s_installed{ false };
-        // The thread whose transaction is open, or zero. See the thread model in the header.
         std::atomic<DWORD> s_transactionThread{ 0 };
-        // Another plugin's function verified in the player's draw slot, or zero.
         std::atomic<std::uintptr_t> s_acceptedForeignDrawSlot{ 0 };
         thread_local TransactionScope* t_activeScope = nullptr;
 
@@ -88,8 +82,6 @@ namespace rock::held_weapon_instant_transition
 
         using native_code::bytesMatch;
 
-        // What the EquipManager preparation call reached before ROCK patched it:
-        // the native preparation or another plugin's detour. Load owner.
         std::uintptr_t s_prepareCallee = 0;
         std::array<std::uint8_t, 5> s_prepareCallBefore{};
 
@@ -102,17 +94,7 @@ namespace rock::held_weapon_instant_transition
             }
         }
 
-        /*
-         * 140EF9E80 (player, show) is the weapon show/hide routine the Pip-Boy
-         * and pause menu code calls (140C63C90/140C63FC0). Showing a weapon
-         * that was hidden (+12A4 bit 0 clear) runs an inlined copy of the
-         * equip preparation 140EF8E60: wait flag +12A3:80, presentation
-         * deadline +8A8 = now + 0.5 s (1437CFE88) and attack cooldown +908
-         * (1437D0158). Every menu exit hid the weapon ~500 ms and refused
-         * fire ~1 s (observed at runtime). The same removal as an equip
-         * preparation applies after a real show; a hide, or a show of an
-         * already shown weapon, is untouched.
-         */
+        // 140EF9E80 (player, show): showing a hidden weapon (+12A4 bit 0 clear) runs inlined 140EF8E60 (+8A8 deadline, +908 cooldown).
         using SetPlayerWeaponShown = void (*)(RE::PlayerCharacter*, bool);
         constexpr std::uintptr_t kWeaponShowEntry = 0xEF9E80;
         constexpr std::array<std::uint8_t, 16> kWeaponShowPrologue{
@@ -169,12 +151,6 @@ namespace rock::held_weapon_instant_transition
                 bytesMatch(0xEF8E93, std::array<std::uint8_t, 8>{ 0xF3, 0x0F, 0x11, 0x81, 0xA8, 0x08, 0x00, 0x00 }) &&
                 bytesMatch(0xEF7C1C,
                     std::array<std::uint8_t, 9>{ 0x0F, 0x2F, 0x87, 0xA8, 0x08, 0x00, 0x00, 0x72, 0x15 });
-            // Raw FO4VR 1.2.72: EquipManager calls preparation immediately
-            // before its draw virtual call. Preparation writes +908; the
-            // trigger attack gate at FCD90E rejects positive values there.
-            // Leave the native entry intact for other mods and direct callers.
-            // The preparation call reaches the native function or another plugin's
-            // detour, which other actors keep calling through.
             const auto prepare = RPS::Runtime::HookChain::resolveCall(
                 REL::Offset(kEquipManagerPrepareCallsite).address(), REL::Offset(kPrepareDrawEntry).address());
             if (prepare.foreign())
@@ -236,15 +212,12 @@ namespace rock::held_weapon_instant_transition
             }
         }
 
-        // ROCK's own absolute jump at the entry, or its chained jump through an
-        // F4SE stub when another plugin detoured the function first.
         [[nodiscard]] bool entryHookMatches() noexcept
         {
             return RPS::Runtime::HookChain::reaches(REL::Offset(kPlayerDrawWeaponEntry).address(),
                 reinterpret_cast<std::uintptr_t>(&onDrawWeaponMagicHands));
         }
 
-        // Opens the calling thread's transaction, unless another thread has one open.
         class ScopeLease
         {
         public:
@@ -364,10 +337,6 @@ namespace rock::held_weapon_instant_transition
                 drawSlot)) {
             return { .reason = ReadinessReason::PlayerVtableUnreadable };
         }
-        // Another plugin's function in the slot calls on into the native entry,
-        // where this hook sits; if it does not, the transaction's action trace
-        // shows the unsuppressed draw and the equip fails there. The slot is
-        // resolved only when its value changes.
         const auto nativeDraw = REL::Offset(kPlayerDrawWeaponEntry).address();
         if (drawSlot != nativeDraw && drawSlot != s_acceptedForeignDrawSlot.load(std::memory_order_acquire)) {
             const auto resolved =
@@ -507,11 +476,7 @@ namespace rock::held_weapon_instant_transition
     void removeAddedPresentationGates(RE::PlayerCharacter* player, const float priorCooldown,
         const char* source) noexcept
     {
-        // This timer is shared with bash and other native combat input gates.
-        // Restore its exact pre-call value, not an unconditional zero. The
-        // synchronous preparation has no callbacks; its other writes (draw
-        // flags) remain native. No delayed player or
-        // weapon pointer is retained, and no per-frame cooldown clearing occurs.
+        // Shared with bash/combat cooldowns: restore prior value rather than zeroing.
         auto* timer = reinterpret_cast<float*>(reinterpret_cast<char*>(player) + kAttackCooldownOffset);
         if (!native_memory::tryWriteValue(timer, priorCooldown)) {
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000, "Equip preparation could not restore pre-existing attack cooldown");
@@ -519,11 +484,6 @@ namespace rock::held_weapon_instant_transition
         }
         ROCK_LOG_SAMPLE_INFO(Weapon, 1000, "{} preserved attack cooldown={:.4f}s; added equip delay removed", source,
             priorCooldown);
-        // The captured half-second rejection is a second, independent native
-        // presentation wait. Make only this equip's deadline due now.
-        // Leave bits 80/40 untouched: the native player update must still clear
-        // the wait, issue its refresh task, and evaluate all other hide/attack
-        // conditions. This does not force Drawn or bypass model/graph readiness.
         std::uint64_t ticks{};
         float secondsPerTick{};
         if (s_presentationDeadlineVerified &&

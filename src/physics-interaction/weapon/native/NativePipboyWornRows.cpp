@@ -1,19 +1,4 @@
-/*
- * The Pip-Boy shows one row per group of an item's stacks whose extra data it
- * calls equal (FO4VR 1.2.72, raw disassembly):
- * - 140C23850(data, item, stack) looks for an existing entry of the item and
- *   reuses the first whose stack 140C239E0 calls equal; with none, 140C20E00
- *   adds an entry. 140C23850 is the only caller of 140C239E0 (call 140C2399A).
- * - 140C239E0 compares the two extra lists with 1400834E0, filter 1400A2F40
- *   (health, charge, mods, name, enchantment, instance data...), never the
- *   worn bits or ExtraUniqueID.
- * So identical copies of a weapon always share a row, the worn copy included,
- * and the other hand could not reach a second copy: its press on that row
- * means the worn copy (its support grip). For hand weapons ROCK adds one rule:
- * stacks with different worn bits are different rows. The worn copy gets its
- * own row; the unworn copies keep sharing one. Every other item keeps the
- * native rows. WeaponEquipTransfer keeps the worn copy on its own stack.
- */
+// Splits Pip-Boy weapon rows by worn bits (140C23850 -> 140C239E0 ignores worn bits and ExtraUniqueID).
 #include "physics-interaction/weapon/native/NativePipboyWornRows.h"
 
 #include <REL/Relocation.h>
@@ -40,11 +25,9 @@ namespace rock::native_pipboy_worn_rows
         constexpr std::uintptr_t kSameRow = 0xC239E0;
         constexpr std::uintptr_t kSameRowCall = 0xC2399A;
 
-        // Load owner; read-only after install.
         SameRow s_sameRow = nullptr;
         void* s_findEntry = nullptr;
         bool s_installed = false;
-        // Set for the duration of one 140C23850 call on its own thread.
         thread_local bool t_handWeapon = false;
 
         [[nodiscard]] std::uint16_t wornBits(const Stack& stack) noexcept
@@ -154,7 +137,6 @@ namespace rock::native_pipboy_worn_rows
         }
         if (!entry_trampoline_hook::install("Pip-Boy inventory entry lookup", kFindEntry, findEntryPrologue.data(),
                 findEntryPrologue.size(), reinterpret_cast<void*>(&findEntryHook), s_findEntry)) {
-            // Without the item scope the rule never applies; the call stays a pass-through.
             ROCK_LOG_ERROR(Init, "Pip-Boy worn weapon rows: entry lookup hook failed; native rows kept");
             return false;
         }

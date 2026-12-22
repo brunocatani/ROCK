@@ -1,5 +1,3 @@
-// TwoHandedGrip's debug output: the gunstock overlay samples and the authority,
-// authored support and reattach-zone debug snapshots.
 #include "physics-interaction/weapon/grip/TwoHandedGrip.h"
 #include "physics-interaction/weapon/grip/TwoHandedGripInternal.h"
 #include "physics-interaction/weapon/handling/WeaponAimBasis.h"
@@ -72,7 +70,7 @@ namespace rock
         if (!g_rockConfig.rockDebugDrawGunstock && !g_rockConfig.rockDebugDrawControllerAim)
             return;
         auto& s = _gunstockSample;
-        s.phase = 1; // End of grip update, before final collision/FRIK presentation.
+        s.phase = 1; // End of grip update.
         s.firingLeft = isFiringHandLeft();
         const auto& support = partGrip(isSupportHandLeft());
         s.supportActive = support.active;
@@ -131,7 +129,7 @@ namespace rock
         if ((!g_rockConfig.rockDebugDrawGunstock && !g_rockConfig.rockDebugDrawControllerAim) ||
             s.frame != runtime_state::currentFrame().frameIndex || s.phase != 1)
             return;
-        s.phase = 2; // AfterWorldFinal; paired with phase 1 by frame and ownership.
+        s.phase = 2; // AfterWorldFinal.
         if (weaponNode) {
             setPose(s, WeaponRendered, weaponNode->world);
             if (s.has(PrimarySeat) && _firing.hasPrimaryHandWeaponLocal) {

@@ -1,6 +1,3 @@
-// LooseWeaponCollision: generated collision for loose references in the
-// world, kept in a small bounded pool (see LooseWeaponCollision.cpp). One
-// class serves two pools: loose weapons and object rest watches.
 #pragma once
 
 #include <array>
@@ -23,24 +20,17 @@ namespace rock
     struct PhysicsFrameContext;
     class PhysicsCallbackQuiescenceGate;
 
-    // The interaction thread owns references, shapes and all native mutations.
-    // Contact callbacks read atomic body IDs and publish only a value witness.
-    // Parked objects retain native saved state and leave this bounded pool.
     class LooseWeaponCollision
     {
     public:
         enum class Pool
         {
-            // Held loose weapons get generated hulls; at rest they are frozen
-            // in place and their native collision is restored.
             Weapons,
-            // Native rest watches only (Collision API watchObjectRest).
             ObjectRest
         };
 
         explicit LooseWeaponCollision(Pool pool);
         ~LooseWeaponCollision();
-        // right/left: each hand's held reference, or null.
         void update(const PhysicsFrameContext& frame, RE::TESObjectREFR* right, RE::TESObjectREFR* left,
             PhysicsCallbackQuiescenceGate& gate);
         bool empty() const noexcept;
@@ -55,14 +45,8 @@ namespace rock
         NativeRest watchNative(RE::TESObjectREFR*, const PhysicsFrameContext&, PhysicsCallbackQuiescenceGate&);
         bool takeNativeRestCompletion(std::uint32_t reference) noexcept;
 
-        // Equipped drops: the dropped reference keeps the equipped hulls from
-        // the first frame its native bodies exist until rest retirement.
-        // Returns false while its native bodies are not yet published; the
-        // drop handoff calls it before its placement solve. A declined or
-        // empty set leaves native collision under the same rest watch.
         bool adoptDropped(RE::TESObjectREFR* reference, DroppedWeaponCollision& collision,
             const PhysicsFrameContext& frame, PhysicsCallbackQuiescenceGate& gate);
-        // Placement finished before the bodies were published: retry each update.
         void queueDropped(const RE::ObjectRefHandle& handle, DroppedWeaponCollision collision);
 
         void clear(RE::hknpWorld* liveWorld);
@@ -114,9 +98,6 @@ namespace rock
         void publishWatchMask() noexcept;
         const Pool _pool;
         std::array<Slot, loose_weapon_collision_policy::kMaxWeapons> _slots;
-        // Settled stateful weapons retain their exact generated shapes outside
-        // the active preparation/contact pool. Released on pickup, model/world
-        // replacement or consumer withdrawal, never evicted onto default shapes.
         std::array<std::unique_ptr<State>, 256> _parked;
 
         struct DroppedHandoff
@@ -126,7 +107,6 @@ namespace rock
             float waitedSeconds{};
         };
 
-        // One entry per concurrent equipped drop handoff.
         std::array<DroppedHandoff, 4> _dropped;
         std::atomic<std::uint32_t> _watchMask{};
         std::size_t _nextPreparationSlot{};

@@ -1,8 +1,3 @@
-// DynamicWeaponCollisionRuntime: the dynamic Havok proxy body that follows the
-// equipped weapon's intended pose through a grip constraint, so the weapon
-// collides with the world. After each solve it samples where the proxy ended
-// up, reports contacts and the correction the world forced on the weapon, and
-// publishes atomic snapshots for physics-thread readers.
 #include "physics-interaction/weapon/collision/DynamicWeaponCollision.h"
 
 #include "RockConfig.h"
@@ -38,17 +33,10 @@ namespace rock
     {
         constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFFu;
         constexpr std::uint32_t kDynamicWeaponCollisionGroup = 0x000Du;
-        // Each independently driven proxy owns its group, as the two dynamic
-        // hands do (0x0C/0x0E).
         constexpr std::uint32_t kSecondaryDynamicWeaponCollisionGroup = 0x000Fu;
-        // Extension bodies on the passive obstacle layer use their own group.
         static_assert(kDynamicWeaponCollisionGroup != rock::api::native_interaction::kPassiveObstacleGroup &&
             kSecondaryDynamicWeaponCollisionGroup != rock::api::native_interaction::kPassiveObstacleGroup);
-        // FO4VR 141551F00 installs the contact-impulse creator at bundle+18;
-        // 14154BB41..14154BB51 registers it for body flag 0x80, and its
-        // 1418012D0 solver callback emits key-3 events consumed by native audio.
-        // The separate 0x40/key-2 opt-in only reports ongoing manifold contact.
-        // Both flags belong to this generated body's lifetime, including rebuilds.
+        // FO4VR 14154BB41: 0x40 = manifold contacts, 0x80 = contact-impulse audio events.
         constexpr std::uint32_t kRequiredContactEventFlags = 0x40u | 0x80u;
         constexpr std::uint32_t kRebuildBodyCollisionState = 0u;
 
@@ -103,9 +91,7 @@ namespace rock
                 return false;
             }
 
-            // NiTransform stores each local basis axis as a row. hkTransformf
-            // stores those same axes as columns, so each Ni row maps directly
-            // to one native child-transform column.
+            // NiTransform stores local axes in rows; hkTransformf stores them in columns.
             outTransform.column0 = {
                 shapeInWeapon.rotate.entry[0][0],
                 shapeInWeapon.rotate.entry[0][1],
@@ -239,10 +225,7 @@ namespace rock
             constraint.angularMotor->damping = angularRecovery.damping;
             constraint.angularMotor->constantRecoveryVelocity =
                 angularRecovery.constantRecoveryVelocity * timeScale.velocity;
-            // FO4VR 141AFD739..141AFD749 multiplies both recovery rates by
-            // solver dt. 141AFD998..141AFD9B2 converts force bounds to impulse
-            // bounds. Preserve recovery per real second and acceleration per
-            // real second squared, keeping dimensionless tau/damping intact.
+            // FO4VR 141AFD739 multiplies recovery rates by dt; scale to preserve real-time response.
             constraint.linearMotor->proportionalRecoveryVelocity =
                 grab_motion_controller::safePositive(baseTuning.linearProportionalRecovery, 2.0f) * timeScale.velocity;
             constraint.angularMotor->proportionalRecoveryVelocity =
@@ -273,11 +256,7 @@ namespace rock
             const float quaternion[4]{ q.x, q.y, q.z, q.w };
             const auto linear = snapshot.motion->linearVelocity;
             const auto angular = snapshot.motion->angularVelocity;
-            // The native setter at 14153A0A8..14153A10F rotates world angular
-            // velocity into the motion's local frame. Invert that rotation
-            // before calling the existing setter; never pass local omega as
-            // world omega. 1417D37D0/1417D3829 independently consume these
-            // linear/angular fields for swept collision bounds.
+            // Native setVelocity (14153A0A8) rotates world angular velocity into local frame; unrotate first.
             RE::NiPoint3 worldAngular{};
             stage = "angular-frame";
             if (!weapon_physics_time_scale::rebaseWorldAngularVelocity(quaternion,
@@ -288,8 +267,6 @@ namespace rock
             stage = "velocity-components";
             if (!havok_runtime::isFinite3(linearWorld) || !havok_runtime::isFinite3(angularWorld))
                 return false;
-            // The native writer also refreshes swept bounds and activation.
-            // Do not retain the borrowed motion across this native mutation.
             stage = "native-velocity-writer";
             return body.setVelocity(linearWorld, angularWorld);
         }
@@ -405,9 +382,6 @@ namespace rock
         }
         _frameRequestedWeaponWorld = {};
         _frameAcceptingIntent = enabled && world && bhkWorld && weaponNode && weaponGenerationKey != 0;
-        // Only explicit collision-free intent publications can drive the body.
-        // Never alternate between the rendered weapon and a reconstructed hand
-        // according to whether the previous frame had a visible correction.
         _frameHasIntent = false;
         _frameIntentDriverValid = false;
         _gripRecoveryDistanceGameUnitsAtomic.store(g_rockConfig.rockWeaponCollisionGripRecoveryDistanceGameUnits,
@@ -466,7 +440,6 @@ namespace rock
             return false;
         _authorityPivotWeaponLocal = pivotWeaponLocal;
         initializeGeneratedKeyframedBodyDriveState(_authorityDriveState, target);
-        // The authority target jumps to the new pivot: start the motion history again.
         rigid_target_feed_forward::reset(_feedForward);
         _physicsRequestedTargetValid = false;
         _droveThisSubstep = false;
@@ -511,8 +484,6 @@ namespace rock
         result.surfaceSupportOwnsPose = _surfaceSupport.ownsPose();
         result.requestedWeaponWorld = _frameRequestedWeaponWorld;
         result.resolvedWeaponWorld = _frameRequestedWeaponWorld;
-        // Support still publishes when resting contact has no fresh residual,
-        // or while the rebound pivot awaits its first post-solve sample.
         result.applyVisualCorrection = result.surfaceSupportOwnsPose;
         PhysicsSnapshot snapshot{};
         const bool snapshotReadable = readPhysicsSnapshot(snapshot);
@@ -639,8 +610,6 @@ namespace rock
             return result;
         }
 
-        // Even a zero residual stays on the same presentation/hand authority.
-        // A perceptual cutoff must not switch the next frame's input ownership.
         result.applyVisualCorrection = correction.apply;
         result.resolvedWeaponWorld = resolvedWeaponWorld;
         if (_surfaceSupport.ownsPose())
@@ -667,7 +636,6 @@ namespace rock
             return false;
         }
         if (externallyControlled()) {
-            // The driving extension presents the gun where its body is.
             const auto presented = native_interaction_service::weaponPresentation(weaponSlot());
             if (!transform_math::isInvertibleTransform(presented))
                 return false;
@@ -699,8 +667,6 @@ namespace rock
         if (!_created || !hasIntent || _frameIndex != frame.timing.sequence || _createdWorld != frame.hknpWorld ||
             _frameWeaponNode != weaponNode || _createdGenerationKey != generation)
             return;
-        // Only articulation is read back. The free-space root intent remains
-        // independent of the collision-corrected rendered weapon.
         if (!queueCompoundChildTransforms(weaponCollision, weaponNode, std::abs(_frameRequestedWeaponWorld.scale))) {
             _rebuildRequestedAtomic.store(true, std::memory_order_release);
             ROCK_LOG_SAMPLE_WARN(Weapon, 1000,
@@ -855,9 +821,6 @@ namespace rock
         if (!collisionSoundMaterialUniform || compoundCollisionSoundMaterialId == 0) {
             compoundCollisionSoundMaterialId = 0;
         } else if (auto* pendingShape = pendingCompoundShape.get()) {
-            // Contact shape keys preserve per-child material IDs. The
-            // top-level tag is the native fallback for contacts that do not
-            // publish a leaf key, and is valid only when every child agrees.
             pendingShape->userData = static_cast<std::uintptr_t>(compoundCollisionSoundMaterialId);
         }
         if (weaponCollision.getCurrentWeaponGenerationKey() != compoundGeometry.generationKey) {
@@ -932,7 +895,6 @@ namespace rock
             _consumedCompoundPoseSequence = 1;
         }
         _rebuildRequestedAtomic.store(false, std::memory_order_release);
-        // Callbacks are quiescent: the new body is placed at rest below.
         rigid_target_feed_forward::reset(_feedForward);
         const float bodyMass = dynamic_weapon_collision_policy::sanitizeWeaponMass(weaponIdentity.weightGame);
         _createdMass = bodyMass;
@@ -988,11 +950,7 @@ namespace rock
             return false;
         }
 
-        // Both generated bodies are authored with the same physical rotation.
-        // Their constraint relation therefore contains only the weapon-local
-        // grip-to-contact-body-center offset. Passing these two generated-column frames
-        // through the visual-object/proxy adapter invents a world-dependent
-        // relative rotation and twists the compound sideways when the motor engages.
+        // Both generated bodies share the same rotation; only weapon-local translation offsets them.
         const RE::NiTransform desiredBodyTransformAuthoritySpace =
             dynamic_weapon_collision_policy::makeContactBodyInGripAuthoritySpace(geometry.centerWeaponLocal, scale);
         const auto motorTuning = buildWeaponGripConstraintTuning(bodyMass);
@@ -1074,8 +1032,6 @@ namespace rock
             return;
         }
 
-        // Use the actual constraint pivot and live COM properties. The shared
-        // free/contact budget is converted to the weapon's solver clock once.
         const RE::NiPoint3 pivotBodyLocalGame{
             (_authorityPivotWeaponLocal.x - _createdCenterWeaponLocal.x) * _createdWeaponScale,
             (_authorityPivotWeaponLocal.y - _createdCenterWeaponLocal.y) * _createdWeaponScale,
@@ -1122,8 +1078,6 @@ namespace rock
                       _gripRecoveryDistanceGameUnitsAtomic.load(std::memory_order_acquire), _authorityPivotWeaponLocal)
                 : dynamic_weapon_collision_policy::GripRecoveryDecision{};
             if (gripRecovery.resetNow) {
-                // This is an independent catastrophic-failure boundary. It
-                // does not wait for normal contact convergence or its dwell.
                 _divergenceDwellSeconds = 0.0f;
                 contactBodyRecovered = placeGeneratedKeyframedBodyImmediately(_body, _physicsRequestedTarget);
                 if (contactBodyRecovered) {
@@ -1148,9 +1102,6 @@ namespace rock
                     requestedGapGameUnits, timeScale.responseDeltaSeconds);
                 _divergenceDwellSeconds = dwell.elapsedSeconds;
                 if (dwell.recoverNow) {
-                    // Bound recovery attempts even if the engine rejects a body
-                    // placement. Persistent divergence must accrue a new dwell
-                    // interval before another attempt.
                     _divergenceDwellSeconds = 0.0f;
                     contactBodyRecovered = placeGeneratedKeyframedBodyImmediately(_body, _physicsRequestedTarget);
                     if (contactBodyRecovered) {
@@ -1166,8 +1117,6 @@ namespace rock
         } else {
             _divergenceDwellSeconds = 0.0f;
         }
-        // The free body moves with its authority's commanded motion; a placed
-        // body starts at rest, so its whole motion is new.
         if (contactBodyRecovered)
             rigid_target_feed_forward::reset(_feedForward);
         if (driveResult.driven && driveResult.hasRequestedTargetGameTransform) {

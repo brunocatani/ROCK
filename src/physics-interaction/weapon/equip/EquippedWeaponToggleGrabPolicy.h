@@ -1,5 +1,3 @@
-// Toggle and hold grab for equipped weapons: per hand, whether grab presses
-// grip, keep or release the weapon in each grab mode.
 #pragma once
 
 #include <array>
@@ -55,8 +53,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
         bool released{ false };
     };
 
-    // UI activity is not a release gesture. A resumed hold-mode grip waits
-    // for the physical button to be held again before honoring its release.
     [[nodiscard]] constexpr ButtonState rearmResumedHold(bool& awaitingHold, ButtonState physical) noexcept
     {
         if (awaitingHold && !physical.held)
@@ -110,8 +106,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
         HandGripOccupancy right{};
     };
 
-    // Actual drawn-item identity owns the firing grip before any grab input.
-    // A stale scene node or old grab session cannot establish this ownership.
     [[nodiscard]] inline constexpr bool confirmedFiringGripOccupied(std::uint64_t confirmedOwnershipKey,
         std::uint64_t sessionOwnershipKey, bool partCarryActive, bool acquisitionPending = false,
         bool manualOwnership = false) noexcept
@@ -120,9 +114,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
             !(partCarryActive && sessionOwnershipKey == confirmedOwnershipKey);
     }
 
-    // Occupancy and input activation are distinct. Native equipped carry
-    // already owns a hand, but does not arm a toggle or consume its first
-    // acquisition press until the grab session accepts that input.
     [[nodiscard]] inline constexpr GripOccupancy forGrabInput(GripOccupancy occupancy, bool firingInputArmed) noexcept
     {
         if (!firingInputArmed) {
@@ -135,7 +126,7 @@ namespace rock::equipped_weapon_toggle_grab_policy
     struct RuntimeState
     {
         std::uint64_t weaponOwnershipKey{ 0 };
-        // ROCK uses index 0 for the right hand and index 1 for the left hand.
+        // [0] right, [1] left.
         std::array<HandState, 2> hands{
             HandState::Open,
             HandState::Open,
@@ -148,8 +139,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
         bool inputAllowed{ false };
         std::uint64_t weaponOwnershipKey{ 0 };
         GripOccupancy occupancy{};
-        // The firing grip already exists in native equipped presentation.
-        // Its first press starts ROCK ownership solely to transfer it loose.
         bool nativeFiringGripTransfer{ false };
         ButtonState left{};
         ButtonState right{};
@@ -165,17 +154,12 @@ namespace rock::equipped_weapon_toggle_grab_policy
 
     struct GripReleaseRetention
     {
-        // The weapon state machine refused this hand's logical release this
-        // update because the hand is the weapon's last carrier and the
-        // last-grip drop is disabled. The release press is spent.
         bool left{ false };
         bool right{ false };
     };
 
     struct ReconcileDecision
     {
-        // The caller must drain the acquisition press for each newly engaged
-        // hand. Otherwise the still-pending edge can look like the next press.
         bool leftGripAcquired{ false };
         bool rightGripAcquired{ false };
     };
@@ -196,9 +180,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
             const bool occupied, const bool toggleGrab, const bool inputAllowed,
             const bool synchronizeOccupancy) noexcept
         {
-            // Attach-only parts and hold-mode carrying grips follow the physical
-            // button. An empty hand must still drain an earlier toggle-release
-            // press before that same squeeze can acquire another grip.
             if (!toggleGrab &&
                 (occupied || (state != HandState::ReleasePending && state != HandState::BlockedUntilRelease))) {
                 state = HandState::Open;
@@ -207,8 +188,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
 
             if (synchronizeOccupancy) {
                 if (occupied && state == HandState::Open) {
-                    // A programmatic or held-button acquisition becomes a
-                    // normal latched grip on the next input evaluation.
                     state = HandState::Latched;
                 } else if (!occupied && state == HandState::Latched) {
                     state = HandState::Open;
@@ -244,9 +223,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
                 };
 
             case HandState::ReleasePending:
-                // Keep the logical grip open until the existing primary-grip
-                // release debounce and the weapon state machine finish. The
-                // release edge is one-shot; only the open state persists.
                 return HandDecision{
                     .button =
                         ButtonState{
@@ -260,8 +236,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
                 if (!physical.held) {
                     state = HandState::Open;
                 }
-                // Do not pass the release edge or the tail of the release
-                // press into a new weapon or world grab.
                 return {};
             }
 
@@ -283,10 +257,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
                 } else if (state == HandState::BlockedUntilRelease) {
                     state = HandState::ReleasePending;
                 } else if (state == HandState::ReleasePending && releaseRetained) {
-                    // A refused last-carrier release re-latches in place: the
-                    // next press is again a release request, never a
-                    // re-acquisition, and the pending open state cannot leak
-                    // into a later detach or reattach decision.
                     state = HandState::Latched;
                 }
                 return false;
@@ -301,8 +271,6 @@ namespace rock::equipped_weapon_toggle_grab_policy
         }
     }
 
-    // Both grips already existed on the loose reference. Transfer their
-    // logical occupancy without interpreting a held button as another press.
     inline constexpr void adoptTransferredGrips(RuntimeState& state, Mode mode, std::uint64_t ownership,
         const GripOccupancy& occupancy) noexcept
     {

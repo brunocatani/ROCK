@@ -1,6 +1,3 @@
-// Shared internals of the WeaponCollision implementation files: visual and
-// content keys, point-cloud helpers, OMOD model templates, collision sound
-// materials, manual scope markers and the native shape-key layouts.
 #pragma once
 
 #include "physics-interaction/weapon/collision/WeaponCollision.h"
@@ -66,12 +63,7 @@
 
 namespace RE
 {
-    /*
-     * Fallout4VR 1.2.72 hknpCompoundShape::getShapeKeys at 0x1416E2430
-     * and hknpCompressedMeshShape::getShapeKeys at 0x1416026D0 agree on
-     * this 0x18-byte input layout. ROCK uses only the native all-zero
-     * configuration: no parent prefix and no shape-key mask.
-     */
+    // FO4VR 1.2.72 0x18-byte input layout for hknpCompoundShape/CompressedMeshShape::getShapeKeys.
     struct hknpShape::GetShapeKeysConfig
     {
         std::uint32_t parentShapeKey{ 0 };
@@ -84,21 +76,12 @@ namespace RE
     static_assert(offsetof(hknpShape::GetShapeKeysConfig, shapeKeyMask) == 0x08);
 }
 
-/*
- * Shared internals of the WeaponCollision implementation, split across the
- * collision/ translation units. These helpers lived in the anonymous
- * namespace of the former single WeaponCollision.cpp; the using-directive
- * below preserves unqualified name lookup for the moved method bodies.
- * Include only from WeaponCollision implementation files.
- */
-
 namespace rock
 {
     namespace weapon_collision_internal
     {
         inline constexpr std::size_t MAX_CONVEX_HULL_POINTS = 0xFC;
         inline constexpr float MIN_HULL_DIAGONAL_GAME_UNITS = 0.5f;
-        // Generated weapon collision has one fixed production geometry policy.
         inline constexpr float WEAPON_COLLISION_CONVEX_RADIUS_HAVOK = 0.01f;
         inline constexpr float WEAPON_COLLISION_POINT_DEDUP_GRID_HAVOK = 0.002f;
         inline constexpr std::size_t WEAPON_COLLISION_SUPPORT_FIT_TARGET_POINTS = 96;
@@ -516,25 +499,13 @@ namespace rock
             return root;
         }
 
-        /*
-         * BSModelDB's ordinary OMOD demand uses flag 0x2D and may return only
-         * the currently selected controller branch. Loading through the same
-         * native entry with 0xED preserves the complete model hierarchy. This
-         * lets scope metadata inspection find structural markers outside the
-         * active branch without attaching model geometry to the weapon.
-         */
+        // BSModelDB flag 0xED keeps all controller branches (ordinary 0x2D drops inactive ones).
         inline RE::NiPointer<RE::NiNode> loadCompleteOmodModelTemplate(const std::string& modelPath)
         {
             return loadOmodModelTemplate(modelPath, 0xED);
         }
 
-        /*
-         * Fallout4VR.exe 1.2.72 uses BSModelDB flag 0x20 in the geometry-query
-         * path at 0x1402824B0. Unlike an ordinary attachment demand, this path
-         * does not run the 0x08 model postprocessor which can consume display
-         * geometry owned by a bhkNPCollisionObject. Collision-sound material
-         * inspection reads this template without attaching it to the weapon.
-         */
+        // BSModelDB flag 0x20 skips the 0x08 postprocessor that consumes bhkNPCollisionObject geometry.
         inline RE::NiPointer<RE::NiNode> loadGeometryInspectionOmodModelTemplate(const std::string& modelPath)
         {
             return loadOmodModelTemplate(modelPath, 0x20);
@@ -747,13 +718,6 @@ namespace rock
                 return evidence;
             }
 
-            /*
-             * bhkNPCollisionObject::GetShape returns the serialized body-cinfo
-             * shape when a model template is not instantiated in a world.
-             * Fallout4VR's own GetMaterialForShape handles simple userData,
-             * compound shape tags, nested leaves, and hknpBSMaterialProperties
-             * without adding a diagnostic body to the live world.
-             */
             const auto cached = cache.find(shape);
             if (cached != cache.end()) {
                 return cached->second;
@@ -1032,10 +996,6 @@ namespace rock
                           omod->attachPoint.keywordIndex)
                     : nullptr;
                 if (!modIndex.disabled && attachPointKeyword && omod) {
-                    // A slot can list a model-less record beside the mod that
-                    // supplies its model (Army Service Rifle: an unnamed record
-                    // and "Digicon ACOG 4x Sight" both on the sight slot). The
-                    // slot's part geometry belongs to the mod with the model.
                     const auto [slot, inserted] = result.emplace(attachPointKeyword->formID, omod->formID);
                     if (!inserted && omod->model.c_str() && *omod->model.c_str()) {
                         const auto* current = RE::TESForm::GetFormByID<RE::BGSMod::Attachment::Mod>(slot->second);
@@ -1070,8 +1030,6 @@ namespace rock
                 return false;
             }
             for (const auto& property : omod->GetBuffer<PropertyMod>(kBgsModPropertyBlockId)) {
-                // Declaration evidence for physical part classification only.
-                // Activation must use the final equipped instance's flags.
                 if (property.target == kHasScopeTarget) {
                     return true;
                 }
@@ -1094,19 +1052,6 @@ namespace rock
             return zoomData ? zoomData->zoomData.fovMult : 0.0f;
         }
 
-        /*
-         * The installed optic is the OMOD that sets the HasScope flag (property
-         * target 48), whose record name says scope on a weapon zoomed at least
-         * kMinimumScopeMagnification, that sets the ZOOM
-         * magnification float (target 49) to a scope value (EBR-14
-         * mod_Mike14_Hybrid06 sets 4.0; the vanilla reflex sight sets 1.5), or
-         * that sets the instance ZOOM form (target 67, e.g. Fallout4.esm
-         * mod_PipeGun_Scope_ScopeShort -> ZM_Standard_Scope_x4) while the
-         * equipped weapon's resolved ZOOM is
-         * a magnification that admits a scope on its own. Iron, red-dot and laser
-         * sights also set ZOOM (1.0 to 2.4), so a ZOOM property alone is not
-         * optic evidence.
-         */
         [[nodiscard]] inline bool attachmentModIsInstalledOptic(RE::BGSMod::Attachment::Mod& omod,
             float weaponZoomMagnification)
         {
@@ -1131,14 +1076,6 @@ namespace rock
                     omod.fullName.c_str() ? omod.fullName.c_str() : "", omod.model.c_str() ? omod.model.c_str() : "");
         }
 
-        /*
-         * The game attaches an OMOD's model under a "P-<connect point>" node of
-         * its parent model, and the model's top-level nodes keep their NIF
-         * names there (EBR-14 SZ Oscar-9: P-Fourx holds the hybrid optic's
-         * shapes and _SightHelper). Matching those names against the optic
-         * OMOD's own model template finds its geometry under any slot name,
-         * including mod-added attach points absent from the vanilla table.
-         */
         struct InstalledOpticModel
         {
             std::uint32_t omodFormId{ 0 };
@@ -1186,8 +1123,6 @@ namespace rock
             return optics;
         }
 
-        // The optic OMOD owning the nearest "P-" slot above a part, or 0. A slot
-        // matches only when it holds every top-level node of the optic model.
         [[nodiscard]] inline std::uint32_t installedOpticOwningPart(const RE::NiAVObject* sourceRoot,
             const std::vector<InstalledOpticModel>& optics)
         {
@@ -1250,8 +1185,6 @@ namespace rock
             if (zoomData) {
                 target.overlayIndex = zoomData->zoomData.overlay;
             }
-            // An instance can explicitly clear a base weapon's HasScope bit.
-            // Neither a base flag nor an OMOD property declaration may undo it.
             const bool nativeScopeMetadataAuthored = manual_scope_target_policy::nativeHasScope(instanceData != nullptr,
                 instanceData && instanceData->flags.all(RE::WEAPON_FLAGS::kHasScope),
                 weapon->weaponData.flags.all(RE::WEAPON_FLAGS::kHasScope));
@@ -1317,8 +1250,6 @@ namespace rock
             }
             target.directTransitionRequired = manual_scope_target_policy::requiresDirectNativeTransition(
                 nativeScopeMetadataAuthored, manualScopeEvidence, target.overlayValid);
-            // One census line per equipped weapon, eligible or not, so a
-            // scope ROCK misses is as visible as one it admits.
             if (!logCensus) {
                 return target;
             }
@@ -1341,16 +1272,6 @@ namespace rock
             return form->As<RE::TESObjectWEAP>();
         }
 
-        /*
-         * Fallout4.esm's WeaponType* keyword records, verified directly against
-         * the ESM rather than assumed from general modding
-         * knowledge. Stored directly on every sampled vanilla WEAP record's own
-         * keyword array - no OMOD/template indirection - so a direct
-         * HasKeyword() check against the equipped form is sufficient. FormIDs are
-         * master-relative (Fallout4.esm is always load-order index 0), matching
-         * the existing hardcoded-keyword-lookup precedent in
-         * hFRIK/src/FRIK.cpp (RE::TESForm::GetFormByID<RE::BGSKeyword>(0xB34A6)).
-         */
         using weapon_instance_classification::classifyEquippedWeapon;
 
         inline std::uint64_t makeEquippedWeaponInstanceContentKey(const RE::TESObjectWEAP* weapon,
@@ -1413,14 +1334,6 @@ namespace rock
             if (const auto* weapon = asEquippedWeaponForm(weaponForm)) {
                 identity.instanceContentKey =
                     makeEquippedWeaponInstanceContentKey(weapon, instanceData, objectInstanceExtra);
-                /*
-                 * FO4VR binary verification: the TESObjectWEAP
-                 * BGSEquipType-subobject override at 0x14033FD70 returns
-                 * InstanceData::equipSlot (+0x70) whenever instanceData is
-                 * non-null, otherwise BGSEquipType::equipSlot (+0x08). Keep
-                 * both values for diagnostic provenance and classify authored
-                 * grip behavior from the effective runtime value.
-                 */
                 const auto* baseEquipSlot = weapon->GetEquipSlot(nullptr);
                 const auto* effectiveEquipSlot = weapon->GetEquipSlot(instanceData);
                 identity.baseEquipSlotFormID = baseEquipSlot ? baseEquipSlot->formID : 0;
@@ -1500,14 +1413,6 @@ namespace rock
 
         inline GeneratedHullCoverageInfo classifyGeneratedHullSemantic(const WeaponPartClassification& semantic)
         {
-            /*
-             * Generated firearm collision must spend its limited body budget on
-             * coverage, not triangle density. The log showed dense barrel chunks
-             * crowding out stock, magazine, action, and top geometry, then a single
-             * overflow hull combined unrelated leftovers. ROCK uses the generated
-             * weapon visual tree as one coherent source; for FO4VR firearms this
-             * selector keeps that package-level intent while capping bodies.
-             */
             switch (semantic.partKind) {
             case WeaponPartKind::Stock:
             case WeaponPartKind::Grip:
@@ -1577,8 +1482,6 @@ namespace rock
             }
         }
 
-        // includePlayerRoots is false for the second weapon: the player's
-        // Weapon/primary nodes hold the primary gun, never index 1's model.
         template <class Visitor>
         void visitGeneratedWeaponMeshRootCandidates(RE::NiAVObject* updateWeaponNode, bool includePlayerRoots,
             Visitor&& visitor)
@@ -1623,16 +1526,6 @@ namespace rock
             return key;
         }
 
-        /*
-         * sourceScale re-bakes a source NiNode's own NiTransform::scale into
-         * the point cloud before Havok conversion. It must be 1.0 for points
-         * already expressed in a frame with no scale divided out (e.g.
-         * weapon-root-local localPointsGame under a scale=1.0 weapon root);
-         * pass the captured GeneratedHullSource::sourceNodeScale for points
-         * expressed in a source node's own local space
-         * (sourceLocalPointsGame), since Havok never re-applies NiNode scale
-         * to a built shape at runtime.
-         */
         inline std::vector<RE::NiPoint3> makeCenteredHavokPointCloud(const std::vector<RE::NiPoint3>& localPointsGame,
             const RE::NiPoint3& localCenterGame, float sourceScale = 1.0f)
         {
@@ -1726,12 +1619,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * Effect-only geometry cannot create collision and therefore must
-             * not make flashlight/laser/reticle visibility toggle the weapon's
-             * collision generation key. A billboard subtree is effect-only by
-             * construction; other effect shapes are filtered by shader/name.
-             */
             if (niObjectRttiChainContains(node, "NiBillboardNode")) {
                 return;
             }
@@ -1850,12 +1737,6 @@ namespace rock
                     result.ownerRootStructural = true;
                     return result;
                 }
-                /*
-                 * Mod-added attachment slots do not have a vanilla attach-point
-                 * FormID mapping, but their P-* boundary still gives us a safe
-                 * physical owner subtree. Stop here instead of walking upward
-                 * and incorrectly assigning the emitter to P-Receiver/barrel.
-                 */
                 if (isWeaponAttachmentPointNode(ancestorName)) {
                     result.ownerRoot = childBelowAncestor;
                     result.ownerRootStructural = true;
@@ -2197,8 +2078,6 @@ namespace rock
                 }
             };
 
-            // Native-overlay OMOD evidence isolates the actual scope. Retain
-            // Sight as a compatibility fallback when record pairing is absent.
             accumulatePartKind(WeaponPartKind::Scope);
             if (!hasSightBounds) {
                 accumulatePartKind(WeaponPartKind::Sight);
@@ -2233,7 +2112,5 @@ namespace rock
         }
     }
 
-    // Implementation TUs resolve the helper names unqualified, exactly as
-    // they did inside the original anonymous namespace.
     using namespace weapon_collision_internal;
 }

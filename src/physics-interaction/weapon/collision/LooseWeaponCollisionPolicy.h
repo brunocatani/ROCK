@@ -1,5 +1,3 @@
-// Pure rules for loose weapon collision: which references qualify, rest
-// tolerances, parking and anchored rest.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -12,7 +10,6 @@ namespace rock::loose_weapon_collision_policy
 {
     inline constexpr std::size_t kMaxWeapons = 16;
     inline constexpr std::size_t kMaxNativeBodies = 64;
-    // Parked owners leave this bounded pool immediately; no cell/global scans.
     inline constexpr double kPreparationSliceMilliseconds = 0.5;
 
     template <class WeaponType>
@@ -23,15 +20,13 @@ namespace rock::loose_weapon_collision_policy
 
     inline constexpr float kSettleSeconds = 2.0f;
     inline constexpr float kRestTranslationMeters = 0.01f;
-    inline constexpr float kRestRotationRadians = 0.034906585f; // Two degrees.
+    inline constexpr float kRestRotationRadians = 0.034906585f; // 2 deg.
 
     struct Slot
     {
         std::uint32_t reference{};
     };
 
-    // A dropped, still-active weapon keeps its slot until safe retirement.
-    // Hand changes never change ownership; two hands on one ref use one slot.
     inline std::array<std::uint32_t, kMaxWeapons> admissions(const std::array<Slot, kMaxWeapons>& slots,
         std::array<std::uint32_t, 2> held)
     {
@@ -85,8 +80,6 @@ namespace rock::loose_weapon_collision_policy
                     return {};
                 trace += a.rotate.entry[r][c] * b.rotate.entry[r][c];
             }
-        // trace(A * transpose(B)) gives the relative rigid-body rotation,
-        // independent of the BODY/scene matrix storage convention.
         if (!std::isfinite(trace))
             return {};
         return { translation, std::acos(std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f)), true };
@@ -114,8 +107,6 @@ namespace rock::loose_weapon_collision_policy
         }
     };
 
-    // One-body counterpart to the loose weapon's per-body rest anchors.
-    // Measure the entire dwell against its initial pose, never adjacent frames.
     template <class Transform>
     class AnchoredRest
     {
