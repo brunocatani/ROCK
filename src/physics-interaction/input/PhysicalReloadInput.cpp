@@ -33,12 +33,8 @@ namespace rock::physical_reload_input
 
         void retire()
         {
-            // A KeepAcceptNative lease never took Accept, so it has nothing to
-            // hand back: its end must not disturb a scope hold or a reload press.
             if (state.active && !acceptNative)
                 gestureChanged = true;
-            // Unavailable input also needs drainage: menu/UI capture hides the
-            // physical held level, and must not expose that hold when a lease ends.
             if (state.active && !acceptNative && (state.held || !armed)) {
                 drainingHands |= handMask(state.hand);
                 drainMask.fetch_or(handMask(state.hand), std::memory_order_release);
@@ -95,7 +91,6 @@ namespace rock::physical_reload_input
             retire();
         if (state.active && state.owner != owner)
             return Status::Busy;
-        // Changing the hand, weapon or priority mode starts a new gesture.
         const bool continuing = state.active && state.owner == owner &&
             request.weaponGenerationKey == value.weaponGenerationKey && state.hand == value.hand &&
             nativePriority == gameplayPriority && acceptNative == keepAccept;
@@ -126,8 +121,6 @@ namespace rock::physical_reload_input
         const auto nextFire = (value.flags & blockFireFlag) ? handMask(value.hand) : 0u;
         const auto oldFire = fireMask.exchange(nextFire, std::memory_order_acq_rel);
         fireDrainMask.fetch_or(oldFire & ~nextFire, std::memory_order_release);
-        // Gameplay-priority leases arbitrate Accept at the existing native event
-        // hook. Masking it here would prevent workbenches/use/take from seeing it.
         activeMask.store(gameplayPriority || keepAccept ? 0u : handMask(value.hand), std::memory_order_release);
         return Status::Ok;
     }
@@ -232,8 +225,6 @@ namespace rock::physical_reload_input
         const auto hand = left ? api::Hand::Left : api::Hand::Right;
         const auto bit = handMask(hand);
         const bool draining = (drainingHands & bit) != 0;
-        // The controller hook can see release before this frame consumes its edge.
-        // Keep separate frame-side drainage so expiry cannot replay a scope/reload.
         if (draining && raw.available && !raw.held)
             drainingHands &= ~bit;
         if (!state.active || acceptNative || state.hand != hand)

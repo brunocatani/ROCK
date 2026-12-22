@@ -22,15 +22,6 @@ namespace rock::physics_shape_cast
 {
     namespace
     {
-        /*
-         * ROCK selection needs swept-sphere body evidence, and FO4VR exposes that
-         * through hknp's direct CastShape ABI. The wrapper below centralizes the
-         * verified 0x80 query layout and uses
-         * process-lifetime query spheres keyed by radius. We do not mutate an existing
-         * sphere's radius after construction because the constructor initializes support
-         * data along with +0x14; reusing the right constructed shape keeps the query ABI
-         * stable while avoiding per-frame allocations.
-         */
         RE::hknpShape* getSelectionSphereShape(float radiusHavok)
         {
             using CreateSphereShape_t = RE::hknpShape* (*)(RE::hkVector4f*, float);
@@ -59,15 +50,9 @@ namespace rock::physics_shape_cast
 
         void prepareAllHitsCollector(RE::hknpAllHitsCollector& collector)
         {
-            /*
-             * CommonLib's constructor correctly points hkInplaceArray storage at this
-             * collector's inline buffer. Default assignment from a temporary does not:
-             * it copies the temporary's _data pointer and leaves CastShape writing into
-             * dead stack memory. Reset the fields in place instead.
-             */
+            // Reset in place: default-assigning a temporary overwrites hkInplaceArray's inline _data pointer with dead stack.
             collector.hints = 0;
             collector.earlyOutThreshold.real = _mm_set1_ps((std::numeric_limits<float>::max)());
-            // Keep any owned overflow allocation when reusing this collector.
             collector.hits._size = 0;
         }
 
@@ -122,13 +107,6 @@ namespace rock::physics_shape_cast
             input.collisionFilterInfo, start, displacement);
         auto transform = identityTransform();
         prepareAllHitsCollector(collector);
-        /*
-         * The engine's broadphase cast reads candidate body shapes with no
-         * null check, so the cast must never observe world mutation
-         * mid-flight. Hold the world read lock exactly across the native
-         * cast; the collector stores hit copies, so consumers do not need
-         * the lock afterwards.
-         */
         havok_world_lock::ScopedWorldReadLock worldReadLock(world);
         world->CastShape(&query, &transform, &collector, &collector);
         return true;

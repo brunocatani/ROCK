@@ -1,18 +1,9 @@
-// Which inventory stack an item handed to the hand is dropped from.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <span>
 
-/*
- * Never the copy the player wears: a stack qualifies only while it holds more
- * copies than are worn, and the drop takes one of those. A nonzero uniqueId
- * names the stack by its ExtraUniqueID. uniqueId 0 prefers a stack with
- * nothing worn, then a worn stack's spare copy: an item identical to a worn
- * one merges into the worn stack. Taking the first stack dropped the equipped
- * weapon or worn armor whenever the player looted an identical one.
- */
 namespace rock::inventory_drop_stack_policy
 {
     struct StackFacts

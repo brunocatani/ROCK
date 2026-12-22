@@ -51,12 +51,7 @@ namespace rock::havok_runtime
         RE::hknpMotion* readAllocatedMotionSlot(RE::hknpWorld* world, std::uint32_t motionIndex,
             NativeMotionArray& array, const char*& stage)
         {
-            // FO4VR: world+0xD8 is the motion manager (0x14154639C).
-            // Its array at +0x08 has count/capacity at +0x10/+0x14:
-            // 0x1417E1C2F-49 writes all three; 0x141542FC0-CE reads capacity.
-            // Allocation byte +0x3F is set by 0x1417E1D97 and inspected by
-            // 0x1417E1B77. Keep this lookup on the caller's physics lifetime;
-            // do not retain the array across native allocation or retirement.
+            // world+0xD8 motion manager: array +0x08, count +0x10, capacity +0x14, allocated byte +0x3F.
 #if defined(_MSC_VER)
             __try {
 #endif
@@ -181,14 +176,6 @@ namespace rock::havok_runtime
             return native_memory::pointerRangeLooksReadable(ptr, byteCount);
         }
 
-        /*
-         * Object-tree scans walk native collision wrappers that may contain
-         * stale or transitional Havok pointers while a weapon is being pulled.
-         * Range checks reject obviously bad pages, but the real contract at
-         * this boundary is "do not let a native field read crash the caller."
-         * Centralizing guarded reads keeps high-level grab code out of SEH and
-         * makes every physics-system pointer/body-id read fail closed.
-         */
         template <class T>
         bool tryReadValue(const T* address, T& out)
         {
@@ -323,12 +310,6 @@ namespace rock::havok_runtime
 
     RE::hknpWorld* getHknpWorldFromBhk(RE::bhkWorld* bhkWorld)
     {
-        /*
-         * The bhkWorld -> hknpWorld pointer is a FO4VR native layout seam used
-         * by lifecycle, provider, and frame orchestration code. Keeping the raw
-         * offset here makes world acquisition part of the audited Havok runtime
-         * boundary instead of reintroducing layout reads in high-level systems.
-         */
         if (!bhkWorld) {
             return nullptr;
         }
@@ -355,7 +336,7 @@ namespace rock::havok_runtime
                     *knownEmpty = true;
                 return false;
             }
-            // Copy bytes, never construct/copy an owning native C++ object.
+            // Copy raw bytes, not C++ bhkPhysicsSystem object.
             std::array<std::byte, sizeof(RE::bhkPhysicsSystem)> bytes{};
             if (!native_memory::guardedCopyFromMemory(system, bytes.data(), bytes.size())) {
                 system = nullptr;
@@ -457,7 +438,6 @@ namespace rock::havok_runtime
     {
         PhysicsSystemBodyScanResult result{};
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::PhysicsSystemBodyScan);
-        // Tree walkers pass every node's collision slot; most are empty.
         if (!collisionObject || !visitor || maxBodies == 0) {
             result.status = PhysicsSystemBodyScanStatus::InvalidArguments;
             return result;
@@ -465,9 +445,6 @@ namespace rock::havok_runtime
 
         RE::bhkPhysicsSystem* physicsSystem = nullptr;
         RE::hknpPhysicsSystemInstance* instance = nullptr;
-        // Qualify the proxy layout before its first pointer read. The reader
-        // takes two +20 hops; interpreting the first as a system reads the
-        // body's flags as an instance and used to reject complete weapon scans.
         static const bool proxyLayoutQualified = [] {
             constexpr std::array<std::uint8_t, 12> expected{ 0x48, 0x8B, 0x49, 0x20, 0x48, 0x8B, 0x41, 0x20, 0x48, 0x85,
                 0xC0, 0x0F };
@@ -549,9 +526,6 @@ namespace rock::havok_runtime
         }
 
         const std::int32_t count = (std::min)(bodyCount, static_cast<std::int32_t>(maxBodies));
-        // Every current visitor only reads/collects IDs. Copy this operation's
-        // complete bounded list under one guarded range check before visiting;
-        // no native array pointer or validation result survives the scan.
         std::array<std::uint32_t, kMaxReasonablePhysicsSystemBodies> copiedBodyIds;
         const PhysicsSystemBodyScanCache::Key cacheKey{ physicsSystem, instance, instanceWorld, bodyIds, bodyCount };
         auto ids = transactionCache ? transactionCache->find(cacheKey, count) : std::span<const std::uint32_t>{};
@@ -601,11 +575,6 @@ namespace rock::havok_runtime
 
     std::uint64_t* getCollisionFilterMatrix(void* filter)
     {
-        /*
-         * The filter matrix is a native hknp filter layout field. Domain code
-         * can own ROCK layer policy, but the offset that finds the matrix stays
-         * in this runtime boundary.
-         */
         if (!filter) {
             return nullptr;
         }
@@ -891,7 +860,7 @@ namespace rock::havok_runtime
         using SetBodyMass_t = void (*)(void*, std::uint32_t, float);
         static REL::Relocation<SetBodyMass_t> setMass{ REL::Offset(offsets::kFunc_SetBodyMass) };
         setMass(world, bodyId, mass);
-        // A shape without a mass of its own divides by zero; its packed inverse values then hold infinity.
+        // Massless shape divides by zero, leaving infinity in packed inverse inertia.
         std::array<std::uint16_t, 4> packedInverse{};
         const auto* motion = reinterpret_cast<const std::uint8_t*>(getMotion(world, body->motionIndex));
         if (!motion) {
@@ -933,14 +902,6 @@ namespace rock::havok_runtime
     bool acquireBodyFlagLease(RE::hknpWorld* world, std::uint32_t bodyId, std::uint32_t flags, std::uint32_t mode,
         std::uintptr_t ownerToken)
     {
-        /*
-         * Body flags are a shared Havok resource once both hands can attach to
-         * the same dynamic object. Raw enable/disable calls make the first
-         * release able to undo flags that the peer hand still depends on. Keep
-         * a small owner-token lease table at the Havok runtime boundary so
-         * higher-level grab code can release its own lease while the final
-         * restore remains tied to the last live owner.
-         */
         if (!world || flags == 0 || ownerToken == 0) {
             return false;
         }
@@ -951,8 +912,6 @@ namespace rock::havok_runtime
         if (leaseIt != g_bodyFlagLeases.end()) {
             auto* live = getReadableBodySlot(world, RE::hknpBodyId{ bodyId });
             if (!live || getCollisionObjectFromBody(live) != leaseIt->collisionObject.get()) {
-                // A removed ragdoll body ID may be reused before the old hand
-                // releases. Its old lease must not transfer to the new body.
                 g_bodyFlagLeases.erase(leaseIt);
                 leaseIt = g_bodyFlagLeases.end();
             }
@@ -1061,13 +1020,6 @@ namespace rock::havok_runtime
             return false;
         }
 
-        /*
-         * FO4VR already decodes the hknp contact-signal manifold for its own
-         * collision listener before applying gameplay effects. Calling the same
-         * helper keeps ROCK's RawPoint provider data aligned with Bethesda's
-         * hknp path instead of duplicating an internal manifold layout that can
-         * differ between single-point and multi-point contacts.
-         */
         using ExtractContactSignalPoints_t = void (*)(const void*, RE::hknpWorld*, NativeContactSignalPointBuffer*);
         static REL::Relocation<ExtractContactSignalPoints_t> extractContactSignalPoints{ REL::Offset(
             offsets::kFunc_ExtractContactSignalPoints) };

@@ -10,11 +10,7 @@ namespace rock::native_memory
 {
     namespace
     {
-        // x64 Windows pages are 4 KB; large pages are multiples of it, so touching
-        // every 4 KB boundary still touches every page of a range.
         constexpr std::uintptr_t kPageSize = 0x1000;
-        // Exclusive end of x64 user space. Higher addresses are kernel or
-        // non-canonical and are refused without touching memory.
         constexpr std::uintptr_t kUserSpaceEnd = 0x0000'7FFF'FFFF'0000;
 
         bool userRange(const void* ptr, std::size_t byteCount, std::uintptr_t& start, std::uintptr_t& last)
@@ -28,10 +24,7 @@ namespace rock::native_memory
             return true;
         }
 
-        // A probe that lands on a guard page clears the guard as it faults. The
-        // guard belongs to someone else (usually a thread stack's growth page), so
-        // put it back. This is the only page query left, on a path that needs a
-        // fault on a guard page and so practically never runs.
+        // Probing a guard page clears PAGE_GUARD on fault; restore it.
         void restoreGuard(const void* address) noexcept
         {
             MEMORY_BASIC_INFORMATION info{};
@@ -54,18 +47,7 @@ namespace rock::native_memory
         }
 #endif
 
-        /*
-         * Touch one byte in every page of [start, last] under SEH. Page-protection
-         * queries were the previous design, but VirtualQuery walks the whole
-         * region around an address to report its size: inside the game's own
-         * memory pools (hundreds of MB when Buffout 4 does not replace the
-         * allocator) one query cost 0.4-1.4 ms, measured on the bench at Boston
-         * Common. A touch costs nanoseconds whatever the region size and still
-         * answers "accessible right now". A write probe compare-exchanges a byte
-         * with itself: lock cmpxchg always writes the destination back, so it
-         * faults on a non-writable page and never changes the value, even if
-         * another thread writes the byte at the same time.
-         */
+        // Touch one byte per page under SEH (no-op cmpxchg for writes); VirtualQuery costs ms on Bethesda pools.
         bool probePages(std::uintptr_t start, std::uintptr_t last, bool write) noexcept
         {
 #if defined(_MSC_VER)
@@ -151,7 +133,6 @@ namespace rock::native_memory
 
     bool guardedCopyToMemory(void* target, const void* source, std::size_t byteCount)
     {
-        // Probing every target page first refuses the whole write before any byte lands.
         if (!source || !target || byteCount == 0 || !pointerRangeLooksWritable(target, byteCount)) {
             return false;
         }

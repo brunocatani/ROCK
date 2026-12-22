@@ -40,14 +40,7 @@ namespace rock::native_scene
                     return nullptr;
                 }
 
-                /*
-                 * The constructor/layout are specific to FO4VR 1.2.72. The
-                 * allocator implementation is not: Buffout replaces Allocate,
-                 * Deallocate and initialization together. RE::aligned_alloc
-                 * and the native destructor must use those live engine entry
-                 * points, exactly as the rest of the engine does. Requiring
-                 * their original bytes rejects a valid replacement heap.
-                 */
+                // Do not byte-check allocator/destructor: Buffout replaces the heap domain as a unit.
                 const bool entriesMatch = validateNativeEntry("NiNode constructor", offsets::kFunc_NiNode_Ctor,
                     std::array<std::uint8_t, 10>{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10 });
                 if (!entriesMatch) {

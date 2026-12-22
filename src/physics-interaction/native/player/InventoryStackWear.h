@@ -1,6 +1,3 @@
-// How many copies of an inventory stack the player wears. Identical copies of
-// one item share a stack and the engine ORs their worn bits into it, so a stack
-// can hold worn and unworn copies at once.
 #pragma once
 
 #include "RE/Bethesda/BGSInventoryItem.h"

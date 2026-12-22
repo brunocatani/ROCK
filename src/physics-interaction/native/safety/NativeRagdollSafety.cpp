@@ -24,11 +24,6 @@ namespace rock::native_ragdoll_safety
     {
         using UpdateConstraintsFn = void (*)(void*);
 
-        /*
-         * Fallout4VR.exe 1.2.72, hkbnpRagdollInterface::updateConstraints.
-         * Whole-instruction, position-independent entry bytes verified from
-         * raw disassembly and Ghidra.
-         */
         constexpr std::array<std::uint8_t, 15> kExpectedUpdateConstraintsEntry{
             0x48,
             0x89,
@@ -263,11 +258,7 @@ namespace rock::native_ragdoll_safety
                 return;
             }
 
-            /*
-             * The verified fault instruction executes after the native read
-             * lock was released. Returning here therefore abandons only this
-             * teardown update and does not strand a world lock.
-             */
+            // Verified fault runs after native read lock release, so returning does not strand the lock.
             recordSuppressedFault(ragdollInterface, caller);
         }
     }

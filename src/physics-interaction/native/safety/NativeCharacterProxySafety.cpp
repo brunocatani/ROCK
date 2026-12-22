@@ -25,16 +25,7 @@ namespace rock::native_character_proxy_safety
     {
         using ResolveWorldFn = void* (*)(void*);
 
-        /*
-         * Fallout4VR.exe 1.2.72 character-proxy world accessor at
-         * 0x141E4DEC0. These are complete, position-independent entry
-         * instructions verified from raw disassembly and Ghidra.
-         *
-         * Only the verified destructor caller tolerates recovery to null.
-         * Active callers at 0x1E4B8DE and 0x1E9E20D dereference the result
-         * without a null check. Do not turn their original fault into a
-         * successful accessor return (the GetGravity crash).
-         */
+        // Only the verified destructor caller tolerates null; active callers dereference without null checks.
         constexpr std::array<std::uint8_t, 14> kExpectedWorldAccessorEntry{
             0x40,
             0x53,
@@ -58,7 +49,6 @@ namespace rock::native_character_proxy_safety
         constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFFu;
         constexpr std::uintptr_t kDestructorCallRva = 0x1E4B4C4;
         constexpr std::uintptr_t kDestructorReturnRva = 0x1E4B4CA;
-        // CALL [RAX+0x210]; MOV RBX,RAX; TEST RAX,RAX; JZ cleanup.
         constexpr std::array<std::uint8_t, 14> kExpectedDestructorCall{
             0xFF,
             0x90,
@@ -291,11 +281,7 @@ namespace rock::native_character_proxy_safety
                 return result;
             }
 
-            /*
-             * The body pointer helper releases world+0x690 before the faulting
-             * field read. The filter permits this null return only to the
-             * checked destructor callsite, outside the physics step.
-             */
+            // Fault occurs after world+0x690 lock release.
             return nullptr;
         }
     }

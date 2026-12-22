@@ -32,15 +32,7 @@ namespace rock
         BethesdaGeneratedBodyQuality bodyQuality = BethesdaGeneratedBodyQuality::Default;
     };
 
-    /*
-     * FO4VR 1.2.72 hknpBody initialization at 0x1415616F0 copies body-cinfo
-     * +0x1C to the runtime body's collision-look-ahead field (+0x3C) and
-     * cinfo +0x50 to its body-quality byte (+0x7E). The native quality-library
-     * initializer at 0x1417F2160 gives profile 1 both REQUEST (0x800) and
-     * FORCE (0x1000) linear collision look-ahead. A 0.10 Havok-unit horizon
-     * covers the observed 15-unit/s generated-motion cap across a 1/270 s
-     * solve with margin, without expanding unrelated generated bodies.
-     */
+    // FO4VR 1.2.72: cinfo+0x1C = collision look-ahead (+0x3C), cinfo+0x50 = quality byte (+0x7E; profile 1 = forced linear look-ahead).
     inline constexpr BethesdaPhysicsBodyCreationOptions kTrackedDynamicBodyCreationOptions{
         0.10f,
         BethesdaGeneratedBodyQuality::ForcedLinearCollisionLookAhead,
@@ -75,28 +67,13 @@ namespace rock
 
         bool retireFromWorld(void* bhkWorld, RetiredBethesdaPhysicsBodyPayload& outPayload);
 
-        // Removes the body from the world now, keeps the complete native wrapper
-        // alive across a physics-step grace window, then converts it to a small
-        // process-lifetime tombstone. FO4VR retains uncounted collision-object
-        // pointers beyond broadphase removal, so the object address itself must
-        // remain valid even after its node and physics system can be released.
-        // Use this for every teardown that happens while the world is still live;
-        // keep destroy() only for world-loss/shutdown where no further step runs.
         void retireDeferred(void* bhkWorld);
 
-        // Advances the shared deferred-retirement queue only for the exact world
-        // that removed each body. Must run in the physics post-solve phase so the
-        // grace window is measured in completed broadphase rebuilds.
         static void serviceRetiredDeferredPayloads(RE::hknpWorld* currentWorld,
             std::uint32_t completedPhysicsSteps = 1);
 
-        // Strips a world-removed payload to an inert collision-object tombstone
-        // and transfers that address to the fixed process-lifetime quarantine.
-        // Returns false without modifying payload when the quarantine is full.
         static bool quarantineRetiredPayload(RetiredBethesdaPhysicsBodyPayload& payload);
 
-        // Queue exhaustion cannot authorize a native free. Transfer ownership to
-        // an intentional process-lifetime hold and fail closed for future creates.
         static void retainRetiredPayloadForProcessLifetime(RetiredBethesdaPhysicsBodyPayload& payload,
             const char* owner, std::size_t capacity);
 
@@ -124,7 +101,6 @@ namespace rock
 
         void setCollisionFilterInfo(std::uint32_t filterInfo, std::uint32_t rebuildMode = 0);
 
-        // Game-thread structural mutation, after changing this body's matrix row.
         bool refreshCollisionFilter(RE::hknpWorld* world);
 
         void setMass(float mass);
@@ -160,9 +136,6 @@ namespace rock
         bool _created = false;
     };
 
-    // The native collision-object velocity setter (world linear velocity in
-    // Havok units, world angular velocity) for any bhkNPCollisionObject,
-    // ROCK-created or the game's. Physics-step and game-thread callers.
     bool setCollisionObjectVelocity(void* collisionObject, const float* linVel, const float* angVel);
 
 }

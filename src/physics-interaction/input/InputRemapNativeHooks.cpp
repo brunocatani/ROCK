@@ -50,160 +50,40 @@ namespace rock::input_remap_runtime
         constexpr std::uintptr_t kReadyWeaponHandlerHandleEventVTableSlotOffset = 0x2D8A4D0;
         constexpr std::uintptr_t kActivateHandlerHandleEventFunctionOffset = 0x0FC7F00;
         constexpr std::uintptr_t kActivateHandlerHandleEventVTableSlotOffset = 0x2D8A640;
-        /*
-         * FO4VR 1.2.72, raw disassembly. The quick container's input user
-         * (vtable 0x2D4DA88, ButtonEvent slot 0x2D4DAE0 -> 0xA93690) handles
-         * "WandAccept" from both wands with the Oculus controller kind
-         * ([0x59429C0]+0x260 == 1, 0xA93A79). It tells the wands apart by the
-         * event's device, an OpenVR tracked device index that 0x1BA6ED0 turns
-         * into the controller id the player keeps at +0x8CC (primary) and
-         * +0x8D0 (secondary). A secondary press (0xA93AB9..0xA93BBA) acts on the
-         * quick container's target with the transfer branch: it opens the
-         * container instead of taking the selected item. A primary press
-         * (0xA93BEE..0xA93CC9) latches on press and takes the selected item on
-         * release (0xA94BD0), dead and living actors keeping their own paths.
-         * The other controller kinds never act on a secondary "WandAccept" here.
-         */
         constexpr std::uintptr_t kQuickContainerHandleEventFunctionOffset = 0x0A93690;
         constexpr std::uintptr_t kQuickContainerHandleEventVTableSlotOffset = 0x2D4DAE0;
         constexpr std::uintptr_t kFavoritesManagerHandleEventFunctionOffset = 0x12F19D0;
         constexpr std::uintptr_t kFavoritesManagerHandleEventVTableSlotOffset = 0x2DC8520;
-        /*
-         * FavoritesManager's second opener (vtable slot 5, the slot-12 handler's vtable at
-         * 0x2DC84C0): the wand touchpad event. With FO4VR's controller kind 0 (lighthouse:
-         * Index, Vive, any non-Oculus/WMR tracking system) it opens Favorites on a centre
-         * pad/stick click (direction 8), which on Index blocked PALM on the right stick
-         * click. Raw disassembly: 0x12F1A70 tests the primary wand
-         * (player+0x8CC), reads [0x59429C0]+0x260 and posts FavoritesMenu through the same
-         * 0x20D3C00/0x20D93F0 calls as slot 12; the slot 0x2DC84E8 references it.
-         */
         constexpr std::uintptr_t kFavoritesManagerWandPadFunctionOffset = 0x12F1A70;
         constexpr std::uintptr_t kFavoritesManagerWandPadVTableSlotOffset = 0x2DC84E8;
         constexpr std::uintptr_t kMeleeThrowHandlerHandleEventFunctionOffset = 0x0FC8AE0;
         constexpr std::uintptr_t kMeleeThrowHandlerHandleEventVTableSlotOffset = 0x2D8A9F0;
-        // JumpHandler::ShouldHandleEvent receives the semantic Jump ButtonEvent
-        // produced by FO4VR's configured locomotion input, including the VR
-        // analog-up gesture. The hook observes it and always chains unchanged.
-        // FO4VR 1.2.72 raw vtable/function verification.
         constexpr std::uintptr_t kJumpHandlerShouldHandleEventFunctionOffset = 0x0FCDC70;
         constexpr std::uintptr_t kJumpHandlerShouldHandleEventVTableSlotOffset = 0x2D8A7F0;
-        /*
-         * MenuOpenHandler is the MenuControls handler that owns the semantic
-         * "Pause" event. FO4VR maps OpenVR button 1 (Quest 2 Y on the
-         * secondary wand) to Pause. Its slot-11 processor opens Pause from a
-         * released ButtonEvent after verifying the secondary-wand device and
-         * all native menu/player gates. Verified from the
-         * MenuControls constructor (RVA 0x1323210), handler construction/list
-         * order (RVA 0x1323870), and processor (RVA 0x1326760).
-         */
         constexpr std::uintptr_t kMenuOpenHandlerHandleEventFunctionOffset = 0x1326760;
         constexpr std::uintptr_t kMenuOpenHandlerHandleEventVTableSlotOffset = 0x2DCC850;
-        /*
-         * MenuOpenHandler calls this helper only after its semantic Pause,
-         * player/menu, and primary-wand VATS eligibility gates. The helper's
-         * button-down path starts V.A.N.S. at Bethesda's hold threshold; its
-         * release path opens ordinary VATS. There is one executable caller.
-         * Verified in FO4VR 1.2.72 at callsite RVA 0x1326990 and
-         * helper RVA 0xBEB280. Reverified from raw disassembly:
-         * the held comparison reads fVANSButtonHeldThreshold at RVA 0x3756388
-         * (0.25 seconds in the authoritative executable), while the release
-         * path has no upper-duration check.
-         */
         constexpr std::uintptr_t kNativeVatsVansDecisionFunctionOffset = 0x0BEB280;
         constexpr std::uintptr_t kNativeVatsVansDecisionCallSiteOffset = 0x1326990;
         constexpr std::uintptr_t kMenuControlsSingletonOffset = 0x5A3B888;
         constexpr std::ptrdiff_t kMenuControlsPipboyHandlerOffset = 0x68;
         constexpr std::uintptr_t kPipboyHandlerVTableOffset = 0x2DCC778;
-        /*
-         * PipboyHandler (BSInputEventUser in the MenuControls chain, vtable
-         * 0x2DCC778) processes the pipboy-hand trigger in vtable slot 11
-         * (0x2DCC7D0): press starts hold tracking, holding past the game
-         * threshold toggles the pipboy light, release opens the Pip-Boy.
-         * Verified from raw disassembly of the constructor
-         * (0x1325090 region) and the slot-11 processor (0x1326D90); the same
-         * function independently re-uses the already-verified player global
-         * (0x5B043F0), device-to-controller-id converter (0x1BA6ED0), and
-         * action dispatcher data (0x5A3B8A0). The VR wand trigger reaches the
-         * handler as user event "WandTrigger" from BOTH wands (observed live
-         * via the hook trace; the handler filters to the secondary
-         * wand at player+0x8D0 internally), while "Pipboy" is the flat/
-         * gamepad direct binding. ShouldHandleEvent (slot 1) additionally
-         * accepts "Pause" and the Quick* tab events, which the hook must
-         * never swallow.
-         */
         constexpr std::uintptr_t kPipboyHandlerHandleEventFunctionOffset = 0x1326D90;
         constexpr std::uintptr_t kPipboyHandlerHandleEventVTableSlotOffset = 0x2DCC7D0;
-        /*
-         * PipboyLightHandler (PlayerControls family, vtable 0x2D8A248) owns
-         * the VR flashlight: its HandleEvent at slot offset +0x58 fires the
-         * light toggle (0xDAF090 on the global at 0x5B279E0) once per hold
-         * when heldDownSecs passes the same threshold global (0x3844EA0) the
-         * flat path uses, latched by this+0x28 until the next fresh press
-         * (release does not clear it). Verified
-         * from raw disassembly after live traces showed the
-         * PipboyHandler hook suppressing opens while the light still fired -
-         * the light-on-hold path inside PipboyHandler is flat-game only.
-         * The hook now only enforces provider input leases. Holding an
-         * object or supporting a weapon leaves the native flashlight alone.
-         */
         constexpr std::uintptr_t kPipboyLightHandlerHandleEventFunctionOffset = 0x0FC9170;
         constexpr std::uintptr_t kPipboyLightHandlerHandleEventVTableSlotOffset = 0x2D8A2A0;
-        /*
-         * FO4VR 1.2.72, raw disassembly reverified:
-         * PlayerControls construction (0xFC2F69..0xFC2F80) stores the light
-         * handler at +0x318. Query 0xFC1C40 reads its +0x28 hold latch;
-         * 0xFC918F clears it on press and 0xFC920A sets it after a hold.
-         * PipboyHandler's sole call to that query at 0x132707D vetoes opening.
-         * Y is an independent button: waive this veto only in its synchronous
-         * native release call, without resetting the real trigger's latch.
-         */
+        // PlayerControls +0x318 light handler (+0x28 hold latch); PipboyHandler calls 0xFC1C40 at 0x132707D to veto open.
         constexpr std::uintptr_t kPipboyLightHoldQueryFunctionOffset = 0x0FC1C40;
         constexpr std::uintptr_t kPipboyLightHoldQueryCallSiteOffset = 0x132707D;
-        /*
-         * FO4VR 1.2.72, raw disassembly: the VR device manager (singleton
-         * 0x59429C0) holds the controller kind at +0x260, written at 0x1BA8AF0
-         * from the device's tracking-system name when a controller activates
-         * ("oculus" 1, "holographic" 2, lighthouse and anything else 0).
-         * PipboyHandler's release path loads it once (0x1326FAE..0x1326FC3,
-         * before every other open gate) and refuses to open unless it is 1
-         * or 2 (0x132706A): vanilla lighthouse wands open the Pip-Boy from
-         * the touchpad instead. ROCK's Y tap is the Pip-Boy input on every
-         * controller, so only ROCK's own synthesized release sees kind 1.
-         */
+        // VR device manager (0x59429C0) +0x260: controller kind (0=lighthouse, 1=oculus, 2=WMR); PipboyHandler rejects kind 0.
         constexpr std::uintptr_t kVrDeviceManagerSingletonOffset = 0x59429C0;
         constexpr std::ptrdiff_t kVrDeviceManagerControllerKindOffset = 0x260;
         constexpr std::uintptr_t kPipboyHandlerControllerKindLoadOffset = 0x1326FAE;
         constexpr std::uintptr_t kPipboyHandlerControllerKindGateOffset = 0x132706A;
         constexpr std::int32_t kVrControllerKindOculus = 1;
         constexpr std::int32_t kVrControllerKindHolographic = 2;
-        /*
-         * FO4VR's ActivateHandler resolves the wand's current "pick ref" (what it is pointing
-         * at/reaching for) from one of these two per-wand handle globals before dispatching
-         * Activate/WandAccept - there is no separate "Take" input action; Take vs Talk/Open/
-         * Search/Read is decided later, per-FormType, on whichever ref this handle names.
-         * Verified from raw disassembly of two independent functions
-         * (FUN_140FCF360/FUN_140FCB5B0 RVA, both reached from the already-hooked
-         * ActivateHandler::HandleEvent at 0xFC7F00) that each independently perform the same
-         * primary/secondary wand selection over these globals, plus an independently-named
-         * Ghidra xref symbol ("ViewCasterPrimaryWand") on the primary global's writer that
-         * corroborates it as the wand raycast/pick target rather than a decompiler artifact.
-         * Values below are RVA (Ghidra VA 0x145AC72B0/0x145AC7F10 minus the 0x140000000 image
-         * base, matching every other offset in this file). Each global holds an 8-byte pointer
-         * to the wand's caster/view object, NOT a bare handle - the real ObjectRefHandle is
-         * behind a locked virtual call on that caster (see readWandPickRefHandle()). An earlier
-         * build treated the global's raw memory as the handle directly and silently never
-         * resolved anything.
-         */
+        // Globals hold caster ptrs (not bare handles): lock caster+0x70, call vtable[2], deref uint32 handle.
         constexpr std::uintptr_t kActivatePrimaryWandPickRefGlobalOffset = 0x5AC72B0;
         constexpr std::uintptr_t kActivateSecondaryWandPickRefGlobalOffset = 0x5AC7F10;
-        /*
-         * The wand caster object's handle accessor, verified via raw disassembly of
-         * FUN_1409D0CE0 (RVA 0x9D0CE0): lock a spinlock at caster+0x70, call the vtable
-         * function at byte offset 0x10 (slot index 2, 8-byte slots) with the caster as `this`,
-         * read the first 4 bytes of the CALL'S RETURN VALUE (not the caster) as the handle,
-         * unlock. Cross-checked against a second, already-verified caller in the native action
-         * dispatcher at 0xFC07E0.
-         */
         using WandPickRefCasterAccessor_t = void* (*)(void*);
         constexpr std::ptrdiff_t kWandPickRefCasterSpinLockOffset = 0x70;
         constexpr std::size_t kWandPickRefCasterVTableSlot = 2;
@@ -228,7 +108,7 @@ namespace rock::input_remap_runtime
         using NativeActionDispatcher_t = bool (*)(void*, int, std::uint32_t);
         using NativeInputDeviceToControllerId_t = std::int32_t (*)(std::int32_t);
         using FavoritesInputEventHandler_t = void (*)(void*, RE::InputEvent*);
-        // Verified PipboyHandler slot-11 signature: (this, event) only; no cursor/unk tail like the PlayerControls handlers.
+        // PipboyHandler slot 11 takes (this, event) only.
         using PipboyInputEventHandler_t = void (*)(void*, RE::InputEvent*);
         using PipboyLightHoldQuery_t = bool (*)(void*);
         using MenuOpenInputEventHandler_t = void (*)(void*, RE::InputEvent*);
@@ -243,20 +123,11 @@ namespace rock::input_remap_runtime
         std::array<std::atomic<bool>, 2> s_pendingSavedGrabOffsetRequest{};
 
         pipboy_pause_gesture_policy::RuntimeState s_pipboyPauseGestureState{};
-        // Call-scoped on the dispatching input thread, never published to
-        // controller polling threads. Scope exit restores nested dispatches.
         thread_local bool t_explicitNativePipboyTap = false;
-        // Set once at hook installation when the live kind load and gate match.
         bool s_pipboyControllerKindSiteVerified = false;
         vats_grenade_gesture_policy::RuntimeState s_vatsGrenadeGestureState{};
-        /*
-         * Holding B (VATS/Grenade button) for 3 s enters Workshop mode on the
-         * spot (same as FO4VR's left touchpad hold). Tracked here in the B hook
-         * so a held B never launches VATS or grenades when it reaches the hold,
-         * and consumed on the frame thread where native Workshop runs.
-         */
         constexpr float kWorkshopHoldSeconds = 3.0f;
-        bool s_workshopHoldDecided = false; // Input thread: this B press reached the hold.
+        bool s_workshopHoldDecided = false;
         PipboyRoute s_pipboyGestureRoute{ PipboyRoute::Unavailable };
         native_vats_input_suppression_policy::RuntimeState s_nativeVatsInputSuppressionState{};
 
@@ -267,17 +138,9 @@ namespace rock::input_remap_runtime
         std::atomic<bool> s_readyWeaponEventHookInstalled{ false };
         std::atomic<bool> s_activateEventHookInstalled{ false };
         std::atomic<bool> s_quickContainerEventHookInstalled{ false };
-        /*
-         * Left X quick loot take (hookedQuickContainerEventHandler). Input
-         * thread only. Decided on each fresh left accept press and kept for
-         * its repeats and release: the device the quick container sees for
-         * this press, the primary wand's when the press takes, else none.
-         */
         std::optional<std::int32_t> s_leftTakeDevice;
         std::atomic<bool> s_favoritesEventHookInstalled{ false };
         std::atomic<bool> s_favoritesWandPadHookInstalled{ false };
-        // Written once by detectRobCoPalm at kGameLoaded, after every F4SE
-        // plugin has loaded; read by the Favorites hooks on the input thread.
         std::atomic<bool> s_robcoPalmLoaded{ false };
         std::atomic<bool> s_robcoPalmDetected{ false };
         std::atomic<bool> s_meleeThrowEventHookInstalled{ false };
@@ -288,8 +151,6 @@ namespace rock::input_remap_runtime
         std::atomic<bool> s_logicalJumpHookInstalled{ false };
         std::atomic<bool> s_nativeVatsVansDecisionHookInstallFailed{ false };
 
-        // Hook originals are published with release semantics before the live
-        // vtable slot is exchanged so concurrent input threads never see nullptr.
         std::atomic<NativeInputEventHandler_t> s_originalReadyWeaponEventHandler{ nullptr };
         std::atomic<NativeInputEventHandler_t> s_originalActivateEventHandler{ nullptr };
         std::atomic<QuickContainerInputEventHandler_t> s_originalQuickContainerEventHandler{ nullptr };
@@ -303,25 +164,13 @@ namespace rock::input_remap_runtime
         std::atomic<NativeVatsVansDecision_t> s_originalNativeVatsVansDecision{ nullptr };
         std::atomic<NativeJumpShouldHandleEvent_t> s_originalJumpShouldHandleEvent{ nullptr };
 
-        /*
-         * ROCK samples OpenVR controller state for its own intent detection, but
-         * suppresses FO4VR's native auto-actions at their verified action handlers.
-         * That keeps trigger/grip/thumbstick state readable for other OpenVR users
-         * while preventing duplicate vanilla ready/favorites/attack behavior.
-         */
         [[nodiscard]] bool eventNameMatches(const RE::InputEvent* event, std::string_view expected)
         {
             if (!event) {
                 return false;
             }
 
-            /*
-             * BSFixedString pools intern case-insensitively and the native
-             * handlers compare interned pointers, so the case stored in the
-             * event depends on which spelling entered the pool first (the
-             * binary carries both "Pipboy" and "PipBoy" literals). Match with
-             * the same case-insensitive semantics the engine uses.
-             */
+            // BSFixedString interns case-insensitively ("Pipboy" vs "PipBoy").
             const auto& userEvent = event->QUserEvent();
             const auto* userEventText = userEvent.c_str();
             const std::string_view name{ userEventText ? userEventText : "", userEvent.length() };
@@ -437,8 +286,6 @@ namespace rock::input_remap_runtime
             input = input_remap_policy::routeWeaponInput(input, routing, input.primaryHandEvent, trigger);
             if (trigger) {
                 const auto mask = input.triggerSourceIsLeft ? 2u : 1u;
-                // The raw tracker precedes the remap. Never interpret the
-                // synthetic primary trigger as a new physical firing gesture.
                 if (!isRawButtonPhysicallyHeld(input.triggerSourceIsLeft,
                         input_remap_policy::kOpenVrSteamVrTriggerButtonId)) {
                     s_equipTriggerReleaseMask.fetch_and(~mask, std::memory_order_acq_rel);
@@ -519,15 +366,11 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool shouldSuppressNativeTriggerActionEvent(const RE::InputEvent* event, const char* gate)
         {
-            // Conditional chord leases are evaluated against the raw sample
-            // before the consumer's next frame callback can publish ownership.
             const auto input =
                 makeNativeActionSuppressionInput(true, event, eventNameMatches(event, kNativeEventWandTrigger));
             const bool providerSuppressed = input.eventMatched &&
                 isProviderOpenVrGameInputSuppressed(
                     input.triggerSourceIsLeft ? input_remap_policy::Hand::Left : input_remap_policy::Hand::Right);
-            // A consumed equip press must still deliver its release to native
-            // attack bookkeeping. No new attack can originate from button-up.
             const auto* button = event ? event->As<RE::ButtonEvent>() : nullptr;
             if (input.eventMatched && button && !button->QPressed())
                 return false;
@@ -553,7 +396,6 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool shouldSuppressNativeMeleeThrowAction(const RE::InputEvent* event)
         {
-            // FO4VR's verified MeleeThrow handler accepts its grenade/throw action from WandGrip.
             return input_remap_policy::shouldSuppressNativeMeleeThrowAction(
                 makeNativeActionSuppressionInput(true, eventNameMatches(event, kNativeEventWandGrip)));
         }
@@ -562,12 +404,6 @@ namespace rock::input_remap_runtime
         {
             const auto* button = event ? event->As<RE::ButtonEvent>() : nullptr;
             const bool eventMatched = isActivateReloadEvent(event);
-            /*
-             * This handler only ever receives PRIMARY-wand Activate/WandAccept
-             * (live-verified; the secondary wand's accept button
-             * never produces an event here), so the event's physical hand is
-             * the primary-wand hand by identity.
-             */
             const bool primaryHandEvent = eventMatched && isPrimaryWandInputEvent(event);
             constexpr bool primaryHandIsLeft = false;
             const auto routing = weaponRouting();
@@ -615,14 +451,6 @@ namespace rock::input_remap_runtime
                 });
         }
 
-        /*
-         * Take/Equip suppression must gate on the SAME hand whose wand fired the Activate
-         * press, unlike Pipboy (which always rides the off-hand trigger). Both A (Activate)
-         * and B (VATS) buttons live on the primary wand in FO4VR's default VR bindings, so in
-         * practice this resolves to "is the primary hand holding a ROCK object", but the
-         * primary/secondary selection is kept generic to match the native handler's own
-         * primary/secondary wand dispatch (see kActivate*WandPickRefGlobalOffset comment).
-         */
         [[nodiscard]] std::size_t takeEquipHandIndex(bool primaryHandEvent)
         {
             const bool eventHandIsLeft = !primaryHandEvent;
@@ -631,20 +459,6 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] std::uint32_t readWandPickRefHandle(std::uintptr_t globalOffset)
         {
-            /*
-             * The globals at kActivate*WandPickRefGlobalOffset do NOT store a bare
-             * ObjectRefHandle - each stores an 8-byte pointer to the wand's caster/view
-             * object (the primary one is FO4VR's ViewCasterPrimaryWand). The real handle is
-             * behind a locked virtual call, verified via raw disassembly of
-             * FUN_1409D0CE0 (two agreeing sources: decompile + byte-for-byte disassembly,
-             * cross-checked against a second caller in the already-verified native action
-             * dispatcher at 0xFC07E0): lock casterObj+0x70, call the vtable slot at byte
-             * offset 0x10 (index 2) with the caster as `this`, read the first 4 bytes of the
-             * RETURNED pointer (not the caster itself) as the ObjectRefHandle, unlock. An
-             * earlier build read the global's raw memory directly as the handle, which
-             * silently produced a plausible-looking-but-wrong value (0xFE3A360 observed live)
-             * and made suppression permanently a no-op.
-             */
             REL::Relocation<void**> casterObjectGlobal{ REL::Offset(globalOffset) };
             void* casterObject = *casterObjectGlobal;
             if (!casterObject) {
@@ -678,10 +492,6 @@ namespace rock::input_remap_runtime
                 s_heldLooseWeaponFormId[1].load(std::memory_order_acquire));
         }
 
-        // Both native wand setters copy their pick event synchronously, then
-        // publish it to the rollover model and native activation consumers.
-        // Filter the exact held reference in a stack copy; never mutate the
-        // caster, input packet, world reference, or global HUD visibility.
         template <std::size_t HandIndex>
         void hookedWandPickUpdate(void* caster, const void* pick, const void* point)
         {
@@ -697,8 +507,7 @@ namespace rock::input_remap_runtime
                 std::memcpy(&handle, &handleValue, sizeof(handle));
                 const auto ref = handle.get();
                 if (ref && isHeldLooseWeaponTarget(ref->GetFormID())) {
-                    // 9D0B00 reads bytes [0, 0x28] from the input, builds its
-                    // own larger event, and resolves the leading uint32 handle.
+                    // 0x9D0B00 reads bytes [0, 0x28] and resolves leading uint32 handle.
                     alignas(8) std::array<std::byte, 0x29> filtered{};
                     if (native_memory::guardedCopyFromMemory(pick, filtered.data(), filtered.size())) {
                         std::memset(filtered.data(), 0, sizeof(handleValue));
@@ -711,14 +520,7 @@ namespace rock::input_remap_runtime
             original(caster, pick, point);
         }
 
-        /*
-         * Companion command mode: PlayerCharacter::actorDoingPlayerCommand (VR
-         * 0xF8C) holds the companion taking orders. The player's activation
-         * (0x140EF8B00) gives the command on the primary wand's Activate: at
-         * its pick, or with no pick at the location the wand aims at, which
-         * 0x140F24B20 turns into the command wait marker (0xB3C). Both read
-         * 0xF8C as the commanded actor's handle.
-         */
+        // PlayerCharacter::actorDoingPlayerCommand is at +0xF8C in VR.
         [[nodiscard]] bool isCompanionCommandModeActive()
         {
             const auto* player = RE::PlayerCharacter::GetSingleton();
@@ -747,22 +549,6 @@ namespace rock::input_remap_runtime
             return suppress;
         }
 
-        /*
-         * Developer-mode saved-grab-offset recorder: a plain A-button
-         * (Activate/WandAccept) press records/overwrites the saved grab
-         * offset for whichever hand(s) currently hold a ROCK object.
-         *
-         * Activate/WandAccept is a single physical button that only ever
-         * fires from one wand (the primary, per isPrimaryWandInputEvent),
-         * so this deliberately does NOT map the event to a single target
-         * hand the way take/equip suppression does. It checks both hands'
-         * actual engaged state directly: that is what lets a left-hand-held
-         * object be saved even though the button itself lives on the
-         * (default) right/primary controller, and lets a single press save
-         * both hands as distinct offsets when each hand holds something.
-         * Never gates on target FormType and never stops the event - it is
-         * a pure side-effect tap.
-         */
         [[nodiscard]] bool handleSavedGrabOffsetRequestEvent(const RE::InputEvent* event)
         {
             if (!g_rockConfig.rockDeveloperModeEnabled || !isActivateReloadEvent(event)) {
@@ -831,8 +617,6 @@ namespace rock::input_remap_runtime
             }
 
             const bool primaryHandEvent = isPrimaryWandInputEvent(inputEvent);
-            // A primary A press a binding made for Reload or Scope is ROCK's, press to
-            // release; one made for Use is the game's activation, past manual scope.
             const auto boundTag = isActivateReloadEvent(inputEvent) && primaryHandEvent
                 ? functionTag(false, button_layout_policy::Slot::LowerFace)
                 : function_binding_policy::Function::Count;
@@ -886,8 +670,6 @@ namespace rock::input_remap_runtime
                     if (button && button->QJustPressed()) {
                         manual_scope_input_policy::beginPrimaryActivateGesture(*primaryScopeState, nativeActivation);
                     }
-                    // Keep the first consumer's decision even if the wand target
-                    // changes between native dispatch and the raw frame update.
                     nativeActivation = primaryScopeState->primaryPressUsesNative &&
                         primaryScopeState->state != manual_scope_input_policy::State::BlockedUntilRelease;
                 }
@@ -929,16 +711,6 @@ namespace rock::input_remap_runtime
             }
         }
 
-        /*
-         * Left X takes from the quick loot panel as A does. While the left
-         * wand points at the container the quick container acts on (the panel
-         * on the left hand, or both hands on one container), a left X press is
-         * shown to the quick container handler as the primary wand's, so the
-         * native primary branch takes the selected item instead of opening the
-         * transfer menu. Pointing anywhere else, the press stays the native
-         * secondary one. The event's device is restored as soon as the handler
-         * returns; every other handler sees the left wand's press.
-         */
         [[nodiscard]] bool isSecondaryWandAcceptPress(const RE::InputEvent* event)
         {
             static REL::Relocation<std::uintptr_t*> deviceManagerSingleton{ REL::Offset(
@@ -953,8 +725,6 @@ namespace rock::input_remap_runtime
                 isSecondaryWandInputEvent(event);
         }
 
-        // Left X belongs to ROCK's reload, scope or physical gesture, or to a
-        // binding, before it can take.
         [[nodiscard]] const char* leftAcceptClaim()
         {
             const auto routing = weaponRouting();
@@ -974,8 +744,6 @@ namespace rock::input_remap_runtime
             return nullptr;
         }
 
-        // The OpenVR device index 0x1BA6ED0 maps to the primary wand's
-        // controller id: the device a primary wand press carries.
         [[nodiscard]] std::optional<std::int32_t> primaryWandDevice()
         {
             static REL::Relocation<NativeInputDeviceToControllerId_t> nativeDeviceToControllerId{ REL::Offset(
@@ -1010,7 +778,6 @@ namespace rock::input_remap_runtime
             const auto pick = readWandPickRefHandle(kActivateSecondaryWandPickRefGlobalOffset);
             const auto quickContainer = native_quick_loot_panel::inputTarget();
             if (!refused && (pick == 0 || !quickContainer || *quickContainer != pick)) {
-                // Not the left hand's quick loot: the native secondary press.
                 ROCK_LOG_DEBUG(Input, "LEFT_X_TAKE decide: native secondary leftPick=0x{:X} target={}", pick,
                     quickContainer ? std::format("0x{:X}", *quickContainer) : std::string("unknown"));
                 return;
@@ -1079,10 +846,6 @@ namespace rock::input_remap_runtime
 
         void hookedFavoritesWandPadHandler(void* handler, RE::InputEvent* inputEvent)
         {
-            // The native handler's only effect is opening Favorites from the
-            // pad/stick click, which runs only while the vanilla Favorites menu
-            // is allowed. The event is never stopped: later pad consumers
-            // (movement, menus) still receive it either way.
             if (vanillaFavoritesMenuAllowed() && !isAnyProviderOpenVrGameInputSuppressed() &&
                 functionTag(false, button_layout_policy::Slot::StickClick) != function_binding_policy::Function::Palm) {
                 if (const auto original = s_originalFavoritesWandPadHandler.load(std::memory_order_acquire)) {
@@ -1160,14 +923,6 @@ namespace rock::input_remap_runtime
             return pipboyHandler;
         }
 
-        /*
-         * Lets ROCK's synthesized release pass PipboyHandler's controller-kind
-         * gate on lighthouse controllers. Call-scoped on the input thread that
-         * dispatches the release; that loop also polls the device events that
-         * write the kind. An Oculus or WMR kind is left untouched, and the
-         * real value is restored when the release returns. Every other native
-         * open gate still applies.
-         */
         class ScopedPipboyControllerKindOverride
         {
         public:
@@ -1226,10 +981,6 @@ namespace rock::input_remap_runtime
             const float originalHeldDownSecs = event.heldDownSecs;
             const auto originalHandled = event.handled;
 
-            // The verified VR path requires the native WandTrigger lifecycle,
-            // including its secondary-device check. The physical Pause event
-            // already carries that same secondary wand device ID; only the
-            // semantic name and button phase are temporarily substituted.
             event.strUserEvent = kNativeEventWandTrigger.data();
             event.value = 1.0f;
             event.heldDownSecs = 0.0f;
@@ -1267,10 +1018,6 @@ namespace rock::input_remap_runtime
             const float originalHeldDownSecs = event.heldDownSecs;
             const auto originalHandled = event.handled;
 
-            // MenuOpenHandler performs its complete native eligibility and
-            // secondary-device checks on a release phase. Feed that verified
-            // phase once when ROCK's hold threshold is crossed; the physical
-            // release is consumed later by the gesture state machine.
             event.value = 0.0f;
             event.heldDownSecs = (std::max)(originalHeldDownSecs,
                 pipboy_pause_gesture_policy::sanitizedHoldSeconds(bindingHoldSeconds(function_binding_policy::Function::Pause)));
@@ -1346,7 +1093,6 @@ namespace rock::input_remap_runtime
                 !isAnyProviderOpenVrGameInputSuppressed();
         }
 
-        // After the grenade gesture has seen this B event: the Workshop hold.
         void observeWorkshopHold(const RE::ButtonEvent& button)
         {
             if (!button.QPressed() || button.QJustPressed()) {
@@ -1367,7 +1113,6 @@ namespace rock::input_remap_runtime
                     native_workshop::statusName(status));
                 return;
             }
-            // The B release must neither throw nor draw: the grenade goes back.
             native_grenade_throw_runtime::cancel();
             vats_grenade_gesture_policy::blockUntilRelease(s_vatsGrenadeGestureState);
             s_pendingWorkshopEntryRequest.store(true, std::memory_order_release);
@@ -1383,7 +1128,6 @@ namespace rock::input_remap_runtime
                 ? bindingHoldSeconds(function_binding_policy::Function::Grenade)
                 : (std::max)(bindingHoldSeconds(function_binding_policy::Function::Grenade),
                       native_grenade_throw_runtime::holdSeconds());
-            // A B press a binding made for Grenade is a grenade from its first frame.
             const bool boundGrenade =
                 functionTag(false, button_layout_policy::Slot::UpperFace) == function_binding_policy::Function::Grenade;
             const auto decision = vats_grenade_gesture_policy::update(s_vatsGrenadeGestureState,
@@ -1402,8 +1146,6 @@ namespace rock::input_remap_runtime
             if (decision.cancelNativeThrow)
                 native_grenade_throw_runtime::cancel();
             if (decision.requestNativeThrow) {
-                // Grenade use needs a free hand. With a weapon in each hand the
-                // throw is refused here; release() ignores an unarmed throw.
                 if (s_bothHandsHoldWeapons.load(std::memory_order_acquire)) {
                     f4vr::showNotification("ROCK: Cannot throw - both hands hold weapons.");
                 } else {
@@ -1471,7 +1213,6 @@ namespace rock::input_remap_runtime
                     .held = button->QPressed(),
                     .released = !button->QPressed(),
                     .pipboyDispatchAllowed = !providerSuppressed,
-                    // A Y press a binding made for Pause is a Pause from its first held frame.
                     .heldSeconds = boundPause && button->QPressed()
                         ? (std::max)(button->QHeldDownSecs(), pauseHoldSeconds)
                         : button->QHeldDownSecs(),
@@ -1495,9 +1236,6 @@ namespace rock::input_remap_runtime
                 if (route == PipboyRoute::Native) {
                     (void)dispatchNativePipboyTap(*button);
                 } else if (route == PipboyRoute::FrikWrist) {
-                    // FRIK polls physical Y itself through its session binding.
-                    // It owns screen visibility, gaze checks, and its open state.
-                    // A second native trigger submission would bypass that owner.
                     ROCK_LOG_SAMPLE_DEBUG(Input, 100,
                         "Pip-Boy Y wrist tap: FRIK binding owns opening; heldSeconds={:.3f}", button->QHeldDownSecs());
                 } else {
@@ -1565,7 +1303,6 @@ namespace rock::input_remap_runtime
                 return true;
             }
 
-            // Retried by the caller each frame, so a failure that persists logs at a controlled rate.
             static std::atomic<std::uint32_t> s_failedInstalls{};
             const auto shouldLogFailure = [] {
                 return (s_failedInstalls.fetch_add(1, std::memory_order_relaxed) & 0xFF) == 0;
@@ -1670,18 +1407,12 @@ namespace rock::input_remap_runtime
 
         bool installPipboyLightHoldQueryHook()
         {
-            // Installation runs on the frame thread before input dispatch.
-            // A signature mismatch is permanent for this process, not a
-            // transient dependency to retry and log every frame.
             static bool attempted = false;
             if (attempted) {
                 return s_originalPipboyLightHoldQuery.load(std::memory_order_acquire) != nullptr;
             }
             attempted = true;
 
-            // TEST AL,AL and the conditional branch after the call, from the verified
-            // unpacked VR image. Also verify the read-only query body before
-            // allowing ROCK to reinterpret its result.
             constexpr std::array<std::uint8_t, 8> expectedAfterCall{
                 0x84,
                 0xC0,
@@ -1713,9 +1444,6 @@ namespace rock::input_remap_runtime
             };
             const auto callSite = REL::Offset(kPipboyLightHoldQueryCallSiteOffset).address();
             const auto query = REL::Offset(kPipboyLightHoldQueryFunctionOffset).address();
-            // The call reaches the query or another plugin's detour (write_call
-            // returns whichever, and the hook calls through it); the query entry
-            // may carry another plugin's jump.
             const auto resolvedCall = RPS::Runtime::HookChain::resolveCall(callSite, query);
             if (resolvedCall.foreign()) {
                 ROCK_LOG_INFO(Input, "Pip-Boy flashlight query call already hooked by {}; ROCK calls through it",
@@ -1746,15 +1474,8 @@ namespace rock::input_remap_runtime
             return true;
         }
 
-        /*
-         * The kind load and gate in PipboyHandler's release path must match
-         * before ROCK writes the kind; the RIP-relative load must name the
-         * device manager singleton. A mismatch leaves lighthouse Y taps to the
-         * native gate (refused) and changes nothing on Oculus or WMR.
-         */
         void verifyPipboyControllerKindSite()
         {
-            // Runs on the frame thread with the hook installation; a mismatch is permanent.
             static bool attempted = false;
             if (std::exchange(attempted, true)) {
                 return;
@@ -1832,7 +1553,6 @@ namespace rock::input_remap_runtime
                 return false;
             }
 
-            // The decision function, or another plugin's detour the hook calls through.
             const auto relativeTarget = *reinterpret_cast<const std::int32_t*>(callBytes + 1);
             const auto decodedTarget = callSiteAddress + 5u + relativeTarget;
             const auto expectedTarget = REL::Offset(kNativeVatsVansDecisionFunctionOffset).address();
@@ -1893,9 +1613,6 @@ namespace rock::input_remap_runtime
         {
             const bool gameplayAllowed = s_gameplayInputAllowed.load(std::memory_order_acquire);
             const bool menuActive = isInputBlockingMenuActive();
-            // The cached snapshot is refreshed later in PhysicsInteraction's
-            // hand pass. Query the provider lease here as well so a UI lease
-            // acquired during this frame closes the reload path immediately.
             const bool providerSuppressed = isAnyProviderOpenVrGameInputSuppressed();
             const bool weaponDrawn = s_weaponDrawn.load(std::memory_order_acquire);
             if (!gameplayAllowed || menuActive || providerSuppressed || !weaponDrawn) {
@@ -1930,21 +1647,12 @@ namespace rock::input_remap_runtime
         {
             const auto globalOffset =
                 primaryHandEvent ? kActivatePrimaryWandPickRefGlobalOffset : kActivateSecondaryWandPickRefGlobalOffset;
-            // While commanding, every primary press is the game's order to the
-            // companion; only what ROCK itself holds stays protected below.
             const bool commanding = primaryHandEvent && isCompanionCommandModeActive();
             std::uint32_t handleValue = readWandPickRefHandle(globalOffset);
             if (handleValue == 0 && commanding)
                 return ActivateTarget::NativeActivation;
             const bool usedOtherWand = handleValue == 0;
             if (handleValue == 0) {
-                /*
-                 * The native dispatcher at 0xFC07E0 falls back to the other wand's caster when
-                 * the primary one resolves empty (observed for an adjacent action-id dispatch
-                 * that shares this same accessor). Mirrored defensively here - it can only
-                 * help, never misclassify, since a resolved secondary-hand target still goes
-                 * through the identical identity/FormType checks below.
-                 */
                 const auto fallbackOffset = primaryHandEvent ? kActivateSecondaryWandPickRefGlobalOffset
                                                              : kActivatePrimaryWandPickRefGlobalOffset;
                 handleValue = readWandPickRefHandle(fallbackOffset);
@@ -1967,15 +1675,6 @@ namespace rock::input_remap_runtime
                 return ActivateTarget::Unavailable;
             }
 
-            /*
-             * Priority case: the wand's pick-ref is very often the very object ROCK is already
-             * holding in this hand (it is right in front of/touching the hand). Native
-             * Activate must never take/equip an object ROCK already owns, regardless of its
-             * FormType, so an exact identity match against the hand's own held-object formID
-             * (pushed in each frame from PhysicsInteraction via setHeldObjectFormId, sourced
-             * from Hand::getHeldRef()) always suppresses - this does not depend on the
-             * FormType allowlist below at all.
-             */
             const auto refFormId = ref->GetFormID();
             if (isHeldLooseWeaponTarget(refFormId))
                 return ActivateTarget::HeldLooseWeapon;
@@ -2005,19 +1704,14 @@ namespace rock::input_remap_runtime
                 "Take/Equip suppression classification: handleValue=0x{:X} refFormID=0x{:X} heldFormID=0x{:X} "
                 "formType='{}' eligible={}",
                 handleValue, refFormId, heldFormId, formTypeChars, eligible ? "yes" : "no");
-            // A commanded item is the companion's to fetch, not the player's to take.
             if (commanding)
                 return ActivateTarget::NativeActivation;
-            // The existing opposite-wand fallback protects against taking an
-            // owned object. It cannot grant use priority for this wand.
             return eligible ? (usedOtherWand ? ActivateTarget::OtherWandTakeEquip : ActivateTarget::TakeEquip)
                             : (usedOtherWand ? ActivateTarget::Unavailable : ActivateTarget::NativeActivation);
         }
 
         void detectRobCoPalm()
         {
-            // installInputRemapHooks runs every frame; only its first call, at
-            // kGameLoaded, looks for the module.
             if (s_robcoPalmDetected.load(std::memory_order_acquire)) {
                 return;
             }
@@ -2051,8 +1745,6 @@ namespace rock::input_remap_runtime
 
     bool hasNativeActivationTarget(bool primaryHand)
     {
-        // Published Input V1 context keeps its existing non-pickup meaning.
-        // Reload/scope arbitration uses shouldPrioritizeNativeActivation instead.
         return classifyActivateTarget(primaryHand) == ActivateTarget::NativeActivation;
     }
 
@@ -2126,9 +1818,6 @@ namespace rock::input_remap_runtime
         if (!raw.available || !raw.held) {
             return state;
         }
-        // A click that passes through as pressed (default bindings, or no moved binding
-        // touches the stick) is PALM's as it always was; a presented one is PALM's only
-        // while the Palm function is among those presenting it.
         state.held = functionTag(false, button_layout_policy::Slot::StickClick) == fb::Function::Count ||
             (s_functionsPresented[1].load(std::memory_order_acquire) & fb::functionBit(fb::Function::Palm)) != 0;
         return state;
@@ -2147,8 +1836,6 @@ namespace rock::input_remap_runtime
     bool consumeGrenadeQuickDrawHoldRequest()
     {
         const bool requested = s_pendingGrenadeQuickDrawHoldRequest.exchange(false, std::memory_order_acq_rel);
-        // Sample pre-remap physical input even while the wheel blanks native B.
-        // Losing its claim during a held gesture must never synthesize a draw.
         const auto button = consumeRawButtonState(false, 1);
         const bool allowed = grenadeQuickDrawAllowed();
         if (native_grenade_throw_runtime::active() &&

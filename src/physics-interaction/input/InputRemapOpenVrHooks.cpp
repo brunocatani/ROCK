@@ -25,9 +25,6 @@ namespace rock::input_remap_runtime
     {
         constexpr std::size_t kGetControllerStateVTableIndex = 34;
         constexpr std::size_t kGetControllerStateWithPoseVTableIndex = 35;
-        // TriggerHapticPulse has immediately followed GetControllerStateWithPose
-        // in every IVRSystem revision that has the state getters; the two
-        // adjacent indices above are proven live in-game.
         constexpr std::size_t kTriggerHapticPulseVTableIndex = 36;
 
         using GetControllerState_t = bool (*)(vr::IVRSystem*, vr::TrackedDeviceIndex_t, vr::VRControllerState_t*,
@@ -43,8 +40,6 @@ namespace rock::input_remap_runtime
         std::atomic<bool> s_missingVRSystemLogged{ false };
         void** s_vrSystemVTable = nullptr;
 
-        // Hook originals are published with release semantics before the live
-        // vtable slot is exchanged so concurrent OpenVR threads never see nullptr.
         std::atomic<GetControllerState_t> s_originalGetControllerState{ nullptr };
         std::atomic<GetControllerStateWithPose_t> s_originalGetControllerStateWithPose{ nullptr };
         std::atomic<TriggerHapticPulse_t> s_originalTriggerHapticPulse{ nullptr };
@@ -59,8 +54,6 @@ namespace rock::input_remap_runtime
                 !callerModule) {
                 return testbench_telemetry::HapticCaller::Other;
             }
-            // The game and ROCK never unload. FRIK is looked up until found:
-            // it is a hard requirement, loaded before any pulse matters.
             static const HMODULE game = GetModuleHandleW(nullptr);
             static const HMODULE rock = GetModuleHandleW(L"ROCK.dll");
             static std::atomic<HMODULE> frikCache{ nullptr };
@@ -93,16 +86,6 @@ namespace rock::input_remap_runtime
             }
         }
 
-        /*
-         * Left-hand fire: while the LEFT hand occupies the equipped weapon's
-         * firing grip, the game must fire from the LEFT physical trigger. The
-         * game reads fire from the primary (right) wand's trigger button bit
-         * and analog Axis1, so ROCK presents the left trigger there and blanks
-         * the trigger on both physical identities: the right physical trigger
-         * goes inert (support hand) and the left wand's own trigger reads
-         * empty (no Pip-Boy/flashlight side effects). ROCK's internal reads
-         * are captured pre-remap and stay physical.
-         */
         [[nodiscard]] bool shouldRemapLeftHandFireTriggerForGame()
         {
             return weaponRouting().leftFiring && !secondaryOwnsTrigger(input_remap_policy::Hand::Left) &&
@@ -110,16 +93,7 @@ namespace rock::input_remap_runtime
                 !s_pointerMenuInUse.load(std::memory_order_acquire);
         }
 
-        /*
-         * Applied uniformly to every caller but the UI's raw read: a caller-module
-         * split (skip the cross-map for FRIK.dll polls) broke firing in-game
-         * - the game's effective fire input is fed through polls the
-         * return-address heuristic attributed to FRIK, so input flow must
-         * never fork by caller. The free right hand's phantom trigger curl is
-         * instead fixed at its consumer: hFRIK's dynamic hand pose ignores
-         * the trigger-tracked finger bones on the free right hand while the
-         * weapon-node ownership block (left-firing) is active.
-         */
+        // Applied uniformly except UI raw reads; skipping FRIK.dll polls broke firing in-game.
         void applyLeftHandFireTriggerRemapForGame(input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
@@ -133,8 +107,6 @@ namespace rock::input_remap_runtime
 
             if (hand == input_remap_policy::Hand::Right) {
                 const auto& leftTracker = s_controllers[controllerIndex(input_remap_policy::Hand::Left)];
-                // A UI-owned physical trigger must not reappear on the other
-                // wand through ROCK's left-hand firing remap.
                 const bool leftValid = leftTracker.valid.load(std::memory_order_acquire) &&
                     !isProviderOpenVrGameInputSuppressed(input_remap_policy::Hand::Left) &&
                     (uiCapturedButtons(true) & triggerButtonMask) == 0 && !physical_reload_input::fireBlocked(true) &&
@@ -182,12 +154,6 @@ namespace rock::input_remap_runtime
             return false;
         }
 
-        /*
-         * First edit of every successful controller-state read, before ROCK's
-         * capture: the configured layout turns physical buttons into the
-         * logical Quest-layout buttons that ROCK, its consumers and the game
-         * read. Identity layouts (the default) return without touching state.
-         */
         void applyButtonLayout(const input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
@@ -226,13 +192,6 @@ namespace rock::input_remap_runtime
             return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
 
-        /*
-         * After the controller layout, before ROCK's capture: presents the
-         * player's function bindings on each function's home button (see
-         * FunctionBindingPolicy.h). The five layout slots are read as the layout
-         * presents them; every other control as it physically is. Default
-         * bindings return before touching anything.
-         */
         void applyFunctionBindings(const input_remap_policy::Hand hand, const vr::VRControllerState_t& physical,
             vr::VRControllerState_t* state, std::uint32_t stateSize)
         {
@@ -250,7 +209,7 @@ namespace rock::input_remap_runtime
 
             fb::Context context{};
             context.firingIsLeft = weaponRouting().leftFiring;
-            context.primaryIsLeft = false; // ROCK's primary wand is the right one.
+            context.primaryIsLeft = false;
             context.bypass = !s_gameplayInputAllowed.load(std::memory_order_acquire) || isInputBlockingMenuActive();
             if (!s_useTargetAvailable.load(std::memory_order_acquire)) {
                 context.eligible &= ~fb::functionBit(fb::Function::Use);
@@ -265,7 +224,6 @@ namespace rock::input_remap_runtime
             {
                 std::scoped_lock lock(s_functionBindingMutex);
                 context.gestureSeconds = s_configuredBindingSeconds;
-                // Trackpad regions latch at the press, as the layout's do.
                 auto& latch = s_functionPadLatches[side];
                 if ((physical.ulButtonPressed & layout::bit(layout::kStickBit)) == 0) {
                     latch = PadLatch::Released;
@@ -302,7 +260,6 @@ namespace rock::input_remap_runtime
                 const auto mask = layout::bit(kSlotBits[slot]);
                 const bool pressed = mine.pressed[slot];
                 state->ulButtonPressed = pressed ? (state->ulButtonPressed | mask) : (state->ulButtonPressed & ~mask);
-                // The stick's touch stays physical with the stick axes it describes.
                 if (static_cast<Slot>(slot) != Slot::StickClick) {
                     state->ulButtonTouched = pressed ? (state->ulButtonTouched | mask) : (state->ulButtonTouched & ~mask);
                 }
@@ -310,7 +267,6 @@ namespace rock::input_remap_runtime
                     state->rAxis[layout::kTriggerAxis] = { pressed ? mine.triggerAnalog : 0.0f, 0.0f };
                 } else if (static_cast<Slot>(slot) == Slot::Grab) {
                     state->rAxis[layout::kGripAxis] = { pressed ? mine.gripAnalog : 0.0f, 0.0f };
-                    // The Touch grip's companion click belongs to the physical grip only.
                     state->ulButtonPressed &= ~layout::bit(layout::kGripClickBit);
                     state->ulButtonTouched &= ~layout::bit(layout::kGripClickBit);
                 }
@@ -376,17 +332,6 @@ namespace rock::input_remap_runtime
             const bool inputBlockingMenuActive = isInputBlockingMenuActive();
             if (inputBlockingMenuActive) {
                 tracker.rearmPressedMask.fetch_or(rawPressed, std::memory_order_acq_rel);
-                /*
-                 * Gameplay edges must not originate inside a blocking menu.
-                 * The accumulator kept latching press edges during menus; a
-                 * grab squeezed at the workbench and still held on exit kept
-                 * its latched press (the rearm clear only fires on release),
-                 * so the first post-menu frame read held+pressed and started
-                 * a phantom primary-only grip mid weapon reassembly - the
-                 * "weapon invisible until swap" report. Rearm semantics stay:
-                 * a button held through the menu needs a full release and a
-                 * fresh gameplay press to act again.
-                 */
                 clearButtonEdges(tracker, ~0ull);
             } else {
                 const auto rearmMask = tracker.rearmPressedMask.load(std::memory_order_acquire);
@@ -398,16 +343,6 @@ namespace rock::input_remap_runtime
             }
         }
 
-        /*
-         * Game-facing edits to one controller-state read, shared by both
-         * OpenVR state hooks: per-hand trigger/button blanking (physical
-         * reload, support trigger, slot-one trigger ownership), then either
-         * provider suppression (whole state cleared) or the left-hand firing
-         * cross-map. The caller-bypass check walks the stack, so it runs at
-         * most once per read and only when an edit could apply. The bench
-         * telemetry sees the raw and game-facing state and why they differ.
-         */
-        // Physical state for the bench before the button layout rewrites it.
         [[nodiscard]] testbench_telemetry::RawControllerState telemetryRawState(const vr::VRControllerState_t* state,
             std::uint32_t stateSize) noexcept
         {
@@ -423,10 +358,6 @@ namespace rock::input_remap_runtime
             return raw;
         }
 
-        // A stick press that begins while its hand's click is reserved is the
-        // bipod's or the placement's whole press: the game never sees it, so it
-        // cannot also run the game's own stick-click action. A press already
-        // down when the reservation starts stays the game's.
         [[nodiscard]] std::uint64_t reservedStickClickGameMask(bool isLeft, std::uint64_t pressed) noexcept
         {
             constexpr auto stick = button_layout_policy::bit(button_layout_policy::kStickBit);
@@ -442,7 +373,6 @@ namespace rock::input_remap_runtime
             return (s_stickClickGameHidden.load(std::memory_order_acquire) & bit) ? stick : 0;
         }
 
-        // The last game-facing edit per hand ([0] left), for the devbench input action. Stored field by field.
         struct GameInputEditSlot
         {
             std::atomic<std::uint64_t> logicalPressed{ 0 };
@@ -470,7 +400,6 @@ namespace rock::input_remap_runtime
             const bool blockingMenu = isInputBlockingMenuActive();
             std::uint32_t reasons = blockingMenu ? testbench_telemetry::kInputBlockingMenu : 0u;
 
-            // Tracked on every read so a press is judged from its start.
             const auto stickMask = stateValid ? reservedStickClickGameMask(isLeft, state->ulButtonPressed) : 0ull;
             if (stateValid && !blockingMenu && !bypassed()) {
                 const auto reloadMask = physical_reload_input::gameMask(isLeft, state->ulButtonPressed);
@@ -483,7 +412,6 @@ namespace rock::input_remap_runtime
                 if (mask & triggerMask) {
                     state->rAxis[button_layout_policy::kTriggerAxis] = {};
                 }
-                // The click only: the stick's touch and axes stay the game's.
                 state->ulButtonPressed &= ~stickMask;
                 reasons |= (reloadMask ? testbench_telemetry::kBlankPhysicalReload : 0u) |
                     (supportMask ? testbench_telemetry::kBlankSupportTrigger : 0u) |
@@ -509,7 +437,6 @@ namespace rock::input_remap_runtime
             }
         }
 
-        // The controller layout, then the function bindings on what it presents.
         void applyLayoutAndBindings(const input_remap_policy::Hand hand, vr::VRControllerState_t* state,
             std::uint32_t stateSize)
         {
@@ -563,26 +490,11 @@ namespace rock::input_remap_runtime
             return result;
         }
 
-        /*
-         * While the LEFT hand fires, the game believes the RIGHT wand fired
-         * and sends its haptic pulses (weapon fire rumble) there. Retarget
-         * game-originated pulses aimed at the RIGHT wand to the LEFT wand so
-         * the rumble lands in the hand actually holding the weapon. Only
-         * pulses called from the game executable are retargeted: every
-         * plugin (ROCK, FRIK, VirtualHolsters' zone pulses, the configurator)
-         * addresses a PHYSICAL hand and passes through untouched. A list of
-         * exempt plugins sent every other mod's right-hand pulses to the
-         * left wand while the left hand fired.
-         */
         void hookedTriggerHapticPulse(vr::IVRSystem* system, vr::TrackedDeviceIndex_t controllerDeviceIndex,
             std::uint32_t axisId, unsigned short durationMicroSec)
         {
             const void* callerAddress = _ReturnAddress();
             vr::TrackedDeviceIndex_t targetDeviceIndex = controllerDeviceIndex;
-            // With the second weapon in the right hand, the game's queued
-            // pulses are already sent to their physical hands when queued
-            // (native_secondary_actions); a right-to-left retarget here would
-            // move the second weapon's own rumble.
             const auto caller = hapticCaller(callerAddress);
             if (shouldRemapLeftHandFireTriggerForGame() && !secondaryOwnsTrigger(input_remap_policy::Hand::Right) &&
                 caller == testbench_telemetry::HapticCaller::Game) {
@@ -701,8 +613,6 @@ namespace rock::input_remap_runtime
             const bool stateWithPoseHooked = patchVTableSlot(s_vrSystemVTable, kGetControllerStateWithPoseVTableIndex,
                 &hookedGetControllerStateWithPose, s_originalGetControllerStateWithPose,
                 "IVRSystem::GetControllerStateWithPose");
-            // Haptic reroute degrades gracefully: a failed install only means
-            // fire rumble stays on the right wand during left-firing.
             if (!patchVTableSlot(s_vrSystemVTable, kTriggerHapticPulseVTableIndex, &hookedTriggerHapticPulse,
                     s_originalTriggerHapticPulse, "IVRSystem::TriggerHapticPulse")) {
                 ROCK_LOG_WARN(Input, "TriggerHapticPulse hook unavailable; left-firing haptics stay on the right wand");
@@ -731,10 +641,6 @@ namespace rock::input_remap_runtime
         };
     }
 
-    /**
-     * The last game-facing edit of a hand's controller state, with its age. Fields are read one by one, so a read
-     * racing a controller read may mix two of them; it is diagnostic only.
-     */
     GameInputEdit readGameInputEdit(bool isLeft) noexcept
     {
         const auto& edit = s_gameInputEdits[isLeft ? 0u : 1u];

@@ -30,11 +30,6 @@ namespace rock::native_shape_cast_safety
         using DispatcherCastShapeFn = void (*)(void*, void*, void*, void*, void*, void*, void*, void*, bool, void*,
             void*);
 
-        /*
-         * Both prologues are whole-instruction and position-independent. They
-         * were verified from Fallout4VR.exe 1.2.72 raw disassembly alongside
-         * the castShape crash at module+0x15FFD43.
-         */
         constexpr std::array<std::uint8_t, 15> kExpectedWorldCastShapeEntry{
             0x48,
             0x89,

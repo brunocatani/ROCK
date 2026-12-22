@@ -27,9 +27,7 @@ namespace rock::native_pipboy_hand_input
     {
         using queued_hand_input::Hand;
         using queued_hand_input::Origin;
-        // Raw operands, not Ghidra's inferred C++ member labels. Two native
-        // consumers load this movie at +40 (2198D02 and BA07C2). The typed
-        // decompilation incorrectly labels the same member offset_0x38.
+        // Menu movie is at +0x40 in FO4VR 1.2.72 (0x2198D02, 0xBA07C2); Ghidra mislabels it +0x38.
         constexpr std::ptrdiff_t kMenuMovieOffset = 0x40;
         constexpr std::uintptr_t kMovieInputQueueOffset = 0x268;
         using Button = void (*)(void*, RE::ButtonEvent*);
@@ -54,11 +52,6 @@ namespace rock::native_pipboy_hand_input
         thread_local Origin s_origin{};
         thread_local void* s_dispatchMovie = nullptr;
 
-        // Input -> native UIMessageQueue -> movie HandleEvent -> GFx's own
-        // 100-entry ring -> key dispatch. The first transfer owns an immutable
-        // message payload. Native ring entries borrow numeric origin records.
-        // UI/movie owners may differ; this short lock protects ONLY the fixed
-        // records, never a native call, allocation, logging or movie update.
         SRWLOCK s_recordsLock = SRWLOCK_INIT;
         queued_hand_input::Records s_records;
 
@@ -160,8 +153,6 @@ namespace rock::native_pipboy_hand_input
         static_assert(sizeof(RE::UIMessage) == 0x18);
         static_assert(sizeof(RE::BSUIScaleformData) == 0x20);
 
-        // What each patched call reached: the native function or another plugin's
-        // detour. Written before the calls are patched, then read-only.
         std::array<std::uintptr_t, 10> s_callSites{};
         std::array<std::uintptr_t, 10> s_callCallees{};
 
@@ -190,9 +181,6 @@ namespace rock::native_pipboy_hand_input
             }
             std::unique_ptr<HandMessage> owned;
             try {
-                // Same game heap and one allocation as native 20D9BF0. Keep
-                // the native event pointer and payload unchanged. Queue takes
-                // ownership; its virtual deletion also destroys the origin.
                 owned.reset(new HandMessage(event, s_origin));
             } catch (...) {
                 trace("message-allocation-failed", s_origin, event);
@@ -202,8 +190,7 @@ namespace rock::native_pipboy_hand_input
             s_messageVtable.store(*reinterpret_cast<const std::uintptr_t*>(owned.get()), std::memory_order_release);
             trace("message-enqueue", s_origin, owned.get());
             RE::UIMessage* transfer = owned.release();
-            // Verified 20D9D40 moves *transfer into the native locked queue and
-            // nulls it; failure destroys it. Match the native caller's cleanup.
+            // 0x20D9D40 moves *transfer into queue and nulls it on success.
             (void)s_enqueue(queue, menu, 5, &transfer);
             const std::unique_ptr<RE::UIMessage> rejected{ transfer };
         }
@@ -240,8 +227,6 @@ namespace rock::native_pipboy_hand_input
                     reinterpret_cast<std::uintptr_t>(s_dispatchMovie) + kMovieInputQueueOffset;
             {
                 const RecordsLock lock;
-                // All seven native allocation callsites go through here.
-                // Ring overwrite by mouse/touch/other input invalidates tags.
                 s_records.discard(reinterpret_cast<std::uintptr_t>(entry));
                 if (tagged) {
                     captured = s_records.replace(reinterpret_cast<std::uintptr_t>(entry),
@@ -293,19 +278,6 @@ namespace rock::native_pipboy_hand_input
             return s_destroyMovie(movie, flags);
         }
 
-        /*
-         * FRIK operates the open wrist Pip-Boy itself: its primary-controller
-         * trigger and its index finger on the select control press rows
-         * through ActionScript from FRIK's frame update, so no native input
-         * event carries a physical hand (the native menu reads only the
-         * Pip-Boy arm's controller). Untagged, such a press was an ordinary
-         * native equip on the authored slot that unequipped both hands'
-         * weapons. FRIK selects in the frame of the trigger press, so a
-         * physically held right trigger is that press (ROCK forces
-         * bLeftHandedMode:VR off: FRIK's primary controller is the right
-         * one); otherwise the press came from the finger of the hand that
-         * does not wear the Pip-Boy.
-         */
         Origin frikWristOrigin() noexcept
         {
             const auto* frik = frik::api::FRIKApiV2::inst;
@@ -337,8 +309,6 @@ namespace rock::native_pipboy_hand_input
                 }
                 trace("inventory-callback", s_origin, menu, params.argCount);
                 if (s_origin.hand == Hand::None) {
-                    // Bounded, failure-only stack evidence distinguishes a
-                    // further AS action queue from the native UI/key queues.
                     void* frames[12]{};
                     const auto count = CaptureStackBackTrace(0, 12, frames, nullptr);
                     try {
@@ -423,8 +393,6 @@ namespace rock::native_pipboy_hand_input
             { 0x2D58420, 0xBA0F30, reinterpret_cast<std::uintptr_t>(&flashCall) },
             { 0x2EFA690, 0x2185540, reinterpret_cast<std::uintptr_t>(&destroyMovie) },
         } };
-        // Each call and slot reaches the native function or another plugin's
-        // (Backpack replaces the Pip-Boy call slot too); the hooks call through it.
         std::array<std::array<std::uint8_t, 5>, calls.size()> before{};
         for (std::size_t i = 0; i < calls.size(); ++i) {
             const auto address = REL::Offset(calls[i].rva).address();
@@ -451,9 +419,6 @@ namespace rock::native_pipboy_hand_input
                     vtables[i].slot, resolved.owner);
             previous[i] = resolved.callee;
         }
-        // Couple each offset used by the reader to the actual instruction
-        // operand. A future wrong constant cannot pass an independent stale
-        // prefix check and silently discard all hand provenance again.
         if (!bytesMatch(0x2198D02,
                 std::array<std::uint8_t, 4>{ 0x48, 0x8B, 0x59, static_cast<std::uint8_t>(kMenuMovieOffset) }) ||
             !bytesMatch(0xBA07C2,
@@ -523,7 +488,6 @@ namespace rock::native_pipboy_hand_input
                 "Pip-Boy physical hand provenance installed across native UI messages and GFx key queue");
             return true;
         } catch (...) {
-            // Startup only: all sites prevalidated, no runtime events yet.
             for (std::size_t i = 0; i < calls.size(); ++i)
                 REL::safe_write(REL::Offset(calls[i].rva).address(), before[i].data(), before[i].size());
             for (std::size_t i = 0; i < vtables.size(); ++i)

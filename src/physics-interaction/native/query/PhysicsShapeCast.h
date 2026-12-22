@@ -36,7 +36,6 @@ namespace rock::physics_shape_cast
     bool castSelectionSphere(RE::hknpWorld* world, const SphereCastInput& input, RE::hknpAllHitsCollector& collector,
         SphereCastDiagnostics* diagnostics = nullptr);
 
-    // Sweeps any convex shape, unrotated, from startGame along displacementGame.
     struct ShapeCastInput
     {
         RE::hknpShape* shape = nullptr;

@@ -1,6 +1,3 @@
-// The hkTransformf handed to native Havok calls. RE::NiTransform holds two rotation
-// layouts in ROCK and nothing in its type tells them apart, so a HavokTransform is
-// built only through the constructor function that names the source's layout.
 #pragma once
 
 #include "physics-interaction/TransformMath.h"
@@ -14,15 +11,13 @@ namespace rock
     class HavokTransform
     {
     public:
-        // Local axes are the matrix rows: scene nodes, TransformMath results and
-        // body-array (BODY) readback.
+        // Matrix rows: scene nodes, TransformMath, BODY readback.
         [[nodiscard]] static HavokTransform fromRowAxes(const RE::NiTransform& source)
         {
             return HavokTransform(transform_math::niStoredAxesToHknpBodyColumns(source.rotate), source.translate);
         }
 
-        // Local axes are the matrix columns: generated collider frames, their drive targets
-        // and their readback.
+        // Matrix columns: generated collider frames and drive targets.
         [[nodiscard]] static HavokTransform fromColumnAxes(const RE::NiTransform& source)
         {
             return HavokTransform(transform_math::niRowsToHavokColumns(source.rotate), source.translate);

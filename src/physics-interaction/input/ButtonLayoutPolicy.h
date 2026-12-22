@@ -5,24 +5,6 @@
 #include <optional>
 #include <string_view>
 
-/*
- * Per-hand controller button layout.
- *
- * ROCK's features, its API consumers (PALM, PAPER, SCISSORS) and the
- * game all read the five legacy OpenVR buttons in Quest/Touch layout:
- * trigger (Axis1, bit 33), grab (Grip, bit 2), lower face A/X (bit 7), upper
- * face B/Y (ApplicationMenu, bit 1) and stick click (Axis0, bit 32). The
- * layout chooses, per hand, which physical input drives each of those
- * logical buttons. ROCK applies it to every IVRSystem controller-state read
- * before its own capture, so every reader in the process sees one consistent
- * layout and no feature keeps a private button table. The default layout is
- * the identity and leaves each read byte-for-byte unchanged.
- *
- * Stick axes (Axis0 x/y) and the Index finger-curl axes (Axis3/Axis4) always
- * stay physical. Pad regions split the Axis0 click by the touch position at
- * press time (Vive/WMR trackpads have no face buttons); the region is latched
- * until release so a sliding thumb never moves a held press between buttons.
- */
 namespace rock::button_layout_policy
 {
     enum class Slot : std::uint8_t
@@ -66,7 +48,6 @@ namespace rock::button_layout_policy
     inline constexpr std::size_t kStickAxis = 0;
     inline constexpr std::size_t kTriggerAxis = 1;
     inline constexpr std::size_t kGripAxis = 2;
-    // Normalized pad radius below which a click is the pad centre.
     inline constexpr float kPadCenterRadius = 0.4f;
 
     [[nodiscard]] constexpr std::uint64_t bit(int index) noexcept { return std::uint64_t{ 1 } << index; }
@@ -106,7 +87,6 @@ namespace rock::button_layout_policy
         constexpr bool operator==(const HandLayout&) const = default;
     };
 
-    // Lossless packing for one atomic publication per hand (8 bits per slot).
     [[nodiscard]] constexpr std::uint64_t pack(const HandLayout& layout) noexcept
     {
         std::uint64_t packed = 0;
@@ -134,7 +114,6 @@ namespace rock::button_layout_policy
         return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
     }
 
-    // Case-insensitive; '_', '-' and spaces are ignored so "pad_up", "Pad Up" and "padup" match.
     [[nodiscard]] constexpr bool tokenEquals(std::string_view text, std::string_view token) noexcept
     {
         std::size_t t = 0;
@@ -193,7 +172,6 @@ namespace rock::button_layout_policy
         return std::nullopt;
     }
 
-    // Canonical settings spelling. The face buttons use the labels of the hand they belong to.
     [[nodiscard]] constexpr std::string_view sourceName(Source source, bool isLeft) noexcept
     {
         switch (source) {

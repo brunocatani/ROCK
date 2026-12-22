@@ -148,23 +148,8 @@ namespace rock
             [[nodiscard]] bool occupied() const { return payload.occupied(); }
         };
 
-        /*
-         * Fixed process-lifetime ownership for neutralized bhkNPCollisionObject
-         * addresses. Native FO4VR readers retain uncounted raw pointers after a
-         * generated body leaves the world. The weapon-switch crash at
-         * Fallout4VR.exe+1E08DF3 proved that eight completed physics steps are not
-         * a release boundary: GetCollisionFilterInfo still reached the old wrapper
-         * and indexed hknpBody with its stale mapped ID.
-         *
-         * Each quarantined object is reduced to its 0x30-byte wrapper; its owner
-         * node and bhkPhysicsSystem are detached after the existing grace window.
-         * The address then remains valid until process exit. Capacity is fixed so
-         * repeated weapon changes cannot grow an unbounded container. Exhaustion
-         * fails closed by rejecting all subsequent generated-body creation.
-         */
+        // Retired collision-object wrappers are quarantined for process lifetime: FO4VR retains uncounted raw ptrs past broadphase removal.
         inline constexpr std::uint32_t kRetiredDeferredBodyGraceSteps = 8;
-        // Core's existing bank plus every body an extension may retire in one
-        // owner/world transition. Keep native wrappers quarantined in both paths.
         inline constexpr std::size_t kMaxRetiredDeferredBodies = 512 + 1024;
         inline constexpr std::size_t kMaxProcessLifetimeCollisionObjectTombstones = 65'536;
 
@@ -192,16 +177,6 @@ namespace rock
 
     static std::uint16_t generatedInitialMotionPropertiesId(BethesdaMotionType motionType)
     {
-        /*
-         * Generated wrapper bodies enter FO4VR through hknpPhysicsSystemData,
-         * not direct hknpWorld::CreateBody. Ghidra shows the wrapper treats
-         * bodyCinfo+0x0C as a local motion-cinfo index and converts
-         * 0x7FFFFFFF to static motion 0 before creation. Therefore non-static
-         * ROCK colliders must supply a local motion cinfo up front and must not
-         * patch in a world motion after AddToWorld. The keyframed state is
-         * still applied after AddToWorld through Bethesda's own keyframed body
-         * path, matching the last known-good direct-call behavior.
-         */
         switch (motionType) {
         case BethesdaMotionType::Static:
             return 0;
@@ -221,14 +196,6 @@ namespace rock
 
     static void* nativePhysicsSystemInstance(void* physicsSystem)
     {
-        /*
-         * FO4VR keeps two ownership layers here: bhkPhysicsSystem is the
-         * ref-counted Bethesda wrapper stored on bhkNPCollisionObject, while
-         * bhkWorld::RemovePhysicsSystem and native body operations consume the
-         * runtime hknpPhysicsSystemInstance created by AddToWorld. Centralizing
-         * this unwrap prevents teardown and per-body calls from crossing the
-         * wrapper/native boundary with the wrong pointer type.
-         */
         if (!physicsSystem) {
             return nullptr;
         }
@@ -305,14 +272,6 @@ namespace rock
 
     static bool applyGeneratedBodyMaterial(RE::hknpWorld* world, RE::hknpBodyId bodyId, RE::hknpMaterialId materialId)
     {
-        /*
-         * FO4VR remaps hknpPhysicsSystemData material IDs through the local
-         * system-data material array during AddToWorld. ROCK therefore seeds
-         * generated systems with local material index 0 and assigns the desired
-         * global world material only after the native body exists. This prevents
-         * a local/global material mismatch from feeding invalid material data
-         * into Havok's surface-velocity contact modifier.
-         */
         if (!world || bodyId.value == 0x7FFF'FFFF || materialId.value == 0xFFFF) {
             return false;
         }
@@ -347,13 +306,6 @@ namespace rock
     static void applyGeneratedBodyMotionType(RE::hknpWorld* world, void* collisionObject, RE::hknpBodyId bodyId,
         BethesdaMotionType motionType)
     {
-        /*
-         * ROCK-generated bodies are solver drivers. The bhk collision-object
-         * wrapper is still needed for Bethesda methods, but keyframed driver
-         * bodies must be promoted on the hknp body itself. Dynamic/fixed modes
-         * keep using the wrapper method because Bethesda routes those through
-         * the collision object consistently.
-         */
         if (motionType == BethesdaMotionType::Keyframed && world && bodyId.value != 0x7FFF'FFFF) {
             static REL::Relocation<SetBodyKeyframed_t> setBodyKeyframed{ REL::Offset(offsets::kFunc_SetBodyKeyframed) };
             setBodyKeyframed(world, bodyId.value);
@@ -449,14 +401,7 @@ namespace rock
             }
 
             static REL::Relocation<MotionCinfoCtor_t> motionCinfoCtor{ REL::Offset(offsets::kFunc_MotionCinfo_Ctor) };
-            /*
-             * Keep the constructor's dynamic-safe defaults. FO4VR
-             * 0x1417A3A90 is initializeAsKeyFramed, not generic mass
-             * derivation: it zeros cinfo+0x04 (inverse mass) and selects
-             * keyframed properties. Re-labeling that result as dynamic makes
-             * velocity-driven ROCK bodies move without solver displacement.
-             * The body cinfo below selects the actual motion profile.
-             */
+            // Do not call 0x1417A3A90 (initializeAsKeyFramed): it zeros inverse mass even on dynamic bodies.
             motionCinfoCtor(motionCinfo);
             generatedLocalMotionIndex = static_cast<std::uint32_t>(motionIndexBeforeAppend);
         }
@@ -533,14 +478,6 @@ namespace rock
             releaseLocalSystemDataRef();
         }
 
-        /*
-         * ROCK-generated colliders need Bethesda wrapper ownership and hknp
-         * broadphase registration to behave like normal game bodies. FO4VR's
-         * collision-object phase at vfunction49 creates the runtime physics
-         * system instance, inserts it into bhkWorld, and publishes the body
-         * back-pointer; calling the lower creation phase alone leaves a body ID
-         * that Havok contact/constraint code does not actually solve against.
-         */
         {
             BethesdaAllocatorContextGuard collisionObjectAllocatorContext{ 0x41 };
             if (!collisionObjectAllocatorContext.active()) {
@@ -566,11 +503,9 @@ namespace rock
             static REL::Relocation<CollisionObjectCtor_t> collObjCtor{ REL::Offset(
                 offsets::kFunc_CollisionObject_Ctor) };
             collObjCtor(_collisionObject, 0, _physicsSystem);
-            // FO4VR 1C142F7 initializes NiObject+8 to zero; 1E07745
-            // retains the physics-system edge, and 2996CD1 later retains
-            // the node's collision edge. Neither owns this wrapper for us.
+            // FO4VR ctor 0x1C142F7 leaves NiObject+8 refcount at 0; retain wrapper explicitly.
             ni_reference_ownership::retain(static_cast<RE::NiRefObject*>(_collisionObject));
-            releaseRefCounted(_physicsSystem); // construction owner -> collision-object edge
+            releaseRefCounted(_physicsSystem);
         }
 
         if (!createNiNode(name)) {
@@ -623,14 +558,6 @@ namespace rock
 
         applyGeneratedBodyMotionType(world, _collisionObject, bodyId, motionType);
 
-        /*
-         * Batch the filter write with the flag publication below. FO4VR's
-         * enable-flags mode zero runs 0x14153C5A0 after changing body+0x40;
-         * raw disassembly shows that path invalidates cached collision state
-         * and queues the live body for recomputation. Skipping it leaves a
-         * newly inserted body physically solvable while filtered collision
-         * modifiers can retain the pre-setup eligibility state.
-         */
         havok_runtime::setFilterInfo(world, bodyId, filterInfo, 1);
 
         {
@@ -807,14 +734,6 @@ namespace rock
             tombstoneIndex = s_collisionObjectTombstoneCount++;
         }
 
-        /*
-         * Reserve permanent ownership before neutralizing the object. The
-         * payload owns the original collision-object reference transferred from
-         * BethesdaPhysicsBody, while the NiNode owns a second reference. Detach
-         * the node first, then sever and release the bhkPhysicsSystem edge. Any
-         * late native call through the retained wrapper now takes the same null
-         * fail-closed path as bhkNPCollisionObject::GetCollisionFilterInfo.
-         */
         auto* niNode = payload.niNode;
         detachAndReleaseNiNode(collisionObject, niNode);
 
@@ -865,9 +784,6 @@ namespace rock
         }
 
         markRetirementQuarantineExhausted(owner, payload.bodyId, payload.collisionObject, capacity);
-        // Ownership is intentionally transferred to process lifetime without a
-        // release. Creation is now disabled, so only the finite set of bodies
-        // already live when capacity failed can enter this emergency path.
         payload = {};
     }
 
@@ -891,9 +807,6 @@ namespace rock
             }
         }
 
-        // Queue exhaustion is a terminal safety boundary for generated-body
-        // creation. Preserve this already-retired payload for process lifetime;
-        // the remaining live set is finite once new creates are rejected.
         retainRetiredPayloadForProcessLifetime(payload, "deferred-body-queue", s_retiredDeferredBodies.size());
     }
 
@@ -1073,7 +986,7 @@ namespace rock
     {
         if (!collisionObject || !linVel || !angVel)
             return false;
-        // The native setter uses aligned SIMD loads; callers only promise floats.
+        // Native SetVelocity uses aligned SIMD loads.
         alignas(16) const float linear[4] = { linVel[0], linVel[1], linVel[2], linVel[3] };
         alignas(16) const float angular[4] = { angVel[0], angVel[1], angVel[2], angVel[3] };
         static REL::Relocation<SetVelocity_t> setVel{ REL::Offset(offsets::kFunc_CollisionObject_SetVelocity) };
@@ -1113,9 +1026,7 @@ namespace rock
         if (!body.valid || body.collisionObject != _collisionObject) {
             return false;
         }
-        // The native filter setter skips unchanged filterInfo. A matrix-only
-        // edit therefore needs the same explicit cache rebuild used by the
-        // native player pair filter; do not toggle body flags to force it.
+        // Native filter setter skips unchanged filterInfo; rebuild caches explicitly after matrix edits.
         using RebuildBodyCaches = void (*)(RE::hknpWorld*, std::uint32_t);
         static REL::Relocation<RebuildBodyCaches> rebuild{ REL::Offset(offsets::kFunc_RebuildBodyCollisionCaches) };
         rebuild(world, _bodyId.value);
@@ -1178,13 +1089,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * FO4VR point-velocity writes still need binary validation before ROCK
-         * can expose a native point-specific call. Returning the existing
-         * verified velocity-writer result keeps this method honest for callers:
-         * it can fail, it mutates through a known Bethesda path, and it does not
-         * pretend to apply an unverified world-point correction.
-         */
         const float zeroAngular[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
         return setVelocity(targetVel, zeroAngular);
     }

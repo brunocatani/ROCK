@@ -47,7 +47,6 @@ namespace rock::manual_scope_input_policy
         bool immersiveScopesEnabled{ true };
         ButtonState leftButton{};
         ButtonState rightButton{};
-        // The function a binding made each hand's press for; Function::Count for a sampled press.
         Function leftTag{ Function::Count };
         Function rightTag{ Function::Count };
         float deltaSeconds{ 0.0f };
@@ -85,8 +84,6 @@ namespace rock::manual_scope_input_policy
         state.state = State::BlockedUntilRelease;
     }
 
-    // Retain the press decision through release: a complete tap can reach the
-    // raw consumer before the native event hook sees its press (or vice versa).
     inline void finishGesture(RuntimeState& state)
     {
         state.state = State::Idle;
@@ -94,9 +91,6 @@ namespace rock::manual_scope_input_policy
         state.gestureHandIsLeft = false;
     }
 
-    // Each consumer sees one press edge per gesture. Its next edge starts a
-    // new decision; the other consumer joins the existing one without changing
-    // ownership or restarting an already-completed tap.
     inline void beginPrimaryActivateGesture(RuntimeState& state, bool nativeActivationTarget, bool nativeEvent = true)
     {
         if (nativeEvent ? state.primaryPressSeenByNative : state.primaryPressSeenByRaw) {
@@ -125,14 +119,6 @@ namespace rock::manual_scope_input_policy
         return std::clamp(std::isfinite(value) ? value : 0.30f, 0.05f, 2.0f);
     }
 
-    /*
-     * Manual native-scope input owns one complete A/X gesture. A release
-     * before the threshold dispatches reload exactly once; crossing the
-     * threshold irrevocably converts that gesture into scope ownership until
-     * release. Hand changes and invalid gameplay state discard the gesture
-     * and require every accept button to return up before rearming, preventing
-     * stale edges from transferring across weapon/hand/menu transitions.
-     */
     [[nodiscard]] inline Decision update(RuntimeState& state, const Input& input)
     {
         Decision decision{};
@@ -166,8 +152,6 @@ namespace rock::manual_scope_input_policy
         }
 
         {
-            // A press a binding made for one function is that function at once:
-            // the bindings already decided the gesture.
             const bool left = input.firingHandIsLeft;
             const auto& button = buttonForHand(input, left);
             const auto tag = left ? input.leftTag : input.rightTag;
@@ -212,9 +196,6 @@ namespace rock::manual_scope_input_policy
         }
 
         if (!input.immersiveScopesEnabled) {
-            // The primary wand returns to its ordinary native event route.
-            // ROCK still supplies reload for a left-hand firing grip, once
-            // on press. Neither hold nor release can request a scope.
             decision.dispatchReload = input.firingHandIsLeft && input.leftButton.available && input.leftButton.pressed;
             decision.reason = "vanilla-scopes";
             return decision;
@@ -247,8 +228,6 @@ namespace rock::manual_scope_input_policy
                 return decision;
             }
 
-            // The primary/right wand owns native Activate. Its use target
-            // takes priority over reload/scope for this complete press.
             if (!input.firingHandIsLeft && state.primaryPressUsesNative) {
                 if (firingButton.held && !firingButton.released) {
                     state.state = State::NativeActivation;

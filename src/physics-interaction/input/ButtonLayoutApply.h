@@ -6,11 +6,8 @@
 
 #include "physics-interaction/input/ButtonLayoutPolicy.h"
 
-// Applies a ButtonLayoutPolicy layout to one OpenVR controller-state read.
 namespace rock::button_layout_policy
 {
-    // Pad latch: Released while Axis0 is up, Stick when a press is not claimed
-    // by a pad region the layout uses, otherwise the claiming region.
     enum class PadLatch : std::uint8_t
     {
         Released,
@@ -51,7 +48,6 @@ namespace rock::button_layout_policy
         }
     }
 
-    // The latch a new Axis0 press takes; Released when Axis0 is up.
     [[nodiscard]] inline PadLatch resolvePressLatch(const HandLayout& layout,
         const vr::VRControllerState_t& physical) noexcept
     {
@@ -91,7 +87,6 @@ namespace rock::button_layout_policy
                 physical.rAxis[kTriggerAxis].x };
         case Source::Grip: {
             const bool pressed = pressedBit(kGripBit);
-            // Touch-style grips report an analog pull; button grips (Vive, WMR) do not.
             const float analog = physical.rAxis[kGripAxis].x;
             return { pressed, pressed || touchedBit(kGripBit), analog > 0.0f ? analog : (pressed ? 1.0f : 0.0f) };
         }
@@ -125,13 +120,6 @@ namespace rock::button_layout_policy
         return {};
     }
 
-    /*
-     * Rewrites the five logical buttons of one read from their configured
-     * sources. Everything else (system button, stick and finger axes, unused
-     * bits) passes through. A logical trigger or grab driven by a digital
-     * source reports 1.0 on its analog axis while pressed, so analog readers
-     * (native fire, FRIK finger curl) stay consistent with the button bit.
-     */
     inline void apply(const HandLayout& layout, vr::VRControllerState_t& state, PadLatch latch) noexcept
     {
         const vr::VRControllerState_t physical = state;
@@ -152,7 +140,6 @@ namespace rock::button_layout_policy
         if (grab != Source::Grip) {
             const auto sample = sampleSource(grab, physical, latch);
             set(kGripBit, sample.pressed, sample.touched);
-            // The Touch grip's companion Axis2 click belongs to the physical grip only.
             set(kGripClickBit, false, false);
             state.rAxis[kGripAxis] = { sample.value, 0.0f };
         }
@@ -171,7 +158,6 @@ namespace rock::button_layout_policy
 
         const auto stick = layout.source(Slot::StickClick);
         if (stick != Source::Stick || layout.usesPadRegions()) {
-            // The stick touch bit stays physical with the stick axes it describes.
             const auto sample = sampleSource(stick, physical, latch);
             set(kStickBit, sample.pressed, (physical.ulButtonTouched & bit(kStickBit)) != 0);
         }

@@ -10,8 +10,6 @@ namespace rock::support_trigger_input
 {
     namespace
     {
-        // Mutable lease state belongs to the ROCK frame thread. The mutex also
-        // serializes provider shutdown; controller hooks consume only these masks.
         std::mutex mutex;
         api::input::SupportTriggerRequest request;
         api::input::SupportTriggerState state;
@@ -44,7 +42,6 @@ namespace rock::support_trigger_input
                 provider::runtime::getWeaponGrip(grip, 0) != api::Status::Ok ||
                 !provider::runtime::queryWeaponHandling(handling))
                 return false;
-            // The trigger lease belongs to the hand on the weapon's support grip.
             provider_state_policy::applyHandling(equipped, handling);
             return (grip.flags & static_cast<std::uint32_t>(api::weapon::GripFlag::Valid)) != 0 &&
                 equipped.supportHand == value.hand && equipped.weaponFormId == value.weaponFormId &&

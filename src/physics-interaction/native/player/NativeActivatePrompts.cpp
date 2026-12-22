@@ -17,37 +17,14 @@ namespace rock::native_activate_prompts
         using native_world_ui_anchor::attachCarrier;
         using native_world_ui_anchor::moveTo;
 
-        /*
-         * FO4VR 1.2.72, raw disassembly. The WSInteractRolloverPrimaryModel
-         * constructor 0xC83690 stores itself at 0x5ACBE78 (0xC836DE) and the
-         * WSInteractRolloverSecondaryModel constructor 0xC83DF0 at 0x5ACBEA8
-         * (0xC83E3E); both build a WSUIModel on Data\Meshes\world_Rollover.nif.
-         * The player VR node builder 0xEF21A0 attaches the primary model to
-         * the primary wand node, player +0x6F0 (0xEF3C5F..0xEF3C70), and the
-         * secondary one to the secondary wand node, player +0x768
-         * (0xEF45D1..0xEF45E2), both through 0xC90220, which attaches model
-         * +0x10. The rollover cull functions show which pick each prompt
-         * names: 0xEF8940 reads the primary model with the primary wand
-         * caster 0x5AC72B0 (0xEF89EE), 0xEF8820 the secondary model with the
-         * secondary caster 0x5AC7F10 (0xEF88D4), both through 0x9D0CE0, which
-         * locks caster +0x70 and copies the handle its vtable slot 2 returns.
-         */
         constexpr std::uintptr_t kPrimaryModel = 0x5ACBE78;
         constexpr std::uintptr_t kSecondaryModel = 0x5ACBEA8;
         constexpr std::ptrdiff_t kModelRootOffset = 0x10;
         constexpr std::uintptr_t kPrimaryWandCaster = 0x5AC72B0;
         constexpr std::uintptr_t kSecondaryWandCaster = 0x5AC7F10;
         constexpr std::uintptr_t kReadCasterPick = 0x9D0CE0;
-        // The engine's invalid reference handle, compared at 0xA96186.
         constexpr std::uintptr_t kInvalidHandle = 0x392E884;
 
-        /*
-         * Meshes\world_rollover.nif (Fallout4_VR - Main.ba2): the rollover:0
-         * quad is tilted 60 degrees back from upright, every vertex normal
-         * (0, -0.49, 0.87). U grows along +X; V shrinks toward +Y/+Z (0.606 at
-         * Y 8.5 Z 5.6, 0.354 at Y 25.2 Z 15.0), so the text reads along +X
-         * with (0, 0.87, 0.49) up.
-         */
         constexpr native_world_ui_anchor::FaceFrame kPromptFace{ { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.866f, 0.5f },
             { 0.0f, -0.5f, 0.866f } };
 
@@ -76,18 +53,10 @@ namespace rock::native_activate_prompts
                 15 },
         } };
 
-        /*
-         * When both wands point at the same object, the hand showing its
-         * prompt hands it over only when the other hand is this much closer
-         * to the object. Without the margin the prompt flips hands on
-         * near-equal distances. Game units; about 7 cm.
-         */
         constexpr float kOwnerSwitchMargin = 5.0f;
 
         using ReadCasterPick = std::uint32_t* (*)(void*, std::uint32_t*);
 
-        // Index 0 is the primary (right) wand, 1 the secondary (left) one;
-        // ROCK holds bLeftHandedMode:VR off.
         constexpr std::size_t kRight = 0;
         constexpr std::size_t kLeft = 1;
         constexpr std::array<std::uintptr_t, 2> kModels{ kPrimaryModel, kSecondaryModel };
@@ -96,13 +65,11 @@ namespace rock::native_activate_prompts
 
         bool g_installed{ false };
         bool g_attempted{ false };
-        // Game thread only. Never destroyed: an engine object released in DLL
-        // detach raises R6025 during ExitProcess.
+        // Intentionally leaked: releasing engine NiPointers in DLL detach raises R6025 during ExitProcess.
         RE::NiPointer<RE::NiNode>& g_hiddenCarrier = *new RE::NiPointer<RE::NiNode>;
         std::array<RE::NiPointer<RE::NiNode>, 2>& g_objectCarriers = *new std::array<RE::NiPointer<RE::NiNode>, 2>;
         bool g_hiddenCarrierFailed{ false };
         std::array<bool, 2> g_objectCarrierFailed{};
-        // The wand that shows the prompt both wands share, while they share one.
         std::optional<std::size_t> g_sharedOwner;
         std::optional<Placement> g_appliedPlacement;
 
@@ -162,7 +129,6 @@ namespace rock::native_activate_prompts
                 moveTo(root, wand);
                 return;
             }
-            // App-culled: nothing under the carrier is drawn.
             g_hiddenCarrier->flags.flags |= 1;
             moveTo(root, g_hiddenCarrier.get());
         }
@@ -171,7 +137,6 @@ namespace rock::native_activate_prompts
             RE::NiNode* room, const RE::NiNode* eye)
         {
             if (!pick) {
-                // Nothing picked, so the prompt is hidden; it stays where it was.
                 if (g_hiddenCarrier && root->parent == g_hiddenCarrier.get()) {
                     moveTo(root, wand);
                 }
@@ -194,8 +159,6 @@ namespace rock::native_activate_prompts
             moveTo(root, carrier.get());
         }
 
-        // Only roots on their wand or on ROCK's carriers are ROCK's to move;
-        // any other parent is a native rebuild or another owner.
         bool ownsPlacement(const std::size_t index, const RE::NiAVObject* root, const RE::NiNode* wand)
         {
             const auto* parent = root->parent;

@@ -87,13 +87,6 @@ namespace rock
         void fillRotationReadbackTelemetry(const RE::NiTransform& liveTransform, const RE::NiTransform& target,
             GeneratedKeyframedBodyDriveResult& result)
         {
-            /*
-             * Generated-body convention tests need rotation evidence, not just
-             * position deltas. A capsule/box can be centered correctly while
-             * its basis is transposed or 90/180 degrees wrong, so record both
-             * total rotation error and local X/Y/Z axis deltas using the same
-             * Ni local-vector convention as the grab-frame overlay.
-             */
             result.targetAxisXWorld = localAxisWorld(target.rotate, RE::NiPoint3{ 1.0f, 0.0f, 0.0f });
             result.targetAxisYWorld = localAxisWorld(target.rotate, RE::NiPoint3{ 0.0f, 1.0f, 0.0f });
             result.targetAxisZWorld = localAxisWorld(target.rotate, RE::NiPoint3{ 0.0f, 0.0f, 1.0f });
@@ -282,9 +275,6 @@ namespace rock
         GeneratedKeyframedBodyDriveState& state)
     {
         std::scoped_lock lock(state.mutex);
-        // Invalidation resets consumedSequence. Keep collision suppressed
-        // until a measured native step has driven a new, valid target. Never
-        // destroy or teleport a palm that may still anchor a constraint.
         if (state.finalPoseSuppressed && state.consumedSequence != 0 &&
             releaseGeneratedColliderPoseSuppression(world, body))
             state.finalPoseSuppressed = false;
@@ -455,11 +445,6 @@ namespace rock
     {
         GeneratedKeyframedBodyDriveResult result{};
         if (!havok_physics_timing::tryGetDriveDeltaSeconds(timing, result.driveDeltaSeconds)) {
-            /*
-             * No measured native physics time for this callback: hold the body
-             * and keep the queued target for the next measured substep instead
-             * of integrating against a fabricated rate.
-             */
             result.skippedInvalidTiming = true;
             ROCK_LOG_SAMPLE_WARN(Physics, 1000,
                 "Generated keyframed body drive skipped unmeasured physics timing owner={} bodyIndex={} bodyId={} "
@@ -502,9 +487,6 @@ namespace rock
             return result;
         }
 
-        // driveToKeyFrame enters native bhk code through the wrapper collision
-        // object. The hknp body slot must still point back to that object so a
-        // recycled body id cannot drive a stale wrapper.
         auto* expectedCollisionObject = body.getCollisionObject();
         auto* liveCollisionObject = havok_runtime::getCollisionObjectFromBody(liveBody);
         if (!expectedCollisionObject || liveCollisionObject != expectedCollisionObject) {
@@ -570,15 +552,6 @@ namespace rock
             }
         } else if (mode.dynamicVelocity) {
             const float driveDelta = result.driveDeltaSeconds;
-            /*
-             * Divergence recovery: a dynamic body blocked by geometry while the
-             * target kept moving must snap back instead of chasing at the
-             * velocity cap through the world. Measured against the REQUESTED
-             * target and teleporting TO it: the velocity-limited commanded gap
-             * (bodyDeltaGameUnits) saturates at maxLinearVelocity * driveDt, so
-             * it can never exceed the threshold, and the limited target is not
-             * where the caller wants the body recovered to.
-             */
             const float requestedGapGameUnits = result.hasLiveBodyTransform
                 ? body_frame::distance(liveTransform.translate, requestedTarget.translate)
                 : 0.0f;
@@ -586,9 +559,6 @@ namespace rock
                 std::isfinite(requestedGapGameUnits) && requestedGapGameUnits > mode.divergenceTeleportGameUnits;
             if (divergenceTeleport) {
                 result.divergencePlacement = true;
-                // The requested target becomes the commanded one: post-solve
-                // consumers measure the solver's ejection against what was
-                // actually placed.
                 target = requestedTarget;
                 targetHavok = HavokTransform::fromColumnAxes(target);
                 fillTargetTelemetry(target, targetHavok, result);

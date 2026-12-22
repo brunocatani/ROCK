@@ -6,13 +6,6 @@
 
 namespace rock::physics_scale
 {
-    /*
-     * ROCK must not guess the game/Havok conversion from round numbers or from
-     * FRIK's player VR scale. FO4VR already owns the hknp unit scale, so keeping
-     * that distinction centralized prevents distance-from-origin drift while
-     * still letting diagnostics report FRIK's live scale separately.
-     */
-    // Value before the first native read; the engine scale replaces it.
     constexpr float kNominalHavokToGame = 70.0f;
     constexpr float kNominalGameToHavok = 1.0f / kNominalHavokToGame;
 

@@ -24,11 +24,6 @@ namespace rock::native_collision_filter_safety
     {
         using GetCollisionFilterInfoFn = std::uint32_t* (*)(void*, std::uint32_t*);
 
-        /*
-         * Fallout4VR.exe 1.2.72,
-         * bhkNPCollisionObject::GetCollisionFilterInfo. These are complete,
-         * position-independent entry instructions, verified.
-         */
         constexpr std::array<std::uint8_t, 16> kExpectedFilterInfoEntry{
             0x48,
             0x89,

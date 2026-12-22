@@ -48,14 +48,6 @@ namespace rock::native_vats_input_suppression_policy
 
     inline void reset(RuntimeState& state) { state = {}; }
 
-    /*
-     * Bethesda's native helper has two phases: button-down samples can start
-     * V.A.N.S. after its hold threshold, while every non-negative release
-     * sample opens ordinary VATS regardless of how long the button was held.
-     * Provider phase suppression remains independent. ROCK's reserved B-button
-     * hold additionally consumes release only after the same threshold, making
-     * tap-VATS and the held UI gesture mutually exclusive.
-     */
     [[nodiscard]] inline Decision update(RuntimeState& state, const Input& input)
     {
         Decision decision{};
@@ -64,9 +56,6 @@ namespace rock::native_vats_input_suppression_policy
 
         if (input.buttonDown) {
             if (input.justPressed) {
-                // A menu can prevent the prior physical release from reaching
-                // this native helper. Never transfer that stale latch into a
-                // newly observed gesture.
                 reset(state);
             }
             state.suppressVatsOnRelease = state.suppressVatsOnRelease || input.suppressVats || input.suppressAll;

@@ -14,8 +14,6 @@ namespace rock::physics_query_resources
     {
         using DestroyCollector = void* (*)(RE::hknpAllHitsCollector*, std::uint32_t);
 
-        // FO4VR 1.2.72: PickObject (141DF8E76/141DF8ED6) retains the world at
-        // pick+0xC0; RE::bhkPickData's destructor releases it.
         static_assert(offsetof(RE::bhkPickData, world) == 0xC0);
 
         using native_code::bytesMatch;
@@ -27,9 +25,7 @@ namespace rock::physics_query_resources
                     ROCK_LOG_ERROR(PhysicsSafety, "Native query cleanup rejected: unsupported runtime");
                     return nullptr;
                 }
-                // Collector destructor 140066E80 and inlined cleanup 1410563A7
-                // agree: free positive-capacity storage through Havok's allocator;
-                // the deleting-destructor flag must be zero for our stack object.
+                // Collector dtor 0x066E80 frees positive-capacity heap storage via Havok allocator; flag 0 = non-deleting.
                 const auto destructor = REL::Offset(0x066E80).address();
                 std::uintptr_t vtableEntry = 0;
                 if (!bytesMatch(0x1DF8E76,
@@ -57,11 +53,11 @@ namespace rock::physics_query_resources
     AllHitsCollector::~AllHitsCollector() noexcept
     {
         if (_native.hits._capacityAndFlags < 0) {
-            return; // Inline storage is part of this stack object.
+            return;
         }
         const auto destroy = collectorDestructor();
         if (!destroy) {
-            return; // Queries cannot run when nativeCleanupReady() is false.
+            return;
         }
         const auto capacity = static_cast<std::uint32_t>(_native.hits._capacityAndFlags) & 0x3FFF'FFFFu;
         destroy(&_native, 0);

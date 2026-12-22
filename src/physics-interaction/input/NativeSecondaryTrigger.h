@@ -2,8 +2,6 @@
 
 namespace rock::native_secondary_trigger
 {
-    // One physical press remains eligible until native acceptance. It cannot
-    // survive release, UI/provider suppression, stale input or item retirement.
     class Intent
     {
         bool _armed{}, _held{}, _consumed{}, _active{};

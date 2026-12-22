@@ -31,41 +31,24 @@ namespace rock::input_remap_runtime
     namespace detail
     {
         std::array<ControllerTracker, 2> s_controllers;
-        /*
-         * Configured button layout per physical hand (left, right), published
-         * by configureButtonLayout() at load/config-change boundaries and read
-         * by the controller-state hooks on any OpenVR caller thread. The pad
-         * latch belongs to the current physical Axis0 press; every reader
-         * derives it from the same physical state and the first press read
-         * claims it (compare-exchange), so concurrent readers agree.
-         */
         std::array<std::atomic<std::uint64_t>, 2> s_buttonLayouts{ button_layout_policy::pack({}),
             button_layout_policy::pack({}) };
 
-        /*
-         * Function bindings ([Bindings]). One composer for both hands: any OpenVR
-         * reader thread submits its hand's sample and takes the result under this
-         * lock (a short, allocation-free update). What the composer needs but a
-         * reader thread cannot read safely is published by the frame thread.
-         * Tags name the function behind each synthesized logical button,
-         * Function::Count for one that passes through; they are read only while
-         * the bindings differ from the defaults.
-         */
         std::mutex s_functionBindingMutex;
-        function_binding_policy::Composer s_functionBindings;                  // Guarded.
-        std::array<function_binding_policy::HandSample, 2> s_functionSamples{}; // Guarded.
-        std::array<button_layout_policy::PadLatch, 2> s_functionPadLatches{};   // Guarded.
+        function_binding_policy::Composer s_functionBindings;
+        std::array<function_binding_policy::HandSample, 2> s_functionSamples{};
+        std::array<button_layout_policy::PadLatch, 2> s_functionPadLatches{};
         std::atomic<bool> s_functionBindingsIdentity{ true };
-        std::atomic<bool> s_useTargetAvailable{ false };     // Frame thread -> readers.
-        std::atomic<bool> s_immersiveScopesEnabled{ false }; // Frame thread -> readers.
+        std::atomic<bool> s_useTargetAvailable{ false };
+        std::atomic<bool> s_immersiveScopesEnabled{ false };
         std::array<std::array<std::atomic<std::uint8_t>, button_layout_policy::kSlotCount>, 2> s_functionTags{};
         std::array<std::atomic<std::uint32_t>, 2> s_functionsPresented{};
-        std::array<float, function_binding_policy::kFunctionCount> s_configuredBindingSeconds{}; // Guarded.
+        std::array<float, function_binding_policy::kFunctionCount> s_configuredBindingSeconds{};
 
         std::atomic<bool> s_stopPrimaryActivateUntilRelease{ false };
         std::atomic<bool> s_gameplayInputAllowed{ false };
         std::atomic<bool> s_pointerMenuInUse{ false };
-        std::atomic<bool> s_bothHandsHoldWeapons{ false }; // Frame thread -> input dispatch.
+        std::atomic<bool> s_bothHandsHoldWeapons{ false };
         std::atomic<std::uint32_t> s_stickClickReserved{ 0 };
         std::atomic<bool> s_weaponDrawn{ false };
         std::atomic<bool> s_realMeleeWeaponEquipped{ false };
@@ -77,11 +60,7 @@ namespace rock::input_remap_runtime
         std::array<std::atomic<std::uint32_t>, 2> s_heldLooseWeaponFormId{};
         std::atomic<bool> s_equippedWeaponFiringGripInputActive{ false };
 
-        // MenuControls dispatches ButtonEvents serially on the frame/input
-        // thread; these gesture states are never read from worker callbacks.
         manual_scope_input_policy::RuntimeState s_manualScopeInputState{};
-        // The second weapon's hand runs the same hold/tap gesture: hold scopes
-        // it, a tap reloads it. One scope at a time (s_manualScopeSlot).
         manual_scope_input_policy::RuntimeState s_slotOneScopeInputState{};
         std::atomic<std::int32_t> s_manualScopeSlot{ -1 };
 
@@ -100,12 +79,11 @@ namespace rock::input_remap_runtime
 
     namespace
     {
-        function_binding_policy::Bindings s_configuredBindings{};                               // Guarded: the composer's.
-        std::array<float, function_binding_policy::kFunctionCount> s_publishedBindingSeconds{}; // Frame thread only.
-        bool s_bindingSecondsPublished = false;                                                 // Frame thread only.
-        weapon_trigger_routing::Snapshot s_pendingWeaponRouting{};                              // Interaction thread only.
+        function_binding_policy::Bindings s_configuredBindings{};
+        std::array<float, function_binding_policy::kFunctionCount> s_publishedBindingSeconds{};
+        bool s_bindingSecondsPublished = false;
+        weapon_trigger_routing::Snapshot s_pendingWeaponRouting{};
 
-        // Looked up once from the live INI setting collection during Pip-Boy setup.
         RE::Setting* s_projectedPipboySetting = nullptr;
         RE::Setting* s_hmdPipboySetting = nullptr;
         bool s_frikPipboyBindingReady = false;
@@ -115,8 +93,6 @@ namespace rock::input_remap_runtime
         std::atomic<bool> s_menuInputActive{ false };
         std::atomic<bool> s_missingUILogged{ false };
         std::array<std::atomic<bool>, 2> s_providerOpenVrGameInputSuppressed{};
-        // Published once at game-loaded hook installation; the DLL/API table
-        // lives for the process. Polling threads read only this atomic pointer.
         std::atomic<const rpsui::api::input::Api*> s_uiInputApi{ nullptr };
 
         void blockManualScopeInputUntilRelease()
@@ -126,13 +102,6 @@ namespace rock::input_remap_runtime
             s_manualScopeSlot.store(-1, std::memory_order_release);
         }
 
-        /*
-         * ROCK remaps right-hand grab/trigger/thumbstick only while gameplay owns controller input.
-         * Character creation is a menu-mode/input-context surface in FO4VR, and not every step reliably
-         * behaves like a normal menu-stack open in the FRIK menu gate. ROCK stops grab remapping while
-         * game-stopping menus are active and also watches FO4VR menu-mode/context state so chargen controls
-         * receive raw OpenVR buttons.
-         */
         constexpr std::array<std::string_view, 52> kGameStoppingMenuNames{
             "BarterMenu",
             "Book Menu",
@@ -199,8 +168,6 @@ namespace rock::input_remap_runtime
         std::array<std::atomic<bool>, kGameStoppingMenuNames.size()> s_gameStoppingMenuOpen{};
         std::array<std::atomic<bool>, kGameStoppingMenuNames.size()> s_gameStoppingMenuModeOpen{};
         std::array<std::atomic<std::uint32_t>, kGameStoppingMenuNames.size()> s_gameStoppingMenuModeDepth{};
-        // Published on the game/UI thread from RE::ControlMap::contextPriorityStack
-        // so OpenVR polling threads never traverse the unlocked BSTArray.
         std::atomic<bool> s_blockingInputContextActive{ false };
 
         void refreshBlockingInputContextFromControlMap()
@@ -369,11 +336,6 @@ namespace rock::input_remap_runtime
 
     namespace detail
     {
-        /**
-         * A function's hold time from its binding: the binding's duration on a timed hold, otherwise the function's
-         * default. The home gestures that split one button between two functions (A: Reload / Scope, B: VATS /
-         * Grenade, left Y: Pip-Boy / Pause) time it with this, bound or not.
-         */
         [[nodiscard]] float bindingHoldSeconds(function_binding_policy::Function function)
         {
             const auto index = static_cast<std::size_t>(function);
@@ -427,8 +389,6 @@ namespace rock::input_remap_runtime
 
         [[nodiscard]] bool isAnyProviderOpenVrGameInputSuppressed()
         {
-            // Native menus own input immediately, including before the next
-            // provider frame has revoked UI consumers' outstanding leases.
             if (!input_remap_policy::providerSuppressionApplies(isInputBlockingMenuActive(), true)) {
                 return false;
             }
@@ -441,12 +401,6 @@ namespace rock::input_remap_runtime
                 ::rock::api::input::HandInputSuppressionFlag::SuppressOpenVrGameInput);
         }
 
-        /*
-         * Only the UI's explicit physical sample bypasses remapping. A game
-         * poll chained through the same DLL still receives ROCK input, and
-         * FRIK keeps the left-wand trigger blanking: its Pip-Boy and gesture
-         * logic acts on that trigger, which fires the weapon while left-firing.
-         */
         [[nodiscard]] bool shouldBypassProviderOpenVrGameInputSuppression()
         {
             const auto* ui = s_uiInputApi.load(std::memory_order_acquire);
@@ -483,9 +437,6 @@ namespace rock::input_remap_runtime
 
     void configurePipboyInput()
     {
-        // Initialization and explicit config reload only. FRIK owns this
-        // session override until process exit and reapplies it on its reloads.
-        // Never edit FRIK.ini or publish native trigger input for wrist mode.
         auto* frikApi = frik_visual_authority::api();
         const float holdSeconds =
             pipboy_pause_gesture_policy::sanitizedHoldSeconds(bindingHoldSeconds(function_binding_policy::Function::Pause));
@@ -503,8 +454,7 @@ namespace rock::input_remap_runtime
         s_projectedPipboySetting = projected;
         s_hmdPipboySetting = hmd;
         try {
-            // FRIK's Tap is fixed at 0.3s; Release accepts an explicit maximum
-            // duration. Match ROCK's threshold so Y-hold cannot also open it.
+            // FRIK's Tap is fixed at 0.3s; Release accepts an explicit max duration.
             const auto binding = std::format("left release menu {:.9g}", holdSeconds);
             if (!frikApi->setConfigValueOverride("ROCK", "Fallout4VRBody", "sPipboyOpenButton", binding.c_str())) {
                 ROCK_LOG_ERROR(Input, "FRIK rejected the Pip-Boy Y opening binding");
@@ -549,7 +499,6 @@ namespace rock::input_remap_runtime
             s_configuredBindingSeconds = g_rockConfig.rockBindingSeconds;
             s_publishedBindingSeconds = g_rockConfig.rockBindingSeconds;
             s_bindingSecondsPublished = true;
-            // Reconfiguring drops the gestures in progress, so a reload of any other option keeps them.
             if (firstPublication || resetGestures || s_configuredBindings != g_rockConfig.rockFunctionBindings) {
                 s_configuredBindings = g_rockConfig.rockFunctionBindings;
                 s_functionBindings.configure(g_rockConfig.rockFunctionBindings);
@@ -572,7 +521,6 @@ namespace rock::input_remap_runtime
                 s_functionBindingsIdentity.store(s_functionBindings.identity(), std::memory_order_release);
             }
         }
-        // Each binding is logged when it leaves its default or changes, its time included.
         static std::mutex s_loggedBindingMutex;
         static std::array<std::string, fb::kFunctionCount> s_loggedBindingText;
         std::scoped_lock logLock(s_loggedBindingMutex);
@@ -608,10 +556,6 @@ namespace rock::input_remap_runtime
                                                                 : function_binding_policy::Function::Count;
     }
 
-    /**
-     * A pointer menu of another mod (Mods Config's) is open and takes the primary wand's trigger: the left-hand
-     * firing remap stops, so the menu reads the right trigger, and the game sees both triggers as they are.
-     */
     void setPointerMenuInUse(bool inUse) { s_pointerMenuInUse.store(inUse, std::memory_order_release); }
 
     void setGameplayInputAllowed(bool allowed)
@@ -630,8 +574,6 @@ namespace rock::input_remap_runtime
             if (s_logicalJumpHeld.load(std::memory_order_acquire)) {
                 s_logicalJumpReleaseToRearm.store(true, std::memory_order_release);
             }
-            // Cancel an in-progress tap/hold once on entry; while blocked the
-            // scope policy itself holds a pressed button until release.
             if (wasAllowed)
                 blockManualScopeInputUntilRelease();
             s_stopPrimaryActivateUntilRelease.store(false, std::memory_order_release);
@@ -643,8 +585,6 @@ namespace rock::input_remap_runtime
 
     void setWeaponDrawn(bool weaponDrawn)
     {
-        // Block once when the weapon is put away; while undrawn the scope
-        // policy itself holds a pressed button until release.
         const bool wasDrawn = s_weaponDrawn.exchange(weaponDrawn, std::memory_order_acq_rel);
         if (!weaponDrawn && wasDrawn) {
             blockManualScopeInputUntilRelease();
@@ -653,7 +593,6 @@ namespace rock::input_remap_runtime
 
     void setRealMeleeWeaponEquipped(bool equipped)
     {
-        // Selects the native input bypass for real melee weapons.
         s_realMeleeWeaponEquipped.store(equipped, std::memory_order_release);
     }
 
@@ -718,8 +657,6 @@ namespace rock::input_remap_runtime
     void setWeaponTransferPending(const bool pending)
     {
         s_pendingWeaponRouting.transferPending = pending;
-        // Admission closes attack immediately; reopening happens only when
-        // the complete physical ownership snapshot is published.
         if (pending)
             s_weaponRouting.fetch_or(16u, std::memory_order_release);
     }
@@ -744,34 +681,13 @@ namespace rock::input_remap_runtime
         const bool wasSuppressed =
             s_providerOpenVrGameInputSuppressed[isLeft ? 0u : 1u].exchange(suppressed, std::memory_order_acq_rel);
         if (suppressed && !wasSuppressed) {
-            // This setter is driven from PhysicsInteraction's frame thread.
-            // A provider UI lease must also cancel an in-progress A/X
-            // tap/hold transaction so its eventual release cannot reload.
             blockManualScopeInputUntilRelease();
         }
     }
 
     void updateFiringHandReloadInput(const float deltaSeconds)
     {
-        /*
-         * Consume both physical accept buttons every frame. Native use owns
-         * a primary-wand press that starts on a usable target, including loose
-         * items when the activating hand is free of ROCK interactions. Otherwise
-         * manual scope owns either physical firing-hand gesture end to end:
-         * release before the threshold dispatches reload, while crossing it
-         * holds native scope activation until release. Disabled immersive
-         * scopes leave primary reload with native events and
-         * dispatches left-firing reload on press. Draining edges in every
-         * mode prevents a config or firing-hand change from replaying a
-         * stale press.
-         *
-         * The accumulator's menu rearm guarantees a menu-accept press (A/X
-         * confirms UI selections) cannot replay as a reload on menu exit.
-         * Provider API consumers are unaffected: getRawWandButtonState
-         * exposes level state only, by design. Frame-thread only.
-         */
         if (!s_functionBindingsIdentity.load(std::memory_order_acquire)) {
-            // Frame thread: what the bindings' readers cannot evaluate on their own threads.
             s_useTargetAvailable.store(s_gameplayInputAllowed.load(std::memory_order_acquire) &&
                     !isInputBlockingMenuActive() &&
                     input_remap_policy::shouldPrioritizeNativeActivation(classifyActivateTarget(true),
@@ -783,9 +699,6 @@ namespace rock::input_remap_runtime
         if (physical_reload_input::takeGestureChange())
             blockManualScopeInputUntilRelease();
         if (isAnyProviderOpenVrGameInputSuppressed()) {
-            // The reads above intentionally drain both physical A/X edges.
-            // SuppressOpenVrGameInput is a game-facing lease, so ROCK must not
-            // turn the Configurator's raw UI press into a native reload.
             physical_reload_input::observe(true, {});
             physical_reload_input::observe(false, {});
             blockManualScopeInputUntilRelease();
@@ -794,8 +707,6 @@ namespace rock::input_remap_runtime
         const auto routing = weaponRouting();
         RawButtonState slotOneAccept{};
         if (routing.slotOneEquipped) {
-            // This hand holds slot 1's firing grip. Its X/A gesture belongs to
-            // slot 1 and must not become a slot-0 reload or physical gesture.
             auto& handAccept = routing.slotOneLeft ? leftAcceptState : rightAcceptState;
             slotOneAccept = handAccept;
             handAccept = {};
@@ -808,7 +719,6 @@ namespace rock::input_remap_runtime
             rightAcceptState = {};
         const bool firingHandIsLeft = routing.leftFiring;
         if (routing.detached) {
-            // Support-held slot 0 has no firing hand and does not reload.
             (firingHandIsLeft ? leftAcceptState : rightAcceptState) = {};
         }
         const bool physicalGesture = physical_reload_input::gestureActive(firingHandIsLeft);
@@ -877,8 +787,6 @@ namespace rock::input_remap_runtime
             });
         manual_scope_input_policy::Decision slotOne{};
         if (routing.slotOneEquipped && !g_rockConfig.rockEnableImmersiveScopes) {
-            // Vanilla scopes: slot 1 keeps its reload on press, yielding right A
-            // to native activation targets and respecting explicit function tags.
             const auto slotOneTag = routing.slotOneLeft ? leftLowerTag : rightLowerTag;
             const bool allowSlotOneReload = slotOneTag == function_binding_policy::Function::Count
                 ? !slotOneNativeActivationTarget
@@ -913,8 +821,6 @@ namespace rock::input_remap_runtime
                     slotOne.dispatchReload ? "dispatch" : "no", slotOne.reason);
             }
         }
-        // One scope at a time: the slot already scoped keeps it, and a hold
-        // the other hand reaches meanwhile waits for its own release.
         const auto owner = s_manualScopeSlot.load(std::memory_order_acquire);
         const bool slotZeroKeeps = owner == 0 && decision.scopeRequested;
         const bool slotOneKeeps = owner == 1 && slotOne.scopeRequested;

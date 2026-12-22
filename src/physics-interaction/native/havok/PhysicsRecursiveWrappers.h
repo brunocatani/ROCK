@@ -10,13 +10,6 @@ namespace RE
 
 namespace rock::physics_recursive_wrappers
 {
-    /*
-     * ROCK uses FO4VR's recursive NiAVObject physics command wrappers for
-     * active object preparation because the engine already walks subtree
-     * collision owners safely. Direct bhkNPCollisionObject::SetMotionType only
-     * mutates one collision object and leaves multi-child props partially
-     * prepared, which is the failure mode seen on split-collision weapons.
-     */
     enum class MotionPreset : std::uint32_t
     {
         Static = 0,

@@ -27,12 +27,6 @@ namespace rock::havok_material_registry
 
     RE::hknpMaterialId registerGeneratedBodyMaterial(RE::hknpWorld* world)
     {
-        /*
-         * ROCK-generated hand/body colliders need one shared world material.
-         * Keeping the material-library layout read and native constructor calls
-         * in this helper prevents domain collider code from owning Havok ABI
-         * details while preserving the exact existing material configuration.
-         */
         static void* cachedMaterialLibrary = nullptr;
         static RE::hknpMaterialId cachedId{ kInvalidMaterialId };
 

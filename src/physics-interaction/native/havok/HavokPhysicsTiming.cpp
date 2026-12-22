@@ -12,10 +12,6 @@ namespace rock::havok_physics_timing
 {
     namespace
     {
-        // Initialized before installing the main-thread SetDeltaTime hook.
-        // The module-owned global remains alive for the process lifetime.
-        // Main publishes one scalar per world update; physics callbacks copy
-        // it into their existing timing snapshot and inherit it for all solves.
         const float* s_timeMultiplier = nullptr;
         std::atomic<float> s_capturedTimeMultiplier{ 0.0f };
 
@@ -34,10 +30,6 @@ namespace rock::havok_physics_timing
 
     bool initializeTimeMultiplierSampling()
     {
-        // FO4VR raw witnesses: 141B962EC..141B9630A preserves the unscaled
-        // timer delta, multiplies by this global, and stores the scaled delta.
-        // 141DF7279..141DF7289 uses the same global for the Havok step size.
-        // Validate both live consumers before the first new global read.
         constexpr std::array<unsigned char, 31> timerBytes{ 0xF3, 0x41, 0x0F, 0x10, 0x40, 0x10, 0x4D, 0x89, 0x48, 0x18,
             0xF3, 0x41, 0x0F, 0x11, 0x40, 0x14, 0xF3, 0x0F, 0x59, 0x05, 0x2C, 0xB3, 0xCE, 0x01, 0xF3, 0x41, 0x0F, 0x11,
             0x40, 0x10, 0xC3 };
@@ -69,10 +61,6 @@ namespace rock::havok_physics_timing
 
     PhysicsTimingSample sampleCurrentTiming()
     {
-        /*
-         * Unreadable globals report zero so makeTimingSample classifies the
-         * sample as fallback; missing native timing must never look measured.
-         */
         return makeTimingSample(readFloatGlobal(offsets::kData_BhkWorldRawDeltaSeconds, 0.0f),
             readFloatGlobal(offsets::kData_BhkWorldSubstepDeltaSeconds, 0.0f),
             readFloatGlobal(offsets::kData_BhkWorldRemainderDeltaSeconds, 0.0f),

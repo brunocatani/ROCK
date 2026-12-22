@@ -1,12 +1,6 @@
 #pragma once
 
-/*
- * hknpShape.h is not self-contained: it uses hkVector4f,
- * hknpCollisionQueryCollector, and hkContainerHeapAllocator without
- * declaring them. Production translation units receive them transitively;
- * standalone consumers (policy tests) compile this header first, so declare
- * the missing names here with their exact library tags before including it.
- */
+// Forward declarations required before CommonLib's non-self-contained hknpShape.h.
 namespace RE
 {
     class hkVector4f;
@@ -45,14 +39,6 @@ namespace rock::havok_compound_shape_builder
         return static_cast<std::uint16_t>(shapeKey >> (32u - bitCount));
     }
 
-    /*
-     * PAPER reload bodies need one generated body for one authored part even
-     * when the point cloud must be split into several convex children. Ghidra
-     * verification on FO4VR shows Bethesda's own static-compound constructor
-     * builds the required child storage, references, bounds, and tree data, so
-     * ROCK exposes only the native construction path here instead of writing
-     * hknpStaticCompoundShape internals by hand.
-     */
     struct alignas(16) Vector4
     {
         float x = 0.0f;
@@ -83,15 +69,6 @@ namespace rock::havok_compound_shape_builder
 
     RE::hknpShape* buildStaticCompoundShape(std::span<const CompoundChild> children) noexcept;
 
-    /*
-     * A compound the engine built, such as a character controller's hull and
-     * bumper, is edited the way the engine edits it: the child record is
-     * copied, changed and submitted through updateInstances. These two calls
-     * read the live child records and replace one child's shape; the child
-     * keeps its transform, scale, flags and tag, and the compound takes its
-     * own reference to the new shape. A child can also be switched off: it
-     * stays in the compound and collides with nothing. Frame thread.
-     */
     struct NativeCompoundChild
     {
         std::int16_t instanceIndex = -1;
@@ -100,8 +77,6 @@ namespace rock::havok_compound_shape_builder
         bool enabled = true;
     };
 
-    // Number of children written; 0 when the compound cannot be read or has
-    // more live children than `out` holds.
     [[nodiscard]] std::size_t readDynamicCompoundChildren(const RE::hknpShape* compound,
         std::span<NativeCompoundChild> out) noexcept;
 
@@ -122,13 +97,6 @@ namespace rock::havok_compound_shape_builder
         void operator()(RE::hknpShape* shape) const noexcept;
     };
 
-    /*
-     * Owns one FO4VR hknpDynamicCompoundShape and the stable instance IDs
-     * returned by its native constructor. Child shapes are referenced by the
-     * compound itself. The retained instance records are non-owning templates
-     * used to submit transform-only changes through the native
-     * updateInstances contract without allocating in the physics callback.
-     */
     class DynamicCompoundShape
     {
     public:

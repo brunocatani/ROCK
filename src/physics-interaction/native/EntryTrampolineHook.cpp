@@ -15,7 +15,6 @@ namespace rock::entry_trampoline_hook
         constexpr DWORD kPageExecuteReadWrite = 0x40u;
         constexpr DWORD kVirtualMemoryCommitReserve = MEM_COMMIT | MEM_RESERVE;
         constexpr DWORD kVirtualMemoryRelease = MEM_RELEASE;
-        // F4SE's stub for one 5-byte branch.
         constexpr std::size_t kChainedStubBytes = 14;
 
         void writeAbsoluteJump(std::uint8_t* target, std::uintptr_t destination)
@@ -56,13 +55,7 @@ namespace rock::entry_trampoline_hook
             return false;
         }
         if (resolved.foreign()) {
-            /*
-             * Another plugin already detours this function with a jump at its
-             * entry. Its detour stays this hook's original, so both run. Only a
-             * 5-byte jump (through an F4SE stub near the game) replaces its
-             * jump, never the bytes after it, which its trampoline may return
-             * into.
-             */
+            // Foreign detour present: replace only its 5-byte entry jump via F4SE stub so its trampoline return stays intact.
             auto& trampoline = F4SE::GetTrampoline();
             if (trampoline.free_size() < kChainedStubBytes) {
                 ROCK_LOG_ERROR(Init, "{} hook install failed: no trampoline space to chain behind {}", label,

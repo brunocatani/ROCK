@@ -57,24 +57,14 @@ namespace rock::vats_grenade_gesture_policy
 
     inline void reset(RuntimeState& state) { state = {}; }
 
-    // Another use took this hold: its release neither draws nor throws.
     inline void blockUntilRelease(RuntimeState& state) { state.state = State::BlockedUntilRelease; }
 
-    /*
-     * Primary-wand B is one exclusive gesture. A qualified hold draws an
-     * immersive grenade or primes the native throw for physical release.
-     * PALM/menu ownership and a mode change cancel the gesture; a button first
-     * observed while ineligible or already held must release before rearming.
-     */
     [[nodiscard]] inline Decision update(RuntimeState& state, const Input& input)
     {
         Decision decision{ .state = state.state };
         const float heldSeconds = sanitizedHeldSeconds(input.heldSeconds);
         const float holdSeconds = sanitizedHoldSeconds(input.holdSeconds);
 
-        // A menu transition can hide the prior release. A genuinely new edge
-        // always starts a new physical gesture instead of inheriting stale
-        // committed or blocked state.
         if (input.pressed && state.state != State::Idle) {
             decision.cancelNativeThrow = state.state == State::HoldCommitted && !state.immersiveGrenades;
             reset(state);

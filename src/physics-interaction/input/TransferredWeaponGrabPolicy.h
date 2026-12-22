@@ -4,9 +4,6 @@
 
 namespace rock::transferred_weapon_grab_policy
 {
-    // Every programmatic force-grab arrival owns this latch, including
-    // inventory handoffs and equipped-to-loose transfers. Ordinary manual
-    // grabs keep their configured input; retention is scoped to one grab ID.
     enum class State : std::uint8_t
     {
         AwaitInitialRelease,
@@ -25,8 +22,6 @@ namespace rock::transferred_weapon_grab_policy
         bool releaseAllowed = true) noexcept
     {
         if (!releaseAllowed) {
-            // A gesture spent on a holster/provider cannot become a delayed
-            // ground drop when that owner yields input back to ROCK.
             if (state != State::AwaitInitialRelease || !held) {
                 state = State::Held;
             }
@@ -40,7 +35,6 @@ namespace rock::transferred_weapon_grab_policy
             break;
         case State::Held:
             if (pressed) {
-                // A complete click may arrive in one input publication.
                 state = released && !held ? State::ReleaseRequested : State::ReleaseArmed;
             }
             break;
@@ -52,7 +46,6 @@ namespace rock::transferred_weapon_grab_policy
         case State::ReleaseRequested:
             break;
         }
-        // Persist a completed request through deferred reference/body creation.
         return state == State::ReleaseRequested;
     }
 }

@@ -31,7 +31,6 @@ namespace rock::function_binding_text
             None,
         };
 
-        // The words of one binding as either text form gives them, before they are checked.
         struct Words
         {
             std::optional<std::string> hand;
@@ -53,10 +52,6 @@ namespace rock::function_binding_text
             return text;
         }
 
-        /**
-         * A hand word. For the weapon functions primary is the firing hand and offhand the support hand, and a
-         * fixed or either hand is refused for the binding itself (a modifier may name any hand).
-         */
         std::expected<BindingHand, std::string> parseHand(fb::Function function, std::string_view word, bool modifier)
         {
             const bool weapon = fb::followsWeapon(function);
@@ -151,10 +146,6 @@ namespace rock::function_binding_text
             }
         }
 
-        /**
-         * The binding the words describe. A hold with no or a zero duration acts while held (a press); a timed hold,
-         * and a double tap, keep a duration in its range, clamped with a warning.
-         */
         std::expected<ParsedBinding, std::string> build(fb::Function function, const Words& words)
         {
             if (!words.type)
@@ -249,28 +240,17 @@ namespace rock::function_binding_text
         }
     }
 
-    /**
-     * Each function's default: its home binding, with its hold time on a timed hold.
-     */
     ConfiguredBinding defaultBinding(fb::Function function)
     {
         return { fb::homeBinding(function), fb::homeSeconds()[static_cast<std::size_t>(function)] };
     }
 
-    /**
-     * The function's hold time: its binding's when the binding is a timed hold, otherwise the function's default.
-     * The home gestures that split a button between two functions (Scope, Pause, Grenade) time it with this.
-     */
     float holdSeconds(fb::Function function, const ConfiguredBinding& binding)
     {
         return binding.binding.gesture == Gesture::Hold && binding.seconds > 0.0f ? binding.seconds :
                                                                                     fb::defaultHoldSeconds(function);
     }
 
-    /**
-     * A binding from its CommonFramework table. Keys other than hand, type, button, duration and modifier (the
-     * framework's suppress, axis, direction, threshold, accelerate) make it invalid, as do words ROCK does not read.
-     */
     std::expected<ParsedBinding, std::string> parseBindingTable(fb::Function function, std::string_view text)
     {
         const auto entries = RPS::Settings::parseTable(text);
@@ -311,10 +291,6 @@ namespace rock::function_binding_text
         return build(function, words);
     }
 
-    /**
-     * The table ROCK writes: hand, type, button, then a timed hold's or a double tap's duration and the modifier,
-     * whose hand is left out when it is the binding's own. An unbound function is { type = "none" }.
-     */
     std::string formatBindingTable(fb::Function function, const ConfiguredBinding& binding)
     {
         const auto& value = binding.binding;
@@ -333,12 +309,6 @@ namespace rock::function_binding_text
         return text + " }";
     }
 
-    /**
-     * A binding from ROCK's old string form, with the retired hold times as its durations: an old press acts while
-     * held, an old hold takes the function's old hold time (Grenade its default; it followed the game's). What the
-     * tables cannot say becomes the function's default with a warning: an unreadable string, a physical control no
-     * logical button is, or a fixed or either hand on a weapon function.
-     */
     ParsedBinding fromLegacyBinding(fb::Function function, std::optional<std::string_view> oldText, const LegacyTimes& times)
     {
         const auto withTimes = [&](fb::Binding binding) {

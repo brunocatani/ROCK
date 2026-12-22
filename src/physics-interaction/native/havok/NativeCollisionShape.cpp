@@ -55,8 +55,6 @@ namespace rock::native_scene
 
         RE::hknpShape* guardedGetShape(const CollisionShapeGetter getter, RE::bhkNPCollisionObject* collision)
         {
-            // A scene owner can survive native body retirement. The engine's
-            // getter dereferences its resolved body without a null check.
             __try {
                 return getter(collision);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -75,11 +73,7 @@ namespace rock::native_scene
             return { nullptr, CollisionShapeQueryStage::CollisionObject };
         }
 
-        // FO4VR constructors 141E07710/141E0B0E0 install the table whose
-        // +D8 entry is 141E07980 (return this). Native traversal 141E1B1A0
-        // calls +D8. CommonLib's +C8 calls a null-returning method instead.
-        // Check the entry identity, not one concrete vtable: native derived
-        // collision wrappers inherit the same query.
+        // FO4VR uses vtable +0xD8 (141E07980); CommonLib's +0xC8 returns null.
         const auto& entries = nativeEntries();
         std::uintptr_t vtable = 0;
         CollisionObjectQuery query = nullptr;
@@ -99,8 +93,6 @@ namespace rock::native_scene
             return { nullptr, CollisionShapeQueryStage::PhysicsSystem };
         }
 
-        // Keep the native live-body/template selection; do not create a body
-        // in the world merely to inspect serialized collision materials.
         auto* shape = guardedGetShape(entries.shape, nativeCollision);
         if (!native_memory::pointerRangeLooksReadable(shape, sizeof(RE::hknpShape))) {
             return { nullptr, CollisionShapeQueryStage::Shape };

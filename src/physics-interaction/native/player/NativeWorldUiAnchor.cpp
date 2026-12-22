@@ -12,12 +12,7 @@ namespace rock::native_world_ui_anchor
 {
     namespace
     {
-        // At an object a model keeps one world size: this multiple of the
-        // size it has on the hand, whatever the player's distance.
         constexpr float kObjectScale = 2.0f;
-        // The model stands at most this fraction of the way from the
-        // reference's centre to the player, so a large bound cannot bring it
-        // into the player's face.
         constexpr float kMaxApproachFraction = 0.5f;
 
         RE::NiPoint3 normalized(const RE::NiPoint3& v)
@@ -67,7 +62,6 @@ namespace rock::native_world_ui_anchor
         if (horizontal > 0.01f) {
             toEye = { toEye.x / horizontal, toEye.y / horizontal, 0.0f };
         } else {
-            // Eye straight above the anchor: face the way the eye looks.
             toEye = normalized(cross(RE::NiPoint3{ eyeRight.x, eyeRight.y, 0.0f }, kWorldUp));
             if (toEye.x == 0.0f && toEye.y == 0.0f) {
                 return std::nullopt;
@@ -75,11 +69,8 @@ namespace rock::native_world_ui_anchor
         }
         const float approach = (std::min)(radius, horizontal * kMaxApproachFraction);
         const RE::NiPoint3 position{ center.x + toEye.x * approach, center.y + toEye.y * approach, center.z };
-        // Upright: the face turns about the vertical only; right is as the viewer sees it.
         const RE::NiPoint3 right = cross(kWorldUp, toEye);
 
-        // Each root-local axis maps to the world through the face frame:
-        // row i = right_i * worldRight + up_i * worldUp + toViewer_i * worldToEye.
         RE::NiTransform pose = transform_math::makeIdentityTransform<RE::NiTransform>();
         for (std::size_t row = 0; row < 3; ++row) {
             const float r = face.right[row];
@@ -90,7 +81,6 @@ namespace rock::native_world_ui_anchor
             pose.rotate.entry[row][2] = r * right.z + u * kWorldUp.z + v * toEye.z;
         }
         pose.scale = handScale * kObjectScale;
-        // The face's centre, not the root's origin, stands at the anchor.
         const float centerLocal[3]{ faceCenter.x, faceCenter.y, faceCenter.z };
         RE::NiPoint3 offset{};
         for (int row = 0; row < 3; ++row) {
@@ -111,7 +101,6 @@ namespace rock::native_world_ui_anchor
         }
         const RE::NiPoint3 d{ root.worldBound.center.x - root.world.translate.x,
             root.worldBound.center.y - root.world.translate.y, root.worldBound.center.z - root.world.translate.z };
-        // Rows are the root's local axes in world space.
         const auto& r = root.world.rotate.entry;
         return { (r[0][0] * d.x + r[0][1] * d.y + r[0][2] * d.z) / scale,
             (r[1][0] * d.x + r[1][1] * d.y + r[1][2] * d.z) / scale,

@@ -30,9 +30,7 @@ namespace rock::rigid_target_feed_forward
                 quaternion[2] * quaternion[2] + quaternion[3] * quaternion[3];
             if (!std::isfinite(lengthSquared) || std::abs(lengthSquared - 1.0f) > 0.01f)
                 return false;
-            // The motion stores angular velocity in its local frame; the native
-            // setter takes world angular velocity. havokQuaternionToNiRows
-            // returns the generated-body matrix: transpose to Ni's stored axes.
+            // Motion angularVelocity is body-local; native SetVelocity takes world angular velocity.
             const auto rotation =
                 transform_math::transposeRotation(transform_math::havokQuaternionToNiRows<RE::NiMatrix3>(quaternion));
             const auto localAngular = snapshot.motion->angularVelocity;

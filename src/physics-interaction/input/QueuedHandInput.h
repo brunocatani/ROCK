@@ -20,10 +20,7 @@ namespace rock::queued_hand_input
         bool operator==(const Origin&) const = default;
     };
 
-    // Private sidecar for native queue storage. Keys are non-owning numeric
-    // identities and are never dereferenced. The native allocator invalidates
-    // a reused entry; dispatch consumes once; movie destruction retires its
-    // entries. Caller serializes access; no engine calls while holding it.
+    // Keys are identity-only integers; never dereference.
     class Records
     {
     public:
@@ -40,7 +37,7 @@ namespace rock::queued_hand_input
                     return true;
                 }
             }
-            return false; // Never evict another live event to guess an owner.
+            return false;
         }
 
         Origin take(std::uintptr_t entry, std::uintptr_t owner) noexcept

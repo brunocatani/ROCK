@@ -6,14 +6,6 @@
 
 namespace rock::grab_input_intent_policy
 {
-    /*
-     * ROCK keeps grab input alive for a short leeway window so trigger/grip
-     * edges are not lost while the hand state moves from far selection, pull, or
-     * vanilla-input suppression into a grabbable state. The leeway applies only
-     * to ROCK's internal grab edge. Game-facing input filtering remains owned by
-     * InputRemapPolicy, and held-object release still follows the raw release
-     * edge so a player can always cancel immediately.
-     */
     enum class State : std::uint8_t
     {
         Idle,
@@ -92,8 +84,6 @@ namespace rock::grab_input_intent_policy
 
     inline void reset(RuntimeState& state) { state = {}; }
 
-    // A contact refusal can resolve as the hand moves. Retain only the target
-    // identity, never an engine pointer; throttle mesh work without expiring intent.
     inline void retainContactRetry(RuntimeState& state, Target target)
     {
         reset(state);
@@ -153,7 +143,6 @@ namespace rock::grab_input_intent_policy
             decision.state = State::Retry;
             decision.reason = decision.pressed ? "retryContact" : "waitingToRetryContact";
             if (decision.pressed) {
-                // The attempt must explicitly retain a recoverable refusal.
                 reset(state);
                 state.state = State::Blocked;
             }
@@ -210,16 +199,6 @@ namespace rock::grab_input_intent_policy
 
 namespace rock::peer_held_join_retry_policy
 {
-    /*
-     * Joining the object already held by the peer hand is not a normal free grab
-     * edge: selection can be absent for the first frame because the peer hand has
-     * already converted the object to ROCK-held dynamic state. The press stays
-     * a join intent for as long as the grip is held and the peer keeps that
-     * object, so it lands when the hand reaches the mesh, like a free object's
-     * contact retry. A time limit here left the grip dead until a second
-     * press. Only the mesh and contact validation attempts are rate-limited.
-     * Another selection on the way pauses the attempts and does not end them.
-     */
     struct Config
     {
         bool enabled = true;
@@ -350,8 +329,6 @@ namespace rock::peer_held_join_retry_policy
 
         decision.active = true;
         if (input.unrelatedSelection) {
-            // The hand is passing another object; the next attempt is due as
-            // soon as that selection is gone.
             state.retryElapsedSeconds = retryIntervalSeconds(input.config);
             decision.reason = "unrelated-selection";
             return decision;

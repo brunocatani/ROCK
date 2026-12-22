@@ -28,8 +28,6 @@ namespace rock::physics_surface_triangles
 {
     namespace
     {
-        // Leaf decoders (getLeafShapes, vtable +0xA8) by the shape vtable that
-        // owns them; only these shapes are decoded through the slot.
         constexpr std::size_t kSlotGetLeafShapes = 0xA8;
         struct Decoder
         {
@@ -42,12 +40,9 @@ namespace rock::physics_surface_triangles
             { 0x2EDF518, 0x16E2080, "static compound" },
             { 0x2DFE118, 0x156B200, "compressed heightfield" },
         } };
-        // hknpWorld::queryAabb prologue: MOV RAX,RSP; MOV [RAX+18],R8; PUSH RBP; PUSH R14; PUSH R15.
         constexpr std::array<std::uint8_t, 12> kQueryAabbPrologue{ 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x55, 0x41,
             0x56, 0x41, 0x57 };
 
-        // The decoders' output collector (audit wave 2). ROCK owns it; the
-        // largest write seen ends near +0x1480.
         constexpr std::size_t kCollectorSize = 0x1800;
         constexpr std::size_t kCollectorTransform = 0x00;  // columns +0x00/+0x10/+0x20, translation +0x30
         constexpr std::size_t kCollectorScale = 0x40;
@@ -61,7 +56,6 @@ namespace rock::physics_surface_triangles
         constexpr std::uint32_t kFlagTriangleBatch = 0x10;
         constexpr std::uint16_t kLeafQuad = 0x1000;
         constexpr std::uint32_t kNoShapeKey = 0xFFFFFFFFu;
-        // Decoded leaves per query: past this the result is truncated.
         constexpr int kMaxDecodedHits = 2048;
         constexpr int kMaxHullVertices = 256;
 
@@ -110,7 +104,7 @@ namespace rock::physics_surface_triangles
             return nullptr;
         }
 
-        alignas(16) std::array<std::byte, kCollectorSize> s_collector{};  // frame thread only
+        alignas(16) std::array<std::byte, kCollectorSize> s_collector{};
 
         template <class T>
         T& field(std::size_t offset)
@@ -118,8 +112,6 @@ namespace rock::physics_surface_triangles
             return *reinterpret_cast<T*>(s_collector.data() + offset);
         }
 
-        // Before every decode: identity transform, unit scale, no flags, no
-        // key path (the compound accumulates path state in the collector).
         void resetCollector()
         {
             auto* m = &field<float>(kCollectorTransform);
@@ -139,8 +131,6 @@ namespace rock::physics_surface_triangles
             float x, y, z;
         };
 
-        // Where decoded triangles go: body frame (Havok rows as stored) and
-        // the caller's array.
         struct Sink
         {
             Triangle* out = nullptr;
@@ -151,7 +141,6 @@ namespace rock::physics_surface_triangles
             const float* body = nullptr;  // hknpBody: axes +0x00/+0x10/+0x20, position +0x30
         };
 
-        // Leaf space to body space through the collector's transform.
         Point throughCollector(const float* v)
         {
             const auto* m = &field<float>(kCollectorTransform);
@@ -188,7 +177,6 @@ namespace rock::physics_surface_triangles
             sink.out[sink.count++] = t;
         }
 
-        // A convex shape's hull from its support vertices, through the collector transform.
         void emitHull(Sink& sink, const RE::hknpShape* shape, bool throughCollectorTransform)
         {
             const int vertexCount = shape->GetNumberOfSupportVertices();
@@ -216,8 +204,6 @@ namespace rock::physics_surface_triangles
             }
         }
 
-        // One leaf of a decodable shape: entry 0 of a triangle batch (two
-        // triangles for a quad), or its convex leaf.
         void emitLeaf(Sink& sink, const void* shape, std::uint32_t key)
         {
             resetCollector();
@@ -247,7 +233,6 @@ namespace rock::physics_surface_triangles
             int size;
         };
 
-        // Decodes every hit; SEH-guarded so a bad shape refuses instead of crashing.
         void decodeHits(RE::hknpWorld* world, Hits hits, Sink& sink)
         {
             std::uint32_t lastBody = 0xFFFFFFFFu;
@@ -319,8 +304,7 @@ namespace rock::physics_surface_triangles
 
         physics_query_resources::AllHitsCollector ownedHits;
         auto& hits = ownedHits.get();
-        // Reset in place, as castSelectionSphere does: the inline hit storage
-        // must keep pointing at this collector.
+        // Reset in place to preserve hkInplaceArray inline buffer.
         hits.hints = 0;
         hits.earlyOutThreshold.real = _mm_set1_ps((std::numeric_limits<float>::max)());
         hits.hits._size = 0;

@@ -20,10 +20,7 @@ namespace rock::native_wrist_pipboy_look
 {
     namespace
     {
-        // Raw FO4VR 1.2.72 at 140EF1AC8: `mov rcx, rdi; call 140EF67B0`, the
-        // player in RCX; the next instruction overwrites RBX and nothing reads
-        // the result. 140EF67B0 has no other caller. Its prologue includes the
-        // left-wand test `cmp qword ptr [rcx+768h], 0`.
+        // FO4VR 1.2.72: 0xEF1AC8 calls 0xEF67B0 (sole caller) with player in RCX.
         constexpr std::uintptr_t kLookUpdateCallSite = 0xEF1AC8;
         constexpr std::uintptr_t kLookUpdateCall = kLookUpdateCallSite + 3;
         constexpr std::uintptr_t kLookUpdateEntry = 0xEF67B0;
@@ -51,10 +48,6 @@ namespace rock::native_wrist_pipboy_look
             0xD9,
         };
 
-        // Static Setting objects (value at +8, name at +0x10). 140EF67B0 reads
-        // the angle values at 1437CF078/090/0A8/0C0; the mode values at
-        // 1437B4280/298 are the ones FRIK's wrist test reads. Install checks
-        // every name.
         enum SettingIndex : std::size_t
         {
             kPipboyInner,
@@ -82,9 +75,7 @@ namespace rock::native_wrist_pipboy_look
             { 0x37B4290, "bAttachPipboyToHMD:VR" },
         } };
 
-        // 140EF67B0 maps each angle to (angle - outer) / (inner - outer) and
-        // clamps it to [0, 1], unordered results to 0. With inner below an
-        // outer of 0, every angle maps to 0 or less: no gaze is a look.
+        // 0xEF67B0 maps (angle - outer) / (inner - outer) clamped to [0,1]; inner < outer == 0 forces 0.
         constexpr float kNoLookOuterDegrees = 0.0f;
         constexpr float kNoLookInnerDegrees = -1.0f;
 
@@ -102,8 +93,6 @@ namespace rock::native_wrist_pipboy_look
 
         using LookUpdate = void (*)(RE::PlayerCharacter*);
 
-        // Written once by install() before the call is redirected; read only
-        // by updateLook() on the main thread (PlayerCharacter::Update).
         LookUpdate s_originalLookUpdate{};
         std::array<RE::Setting*, kSettingCount> s_settings{};
         bool s_installed{ false };
@@ -145,8 +134,7 @@ namespace rock::native_wrist_pipboy_look
                 return Decision::FrikPipboyBlocked;
             if (frik->isWristPipboyOpen())
                 return Decision::FrikPipboyOpen;
-            // Equal inner and outer angles divide by zero in 140EF67B0, which
-            // counts every gaze as a look: FRIK opens with all four at 0.
+            // Equal inner/outer divides by zero in 0xEF67B0 and counts every gaze as a look (FRIK's open hack).
             if (s_settings[kPipboyInner]->GetFloat() == s_settings[kPipboyOuter]->GetFloat() &&
                 s_settings[kHmdInner]->GetFloat() == s_settings[kHmdOuter]->GetFloat()) {
                 return Decision::AnglesForcedOpen;
@@ -166,8 +154,6 @@ namespace rock::native_wrist_pipboy_look
             }
         }
 
-        // Holds the four look angles at kNoLook* for one native update and
-        // restores the values FRIK set before anything else reads them.
         class NoLookAngles
         {
         public:
@@ -238,8 +224,6 @@ namespace rock::native_wrist_pipboy_look
                 return false;
             }
         }
-        // `mov rcx,rdi` before the call; the call reaches the look update or another
-        // plugin's detour (the gate calls through it); the entry may carry a jump.
         const auto look = RPS::Runtime::HookChain::resolveCall(REL::Offset(kLookUpdateCall).address(),
             REL::Offset(kLookUpdateEntry).address());
         if (look.foreign())
@@ -257,7 +241,6 @@ namespace rock::native_wrist_pipboy_look
             ROCK_LOG_ERROR(Init, "Native wrist Pip-Boy look gate unavailable: trampoline capacity");
             return false;
         }
-        // Plugin load: PlayerCharacter::Update cannot run before these are set.
         s_settings = settings;
         s_originalLookUpdate = reinterpret_cast<LookUpdate>(look.callee);
         const auto address = REL::Offset(kLookUpdateCall).address();

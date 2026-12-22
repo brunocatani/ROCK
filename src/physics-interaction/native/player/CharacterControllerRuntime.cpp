@@ -161,10 +161,7 @@ namespace rock::character_controller_runtime
             std::array<std::uint8_t, 11> penetrationPrefix{};
         };
 
-        // Fallout4VR.exe.unpacked.exe
-        // SHA-256 95ABB321DD5F8E9536665D8EA0A8DC550B8A5C7878516F3A1727569844B0BBF6.
-        // The proxy entry starts with a redundant REX prefix (0x40) that is
-        // omitted by textual disassembly but is present in the live image.
+        // Proxy entry starts with redundant REX prefix 0x40 in the live binary.
         constexpr std::array<ControllerDispatchSpec, 2> kControllerDispatchSpecs{
             ControllerDispatchSpec{
                 kProxyControllerVtableRva,
@@ -440,22 +437,21 @@ namespace rock::character_controller_runtime
         __try {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (player) {
-                // Verified FO4VR offsets only -- do not substitute CommonLibF4VR struct members here.
                 const auto* playerBytes = reinterpret_cast<const std::uint8_t*>(player);
                 const void* currentProcess =
-                    *reinterpret_cast<void* const*>(playerBytes + 0x300); // Actor::currentProcess
+                    *reinterpret_cast<void* const*>(playerBytes + 0x300);
                 if (currentProcess) {
                     const auto* processBytes = reinterpret_cast<const std::uint8_t*>(currentProcess);
                     const void* middleHigh =
-                        *reinterpret_cast<void* const*>(processBytes + 0x08); // AIProcess::middleHigh
+                        *reinterpret_cast<void* const*>(processBytes + 0x08);
                     if (middleHigh) {
                         const auto* middleHighBytes = reinterpret_cast<const std::uint8_t*>(middleHigh);
                         const void* charController = *reinterpret_cast<void* const*>(
-                            middleHighBytes + 0x3E8); // VR-verified (CommonLib 0x3E0 is wrong)
+                            middleHighBytes + 0x3E8); // VR offset (CommonLib 0x3E0 is wrong)
                         if (charController) {
                             const auto* ccBytes = reinterpret_cast<const std::uint8_t*>(charController);
                             const float vx =
-                                *reinterpret_cast<const float*>(ccBytes + 0x250); // cachedLinearVelocity.x (game units)
+                                *reinterpret_cast<const float*>(ccBytes + 0x250);
                             const float vy = *reinterpret_cast<const float*>(ccBytes + 0x254);
                             const float vz = *reinterpret_cast<const float*>(ccBytes + 0x258);
                             if (std::isfinite(vx) && std::isfinite(vy) && std::isfinite(vz)) {
@@ -509,7 +505,6 @@ namespace rock::character_controller_runtime
         __try {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (player) {
-                // Same VR-verified walk as the velocity read above.
                 const auto* playerBytes = reinterpret_cast<const std::uint8_t*>(player);
                 const void* currentProcess = *reinterpret_cast<void* const*>(playerBytes + 0x300);
                 if (currentProcess) {
@@ -520,7 +515,6 @@ namespace rock::character_controller_runtime
                         const void* charController = *reinterpret_cast<void* const*>(middleHighBytes + 0x3E8);
                         if (charController) {
                             const auto* ccBytes = reinterpret_cast<const std::uint8_t*>(charController);
-                            // GetPositionImpl's own indirection: character impl, then its position.
                             const void* characterImpl = *reinterpret_cast<void* const*>(ccBytes + 0x470);
                             if (characterImpl) {
                                 const auto* implBytes = reinterpret_cast<const std::uint8_t*>(characterImpl);

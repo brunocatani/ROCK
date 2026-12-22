@@ -1,4 +1,3 @@
-// Collision filter infos of the selection queries.
 #pragma once
 
 #include <cstdint>

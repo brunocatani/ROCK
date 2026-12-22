@@ -9,30 +9,6 @@
 
 #include "physics-interaction/input/ButtonLayoutPolicy.h"
 
-/*
- * Function bindings: the player binds each gameplay function to a control and
- * a gesture (press, tap, hold, double tap), optionally while another control
- * is held. [Bindings] holds them as CommonFramework tables (FunctionBindingText.h):
- * a hold with no duration is a press, a hold with one is a hold.
- *
- * Every function has a home: the hand, logical button and gesture of its
- * default binding, where ROCK's policies, the game's native events, FRIK and
- * ROCK's API consumers already look for it. The composer runs on each
- * controller sample after the controller layout and presents, on the homes,
- * the presses a default-bound player would have made: a moved Reload bound to
- * a double tap of the grip appears as a tap of A. Downstream code therefore
- * keeps reading logical buttons. Each synthesized press is tagged with the
- * function that made it, so the policies that split one button between two
- * functions (A: Use / Reload / Scope, B: VATS / Grenade, Y: Pip-Boy / Pause,
- * stick click: bipod and placement / PALM) act on it at once and never turn it
- * into the partner function.
- *
- * A home button whose functions all keep their home bindings, and on which no
- * moved binding lands, passes through untouched and untagged, so default
- * bindings leave every read byte-for-byte unchanged and the policies keep
- * their own timing. A button that is affected is owned by the recognizer for
- * all of its functions.
- */
 namespace rock::function_binding_policy
 {
     using button_layout_policy::Slot;
@@ -43,7 +19,6 @@ namespace rock::function_binding_policy
         Grab,
         Fire,
         SupportTrigger,
-        // The game's Activate on a use target; owns the whole press while the target exists.
         Use,
         Reload,
         Scope,
@@ -51,9 +26,7 @@ namespace rock::function_binding_policy
         Grenade,
         Pipboy,
         Pause,
-        // Bipod latch, held placement and the game's Favorites.
         StickActions,
-        // RobCo PALM's wheel.
         Palm,
         Count,
     };
@@ -67,15 +40,12 @@ namespace rock::function_binding_policy
 
     enum class BindingHand : std::uint8_t
     {
-        // The hand on the equipped weapon's firing grip; follows left-hand firing.
         Firing,
         Support,
-        // The game's handedness.
         Primary,
         Offhand,
         Left,
         Right,
-        // Both hands, each acting for itself.
         Each,
     };
 
@@ -98,7 +68,6 @@ namespace rock::function_binding_policy
     {
         Control control{};
         Gesture gesture{ Gesture::Press };
-        // Held when the press begins, for a chord. Source::None for none.
         Control modifier{};
 
         [[nodiscard]] constexpr bool bound() const noexcept { return control.source != Source::None; }
@@ -135,7 +104,6 @@ namespace rock::function_binding_policy
         return bindings;
     }
 
-    // The settings key of each function in [Bindings].
     [[nodiscard]] constexpr std::string_view functionKey(Function function) noexcept
     {
         switch (function) {
@@ -156,7 +124,6 @@ namespace rock::function_binding_policy
         return "";
     }
 
-    // The home's logical button. Every home is one of the five layout slots.
     [[nodiscard]] constexpr Slot slotOf(Source source) noexcept
     {
         switch (source) {
@@ -169,20 +136,17 @@ namespace rock::function_binding_policy
         }
     }
 
-    // Fire, Reload, Scope and SupportTrigger follow the weapon: their primary hand is the firing hand.
     [[nodiscard]] constexpr bool followsWeapon(Function function) noexcept
     {
         return function == Function::Fire || function == Function::Reload || function == Function::Scope ||
             function == Function::SupportTrigger;
     }
 
-    // The five logical buttons a binding may name; the physical extras reach them through the button layout.
     [[nodiscard]] constexpr bool isLogicalButton(Source source) noexcept
     {
         return slotOf(source) != Slot::Count;
     }
 
-    // A timed hold's time when the binding says none, per function.
     [[nodiscard]] constexpr float defaultHoldSeconds(Function function) noexcept
     {
         switch (function) {
@@ -192,7 +156,6 @@ namespace rock::function_binding_policy
         }
     }
 
-    // Each function's default time: its home hold's hold time, 0 for a home press or tap.
     [[nodiscard]] constexpr std::array<float, kFunctionCount> homeSeconds() noexcept
     {
         std::array<float, kFunctionCount> seconds{};
@@ -202,9 +165,6 @@ namespace rock::function_binding_policy
         }
         return seconds;
     }
-
-    // ---- old text form -------------------------------------------------------------------------
-    // ROCK's grammar before [Bindings] held CommonFramework tables, read only to migrate a file.
 
     [[nodiscard]] constexpr std::optional<BindingHand> parseHand(std::string_view text) noexcept
     {
@@ -229,9 +189,6 @@ namespace rock::function_binding_policy
         return std::nullopt;
     }
 
-    // "<hand> <gesture> <control> [+<hand> <control>]" or "none". Tokens are
-    // separated by spaces; the modifier's hand may be left out for the same hand.
-    // Old gestures: press acts while held, hold acts after the function's hold time.
     [[nodiscard]] inline std::optional<Binding> parseLegacyBinding(std::string_view text) noexcept
     {
         std::array<std::string_view, 6> tokens{};
@@ -280,13 +237,8 @@ namespace rock::function_binding_policy
         return binding;
     }
 
-    // ---- recognition ---------------------------------------------------------------------------
-
-    // A tap presented on its home: long enough for every game frame to see it,
-    // shorter than any partner hold.
     inline constexpr double kVirtualTapSeconds = 0.08;
     inline constexpr float kDefaultHoldSeconds = 0.35f;
-    // CommonFramework's gap for a double press that names no duration.
     inline constexpr float kDefaultDoubleTapSeconds = 0.40f;
 
     [[nodiscard]] constexpr bool exclusiveWhenEligible(Function function) noexcept
@@ -298,16 +250,12 @@ namespace rock::function_binding_policy
     {
         bool firingIsLeft{ false };
         bool primaryIsLeft{ false };
-        // A blocking menu or no gameplay: every button passes through; held presses wait for release.
         bool bypass{ false };
-        // Functions that may act now; an ineligible one is left out of each new press's decision.
         std::uint32_t eligible{ ~std::uint32_t{ 0 } };
         double seconds{ 0.0 };
-        // Per function: a hold binding's hold time or a double tap's longest gap; 0 uses the default.
         std::array<float, kFunctionCount> gestureSeconds{};
     };
 
-    // One hand's controller sample after the controller layout.
     struct HandSample
     {
         std::array<bool, kSourceCount> pressed{};
@@ -315,16 +263,11 @@ namespace rock::function_binding_policy
         float gripAnalog{ 0.0f };
     };
 
-    // What the composer presents on one hand's five logical buttons.
     struct HandOutput
     {
-        // False: the button passes through as sampled.
         std::array<bool, button_layout_policy::kSlotCount> synthesized{};
         std::array<bool, button_layout_policy::kSlotCount> pressed{};
-        // The function behind a synthesized press; Function::Count for none.
         std::array<Function, button_layout_policy::kSlotCount> tag{};
-        // Every function presented on this hand's buttons (functionBit), including
-        // ones that share a button with the tagged one.
         std::uint32_t functions{ 0 };
         float triggerAnalog{ 0.0f };
         float gripAnalog{ 0.0f };
@@ -405,13 +348,9 @@ namespace rock::function_binding_policy
         enum class Phase : std::uint8_t
         {
             Idle,
-            // Pressed; the gesture is not decided yet.
             Pending,
-            // Released after a tap that may become a double tap.
             WaitingSecond,
-            // Decided; the press is spent until release.
             Spent,
-            // A press that began in a bypass or lost its function waits for release.
             Blocked,
         };
 
@@ -421,28 +360,20 @@ namespace rock::function_binding_policy
             bool wasPressed{ false };
             double pressedAt{ 0.0 };
             double releasedAt{ 0.0 };
-            // Functions this press may still become.
             std::uint32_t candidates{ 0 };
-            // Held functions this control activated, indexed by presentSide, so
-            // hand flips or eligibility loss always release them.
             std::array<std::uint32_t, 2> activeHeld{};
         };
 
         struct FunctionState
         {
-            // Held from recognition to the control's release (press, hold, double tap).
             std::array<bool, 2> held{};
-            // A tap presented until this time.
             std::array<double, 2> tapUntil{ -1.0, -1.0 };
-            // The control behind the current press, for analog readback.
             std::array<Source, 2> source{ Source::None, Source::None };
             std::array<bool, 2> sourceLeft{};
         };
 
         using AffectedSlots = std::array<std::array<bool, button_layout_policy::kSlotCount>, 2>;
 
-        // A slot is affected when a function homed there is bound elsewhere, or a
-        // binding of a moved function lands on its button.
         [[nodiscard]] AffectedSlots affectedSlots(const Context& context) const noexcept
         {
             AffectedSlots affected{};
@@ -463,7 +394,6 @@ namespace rock::function_binding_policy
             return affected;
         }
 
-        // A function is recognized from its binding when its home slot is affected.
         [[nodiscard]] bool recognized(Function function, bool isLeft, const Context& context, const AffectedSlots& affected) const noexcept
         {
             const auto home = homeBinding(function).control;
@@ -471,7 +401,6 @@ namespace rock::function_binding_policy
                 if (!sideMatches(home.hand, side == 0, context)) continue;
                 const auto slot = slotOf(home.source);
                 if (slot != Slot::Count && affected[side][static_cast<std::size_t>(slot)]) {
-                    // Each-hand functions are recognized per hand; one-hand homes on any affected side.
                     if (home.hand != BindingHand::Each || (side == 0) == isLeft) return true;
                 }
             }
@@ -495,7 +424,6 @@ namespace rock::function_binding_policy
         {
             const auto& state = _functions[static_cast<std::size_t>(function)];
             const std::size_t side = isLeft ? 0 : 1;
-            // An each-hand function presents on its own hand; one-hand functions on whichever hand acted.
             if (homeBinding(function).control.hand == BindingHand::Each)
                 return state.held[side] || seconds < state.tapUntil[side];
             return state.held[0] || state.held[1] || seconds < state.tapUntil[0] || seconds < state.tapUntil[1];
@@ -533,8 +461,6 @@ namespace rock::function_binding_policy
                 if (functions & functionBit(static_cast<Function>(f))) _functions[f].held[isLeft ? 0 : 1] = false;
         }
 
-        // Side the function presents on: each-hand functions on the pressing hand,
-        // others on side 1 (any) so one-hand functions share one state.
         [[nodiscard]] static bool presentSide(Function function, bool controlLeft) noexcept
         {
             return homeBinding(function).control.hand == BindingHand::Each ? controlLeft : false;
@@ -549,7 +475,6 @@ namespace rock::function_binding_policy
             const bool releaseEdge = !down && control.wasPressed;
             control.wasPressed = down;
 
-            // Functions bound to this control on this hand whose homes are recognized.
             struct Entry
             {
                 Function function;
@@ -596,8 +521,6 @@ namespace rock::function_binding_policy
                 return;
             }
 
-            // Release any held function that left this control's active entries
-            // (for example, when firingIsLeft flipped or eligibility dropped on a shared button).
             for (std::size_t pSide = 0; pSide < 2; ++pSide) {
                 const std::uint32_t orphaned = control.activeHeld[pSide] & ~entryBitsBySide[pSide];
                 if (orphaned) {
@@ -630,7 +553,6 @@ namespace rock::function_binding_policy
                     }
                 return threshold;
             };
-            // A tap on the control waits as long as the longest double tap that may still follow.
             const auto doubleWindow = [&](std::uint32_t doubles) {
                 float window = 0.0f;
                 for (std::size_t i = 0; i < count; ++i)
@@ -698,8 +620,6 @@ namespace rock::function_binding_policy
 
             if (!pressEdge) return;
 
-            // A new press: its candidates are the eligible functions whose chords hold;
-            // a satisfied chord takes the press from the plain bindings.
             std::uint32_t chords = 0, plain = 0;
             for (std::size_t i = 0; i < count; ++i) {
                 const auto bit = functionBit(entries[i].function);

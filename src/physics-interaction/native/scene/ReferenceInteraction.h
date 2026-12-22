@@ -6,7 +6,6 @@
 
 namespace rock::reference_interaction
 {
-    // Game/animation owner thread only. Borrowed nodes never survive a call.
     RE::TESObjectREFR* resolveBody(RE::hknpWorld* world, std::uint32_t bodyId);
     RE::TESObjectREFR* resolveNode(RE::NiAVObject* node);
     RE::TESObjectREFR* resolveQuery(const api::grab::ReferenceQuery& query);

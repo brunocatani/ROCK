@@ -4,8 +4,6 @@
 
 namespace rock::collision_system_owner
 {
-    // VR constructors 141E07732/141E0B0EE, 141E0A0A3/141E2A178,
-    // 141E0A3D3 and 142996C15/142996D2E install these exact tables.
     inline constexpr std::uintptr_t kNativeBody = 0x2E835D8;
     inline constexpr std::uintptr_t kUnlinkedBody = 0x2E838F8;
     inline constexpr std::uintptr_t kProxy = 0x2E83A98;
@@ -32,10 +30,7 @@ namespace rock::collision_system_owner
 
     inline constexpr bool nativeBody(std::uintptr_t table) { return table == kNativeBody || table == kUnlinkedBody; }
 
-    // The native proxy constructor receives a body collision object, not a
-    // physics system (141DFC5FB..601). UpdateWorldData independently follows
-    // proxy+20 -> body+20 -> system at 141E0A43C..452 and 141E0A495..4BE.
-    // Never reinterpret an unknown/proxy target as a bhkPhysicsSystem.
+    // Native proxy stores collision object at +0x20, not physics system (proxy+0x20 -> body+0x20 -> system).
     template <class ReadVtable, class ReadTarget>
     Resolution resolve(std::uintptr_t source, ReadVtable&& readVtable, ReadTarget&& readTarget)
     {

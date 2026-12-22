@@ -5,15 +5,7 @@
 
 namespace rock::havok_ref_count
 {
-    /*
-     * FO4VR hknp objects use Havok's hkReferencedObject ref-count word rather
-     * than Bethesda's NiRefObject release path. Generated ROCK bodies store
-     * hknp shapes inside hknpPhysicsSystemData, so local references must be
-     * balanced with the same low-word CAS and vtable +0x18 destroy callback
-     * used by the executable. This helper keeps those ownership transitions
-     * explicit and prevents body creation failures from leaking generated
-     * shapes or system-data arrays.
-     */
+    // Havok hkReferencedObject refcount: low-word CAS and vtable+0x18 destroy (not NiRefObject).
     inline void addRef(const void* object)
     {
         if (!object) {

@@ -21,32 +21,13 @@ namespace rock::native_quick_loot_panel
         using native_world_ui_anchor::attachCarrier;
         using native_world_ui_anchor::moveTo;
 
-        /*
-         * FO4VR 1.2.72, raw disassembly of the HUDQuickContainerDataModel
-         * update 0xA92290. It copies the right and left wand picks from the
-         * wand view-caster events into model +0x364 (0xA923E4) and +0x368
-         * (0xA923F7), then locks model +0x268 (lea 0xA923FD, call 0xA92417 to
-         * the spin-lock acquire 0x24E10). Everything after that reads the
-         * picks from the two slots: the target choice 0xA96150 returns +0x364
-         * when 0xA94EA0 accepts it, else +0x368, and the data the panel
-         * renders records whether +0x364 is lootable (0xA928C0..0xA928EE).
-         * The panel lists a container only when that primary flag is set, so
-         * a pick by the left wand alone chose the container but left the
-         * panel blank.
-         *
-         * The lock call is redirected. Before it runs, when the left wand owns
-         * the listing the two slots are swapped, so the model treats its pick
-         * as the primary one for the rest of this update and until the next
-         * update copies the real picks again. 0xF0A130, which gates the copy,
-         * returns true on VR.
-         */
+        // HUDQuickContainerDataModel update (0xA92290): picks at +0x364 (right) / +0x368 (left); lock at +0x268 (call 0xA92417).
         constexpr std::uintptr_t kPicksCopiedLockCall = 0xA92417;
         constexpr std::uintptr_t kSpinLockAcquire = 0x24E10;
         constexpr std::ptrdiff_t kModelLockOffset = 0x268;
         constexpr std::ptrdiff_t kRightPickOffset = 0x364;
         constexpr std::ptrdiff_t kLeftPickOffset = 0x368;
         constexpr std::uintptr_t kIsLootableTarget = 0xA94EA0;
-        // The engine's invalid reference handle, compared at 0xA96186.
         constexpr std::uintptr_t kInvalidHandle = 0x392E884;
 
         struct ExpectedBytes
@@ -72,19 +53,7 @@ namespace rock::native_quick_loot_panel
             { 0xA9240D, { 0x48, 0x8B, 0xCB }, 3 }, // mov rcx, rbx
         } };
 
-        /*
-         * HUDRolloverModel vtable slot 16 (call [vtable+0x80]) says whether a
-         * wand's Search prompt hosts the quick container: the primary model
-         * returns true (0xADDD60, mov al,1), the secondary false (0xADDD80,
-         * xor al,al). Its only callers in the rollover code (0xAC7870,
-         * 0xAC7E10, 0xAC7F60, 0xAD8930) pair it with the quick container
-         * state's primary-lootable flag (0xAC5C30 reads state +0xC0) to hide
-         * the hosting wand's prompt while the panel lists, and with dead-actor
-         * picks. Both slots are replaced: at the container a wand hosts the
-         * panel exactly when it points at the listed container, on a hand the
-         * hand that carries it hosts it, and with nothing listed or in
-         * RightHand mode both return their native answers.
-         */
+        // HUDRolloverModel vtable slot 16 (+0x80): whether a wand's Search prompt hosts the quick container.
         struct RolloverHostSlot
         {
             std::uintptr_t vtable;
@@ -96,28 +65,9 @@ namespace rock::native_quick_loot_panel
         constexpr RolloverHostSlot kPrimaryRolloverHost{ 0x2D4ED78, 0xADDD60, { 0xB0, 0x01, 0xC3 } };
         constexpr RolloverHostSlot kSecondaryRolloverHost{ 0x2D4EF98, 0xADDD80, { 0x32, 0xC0, 0xC3 } };
 
-        /*
-         * WSLootModel: its constructor 0xC85560 stores itself at 0x5ACBC98.
-         * The player VR node builder 0xEF21A0 attaches it to
-         * PrimaryUIAttachNode (player +0x700) through 0xC90220, which attaches
-         * model +0x10; the model's placement 0xC85680 writes the fHUDLoot
-         * offset, pitch and scale into that same root's local transform.
-         */
         constexpr std::uintptr_t kLootModel = 0x5ACBC98;
         constexpr std::ptrdiff_t kModelRootOffset = 0x10;
 
-        /*
-         * The panel's TAKE and TRANSFER buttons are the primary touchpad's
-         * world-space menu, WSPrimaryTouchpadInputModel: its constructor
-         * 0xC8CA90 stores the model at 0x5ACBCB8 (0xC8CADE), the player VR node
-         * builder attaches it to PrimaryWandTouchpad, player +0x6F8
-         * (0xEF51D9..0xEF51EA, through 0xC90220), and its placement 0xC8CBE0
-         * writes the local transform of its root, model +0x10 (mov rbx,
-         * [rcx+0x10] at 0xC8CBF2). Measured on the bench: that root is the
-         * "Point002" HUD glass under PrimaryWandTouchpad, and app-culling it
-         * removes exactly the TAKE and TRANSFER buttons. The game culls and
-         * shows it itself.
-         */
         constexpr std::uintptr_t kHintModel = 0x5ACBCB8;
 
         constexpr std::array<ExpectedBytes, 3> kExpectedHintModel{ {
@@ -129,67 +79,40 @@ namespace rock::native_quick_loot_panel
             { 0xC8CBF2, { 0x48, 0x8B, 0x59, 0x10 }, 4 },
         } };
 
-        /*
-         * Meshes\world_Loot.nif (Fallout4_VR - Main.ba2): the quickLoot:0 quad
-         * lies in its XZ plane (Y = 0); U grows along +X and V shrinks along
-         * +Z, so the text reads along +X with +Z up and faces -Y.
-         */
         constexpr native_world_ui_anchor::FaceFrame kLootFace{ { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f },
             { 0.0f, -1.0f, 0.0f } };
 
-        /*
-         * CloserHand: when both wands pick lootable containers (often the same
-         * one, with both hands on a two-handed weapon), a hand takes the panel
-         * only when it is this much closer to its container than the owning
-         * hand is to its own. Without the margin the panel flipped hands every
-         * few frames on near-equal distances. Game units; about 7 cm.
-         */
         constexpr float kOwnerSwitchMargin = 5.0f;
         constexpr float kNoPick = (std::numeric_limits<float>::max)();
 
         using SpinLockAcquire = void* (*)(void*, std::uintptr_t);
         using IsLootableTarget = bool (*)(void*, std::uint32_t*);
 
-        // Which wands host the container the panel lists.
         enum ListedFlags : std::uint8_t
         {
             kListed = 1 << 0,
             kRightHostsListed = 1 << 1,
             kLeftHostsListed = 1 << 2,
-            // The left wand's pick is listed (the picks were swapped).
             kLeftOwnsListed = 1 << 3,
         };
 
         SpinLockAcquire g_lockAcquire{ nullptr };
         bool g_attempted{ false };
-        // Written by the game thread, read by the HUD data model update.
         std::atomic<Placement> g_placement{ Placement::AtContainer };
         std::atomic<bool> g_preferLeft{ false };
-        // Written by the HUD data model update; read by the rollover models
-        // and the game thread.
         std::atomic<std::uint8_t> g_listedFlags{ 0 };
         std::atomic<std::uint32_t> g_listedPick{ 0 };
         std::atomic<std::uint32_t> g_rightPick{ 0 };
         std::atomic<std::uint32_t> g_leftPick{ 0 };
-        // Written by the HUD data model update in every placement; read by the
-        // input handlers (inputTarget).
         std::atomic<std::uint32_t> g_inputTarget{ 0 };
-        // Game thread only. ROCK's carrier nodes: one under the room node that
-        // holds the panel at its container, one under the left wand that holds
-        // it on the left hand. They outlive player node rebuilds and are
-        // re-parented when their old parent is gone.
-        // Never destroyed: an engine object released in DLL detach raises R6025 during ExitProcess.
+        // Intentionally leaked: releasing engine NiPointers in DLL detach raises R6025 during ExitProcess.
         RE::NiPointer<RE::NiNode>& g_containerCarrier = *new RE::NiPointer<RE::NiNode>;
         RE::NiPointer<RE::NiNode>& g_leftCarrier = *new RE::NiPointer<RE::NiNode>;
-        // Holds the TAKE and TRANSFER hints off the right hand. It hangs under
-        // the room node, never under the left wand: FRIK scales to zero the
-        // first node named "Point002" it finds under the left wand every frame
-        // (Skeleton::hideFistHelpers), and the hints' root carries that name.
+        // Must live under room node, not left wand: FRIK zeroes the first "Point002" under left wand every frame.
         RE::NiPointer<RE::NiNode>& g_hintCarrier = *new RE::NiPointer<RE::NiNode>;
         bool g_containerCarrierFailed{ false };
         bool g_leftCarrierFailed{ false };
         bool g_hintCarrierFailed{ false };
-        // The hint model matched at install; otherwise the hints stay native.
         bool g_hintsFollow{ false };
         std::optional<Placement> g_appliedPlacement;
 
@@ -206,7 +129,6 @@ namespace rock::native_quick_loot_panel
             return "unknown";
         }
 
-        // Runs once per model update, right after the real picks are copied.
         void chooseListedPick(std::byte* model)
         {
             static REL::Relocation<IsLootableTarget> isLootable{ REL::Offset(kIsLootableTarget) };
@@ -216,7 +138,7 @@ namespace rock::native_quick_loot_panel
             const std::uint32_t right = *rightSlot;
             const std::uint32_t left = *leftSlot;
 
-            // 0xA94EA0 takes the handle by address; the native callers pass a copy.
+            // 0xA94EA0 takes handle by address.
             std::uint32_t candidate = right;
             const bool rightLootable = right != invalid && isLootable(model, &candidate);
             candidate = left;
@@ -224,9 +146,6 @@ namespace rock::native_quick_loot_panel
 
             const Placement placement = g_placement.load(std::memory_order_relaxed);
             if (placement == Placement::RightHand) {
-                // The native listing, prompts and picks, untouched. The input
-                // target is the native choice (0xA96150): the right pick when
-                // lootable, else the left one.
                 g_inputTarget.store(rightLootable ? right : (leftLootable ? left : 0), std::memory_order_release);
                 g_listedFlags.store(0, std::memory_order_relaxed);
                 g_rightPick.store(0, std::memory_order_relaxed);
@@ -244,8 +163,6 @@ namespace rock::native_quick_loot_panel
                 return;
             }
 
-            // At the container the native choice stands (the right pick when
-            // lootable); on a hand, the closer hand when both wands pick.
             const bool leftOwns = leftLootable &&
                 (!rightLootable ||
                     (placement == Placement::CloserHand && g_preferLeft.load(std::memory_order_relaxed)));
@@ -256,8 +173,6 @@ namespace rock::native_quick_loot_panel
             }
             std::uint8_t flags = kListed | (leftOwns ? kLeftOwnsListed : 0);
             if (placement == Placement::CloserHand) {
-                // Only the hand that carries the panel hosts it; the other
-                // wand keeps its own prompt.
                 flags |= leftOwns ? kLeftHostsListed : kRightHostsListed;
             } else {
                 flags |= (right == listed ? kRightHostsListed : 0) | (left == listed ? kLeftHostsListed : 0);
@@ -269,19 +184,16 @@ namespace rock::native_quick_loot_panel
 
         void* afterPicksCopied(void* lock, const std::uintptr_t argument)
         {
-            // The redirected call passes model + 0x268 (lea 0xA923FD, mov 0xA9240D).
             chooseListedPick(static_cast<std::byte*>(lock) - kModelLockOffset);
             return g_lockAcquire(lock, argument);
         }
 
-        // Native answer (true) whenever nothing is listed.
         bool primaryRolloverHostsPanel(void*)
         {
             const auto flags = g_listedFlags.load(std::memory_order_relaxed);
             return !(flags & kListed) || (flags & kRightHostsListed);
         }
 
-        // Native answer (false) whenever nothing is listed.
         bool secondaryRolloverHostsPanel(void*)
         {
             const auto flags = g_listedFlags.load(std::memory_order_relaxed);
@@ -306,7 +218,6 @@ namespace rock::native_quick_loot_panel
                 bytes == host.nativeBytes;
         }
 
-        // Both prompts switch together or neither does.
         void installRolloverHosts()
         {
             if (!rolloverHostSlotMatches(kPrimaryRolloverHost) || !rolloverHostSlotMatches(kSecondaryRolloverHost)) {
@@ -326,8 +237,6 @@ namespace rock::native_quick_loot_panel
             return native_world_ui_anchor::distanceToReference(handleValue, wand).value_or(kNoPick);
         }
 
-        // CloserHand: publishes which hand the next model update gives the
-        // panel when both wands pick lootable containers.
         void updatePreference(const float right, const float left)
         {
             const bool onLeft = (g_listedFlags.load(std::memory_order_relaxed) & kLeftOwnsListed) != 0;
@@ -348,7 +257,6 @@ namespace rock::native_quick_loot_panel
             g_preferLeft.store(preferLeft, std::memory_order_relaxed);
         }
 
-        // Reflection across the wand's X axis; it stays a proper rotation.
         RE::NiTransform mirroredAcrossX(RE::NiTransform transform)
         {
             transform.translate.x = -transform.translate.x;
@@ -365,24 +273,17 @@ namespace rock::native_quick_loot_panel
             return model ? *reinterpret_cast<RE::NiAVObject**>(model + kModelRootOffset) : nullptr;
         }
 
-        // The carrier local under the left wand that mirrors a pose
-        // `onRightWand` relative to the right wand for a root with local
-        // `rootLocal`: carrier = mirror(onRightWand) * rootLocal^-1.
         RE::NiTransform mirroredOnLeftLocal(const RE::NiTransform& onRightWand, const RE::NiTransform& rootLocal)
         {
             return transform_math::composeTransforms(mirroredAcrossX(onRightWand), transform_math::invertTransform(rootLocal));
         }
 
-        // CloserHand: the panel rides the hand that owns the listing. Under
-        // the left wand it mirrors the pose it has under the right wand:
-        // carrier = mirror(attach * root) * root^-1.
         void placeOnHand(RE::NiAVObject* root, RE::NiNode* handAttach, RE::NiNode* leftWand)
         {
             const std::uint32_t listed = g_listedPick.load(std::memory_order_acquire);
             const auto flags = g_listedFlags.load(std::memory_order_relaxed);
             const bool onContainer = g_containerCarrier && root->parent == g_containerCarrier.get();
             if (!listed) {
-                // Nothing lists, so the panel is hidden; it stays on the hand it was on.
                 if (onContainer) {
                     moveTo(root, handAttach);
                 }
@@ -398,13 +299,11 @@ namespace rock::native_quick_loot_panel
             moveTo(root, g_leftCarrier.get());
         }
 
-        // AtContainer: the panel stands at the container it lists.
         void placeAtContainer(RE::NiAVObject* root, RE::NiNode* handAttach, RE::NiNode* room, const RE::NiNode* eye)
         {
             const std::uint32_t listed = g_listedPick.load(std::memory_order_acquire);
             const bool onLeft = g_leftCarrier && root->parent == g_leftCarrier.get();
             if (!listed) {
-                // Nothing lists, so the panel is hidden; it stays where it was.
                 if (onLeft) {
                     moveTo(root, handAttach);
                 }
@@ -433,18 +332,6 @@ namespace rock::native_quick_loot_panel
             return carrier && root->parent == carrier.get();
         }
 
-        /*
-         * The TAKE and TRANSFER hints (root H, native under the right touchpad
-         * T) go wherever the panel lists, posed by the hint carrier K under
-         * the room node:
-         * - left hand, mirrored like the panel: K = leftWand * mirror(T * H) * H^-1,
-         *   with leftWand the left wand's local under the room node;
-         * - at the container they keep the offset from the panel they have on
-         *   the hand: the panel stands at room * C * P with P its local under
-         *   the attach node A, so K = C * A^-1 * T.
-         * While nothing lists, or the panel is on the right hand, they are on
-         * the touchpad, where the game shows its other hints.
-         */
         void placeHints(const f4vr::PlayerNodes& nodes, const RE::NiAVObject* panel)
         {
             auto* const hints = modelRoot(kHintModel);
@@ -500,8 +387,6 @@ namespace rock::native_quick_loot_panel
             if (!handAttach) {
                 return;
             }
-            // A root on any other parent belongs to a native rebuild or another
-            // owner; it is left alone.
             auto* const panel = modelRoot(kLootModel);
             if (!panel ||
                 !(panel->parent == handAttach || isUnder(panel, g_containerCarrier) || isUnder(panel, g_leftCarrier))) {
@@ -543,8 +428,6 @@ namespace rock::native_quick_loot_panel
                 kPicksCopiedLockCall);
             return false;
         }
-        // The model lock, or another plugin's detour, which the hook calls through
-        // (write_call returns whichever is there).
         const auto lock = RPS::Runtime::HookChain::resolveCall(callAddress, REL::Offset(kSpinLockAcquire).address());
         if (!lock) {
             ROCK_LOG_WARN(Init,

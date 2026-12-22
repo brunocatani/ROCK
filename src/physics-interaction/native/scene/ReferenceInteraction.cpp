@@ -32,12 +32,9 @@ namespace rock::reference_interaction
             return reinterpret_cast<Fn>(address);
         }
 
-        // VR disassembly witnesses and entry bytes: surface/PA audit.
-        // Each function validates once; missing evidence disables only its field.
         bool hasExtraList(RE::TESObjectREFR* ref)
         {
             void* extra = nullptr;
-            // +100 independently witnessed in 1409BF5D0 and 141411530.
             const bool readable = ref && native_memory::tryReadField(ref, 0x100, extra) &&
                 native_memory::pointerRangeLooksReadable(extra, 0x28);
             static std::atomic<bool> reported{ false };

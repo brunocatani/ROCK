@@ -20,13 +20,7 @@ namespace rock::native_grenade_throw_runtime
 {
     namespace
     {
-        // FO4VR 1.2.72 raw verification:
-        // FC2910 constructs/registers MeleeThrow at PlayerControls+300 with
-        // vtable 2D8A998; FC1C00 independently resolves +300 and clears +2A.
-        // FC8AE0 initializes on press, primes at 37D5B18, launches on release
-        // through EFA340, then clears +28..2A. FCE140 supplies native gates.
-        // EFA170 enters VR mode 4; C64930 restores it via C63C90 (case 4),
-        // which calls F0B190 to remove the preview and disarm without throwing.
+        // FO4VR 1.2.72: PlayerControls+0x300 MeleeThrow (vtable 0x2D8A998); VR mode 4 restored via 0xC64930.
         constexpr std::uintptr_t kControls = 0x5A3B8A0;
         constexpr std::uintptr_t kHandlerVtable = 0x2D8A998;
         constexpr std::uintptr_t kProcess = 0xFC8AE0;
@@ -194,7 +188,6 @@ namespace rock::native_grenade_throw_runtime
                 "Vanilla grenade cancellation pending: stage=VR-UI-mode");
             return;
         }
-        // Another native mode has already performed its own exit cleanup.
         if (mode == 4 && RE::PlayerCharacter::GetSingleton()) {
             reinterpret_cast<void (*)(void*)>(REL::Offset(kRestoreMode).address())(ui);
             if (!native_memory::tryReadField(ui, 0x36C, mode) || mode == 4) {

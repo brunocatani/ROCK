@@ -11,22 +11,7 @@ namespace rock::native_workshop
 {
     namespace
     {
-        /*
-         * Fallout4VR.exe 1.2.72, raw disassembly. Both functions take a status
-         * byte and return the player's workshop reference (or null):
-         *
-         * Query 0x1FDDA0 writes 1 (no workshop found for the player), 2 (already
-         * in Workshop mode), 3 (the workshop is not available to the player) or
-         * 0, and changes nothing else. MenuOpenHandler reads it on the menu
-         * button's press (0x13268D5).
-         *
-         * Entry 0x1FDE20 calls the query and starts Workshop mode (0x219CC0)
-         * only on status 0. Its callers are the StartWorkshop console command
-         * (0x51A900), which prints the four outcomes, and MenuOpenHandler's
-         * menu-button hold (0x1326D34).
-         *
-         * Each prefix runs to the code that decides the status.
-         */
+        // FO4VR 1.2.72: 0x1FDDA0 queries workshop status (0=avail, 1=outside, 2=in, 3=unavail); 0x1FDE20 enters on 0.
         constexpr std::uintptr_t kFunc_QueryWorkshop = 0x1FDDA0;
         constexpr std::array<std::uint8_t, 48> kQueryPrefix{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20,
             0x48, 0x8B, 0xF9, 0xC6, 0x01, 0x01, 0x48, 0x8B, 0x0D, 0x39, 0x66, 0x90, 0x05, 0xE8, 0x64, 0x71, 0x00, 0x00, 0x48,

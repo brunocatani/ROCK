@@ -115,12 +115,6 @@ namespace rock::havok_compound_shape_builder
                     return result;
                 }
 
-                /*
-                 * Blind-verified from raw Fallout4VR.exe 1.2.72 disassembly.
-                 * The dynamic update entry copies each full 0x80
-                 * instance, refreshes its dynamic-tree leaf and aggregate AABB,
-                 * then signals registered shape owners about the mutation.
-                 */
                 const bool entriesMatch =
                     validateNativeEntry("hknpShapeInstance::setShape", offsets::kFunc_ShapeInstance_SetShape,
                         std::array<std::uint8_t, 10>{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20 }) &&
@@ -312,27 +306,13 @@ namespace rock::havok_compound_shape_builder
 
     namespace
     {
-        /*
-         * hknpCompoundShape child storage, FO4VR 1.2.72: the instance array
-         * pointer at +0x60 and its slot count at +0x68; a slot is live when
-         * the byte at +0x60 of its 0x80 record is zero. Raw witnesses: the
-         * controller bound scan at 141E2538B..141E253AD (count [R15+0x68],
-         * array [R15+0x60], CMP byte [slot+0x60],0) and updateInstances at
-         * 1416E4850, which indexes the same array by instance id.
-         */
+        // FO4VR 1.2.72 hknpCompoundShape: instances ptr +0x60, slot count +0x68, 0x80-byte slot free byte +0x60 == 0.
         constexpr std::ptrdiff_t kCompoundInstances = 0x60;
         constexpr std::ptrdiff_t kCompoundInstanceSlots = 0x68;
         constexpr std::size_t kInstanceFreeMarker = 0x60;
         constexpr std::int32_t kMaxNativeCompoundSlots = 64;
 
-        /*
-         * Instance flags at +0x0C. The engine's character bumper switch
-         * (141E219F0) reads bit 6 as "this child collides" (141E21AF5: shr
-         * eax,6 / and al,1) and writes it back with the six bits 24..29 set
-         * (141E21B24..B37: or 0x40 to switch on, and 0xC0FFFFBF to switch
-         * off, then or 0x3F000000) before submitting the record through
-         * updateInstances.
-         */
+        // Instance flags +0x0C: bit 6 (0x40) enabled; updateInstances requires bits 24..29 (0x3F000000) set.
         constexpr std::size_t kInstanceFlags = 0x0C;
         constexpr std::uint32_t kInstanceEnabled = 0x40;
         constexpr std::uint32_t kInstanceSubmittedBits = 0x3F00'0000;
@@ -416,8 +396,7 @@ namespace rock::havok_compound_shape_builder
             return true;
         }
 
-        // The copy owns a reference to its shape, as the engine's own record
-        // copy (1416E3340) does; setShape then trades it for newChild.
+        // Submitted record copy owns a shape ref; setShape trades it for newChild.
         havok_ref_count::addRef(currentChild);
         api.setShape(std::addressof(instance), newChild);
         api.updateInstances(compound, std::addressof(instanceIndex), 1, std::addressof(instance));
@@ -444,7 +423,6 @@ namespace rock::havok_compound_shape_builder
 
         flags = (enabled ? (flags | kInstanceEnabled) : (flags & ~kInstanceEnabled)) | kInstanceSubmittedBits;
         std::memcpy(instance.bytes.data() + kInstanceFlags, &flags, sizeof(flags));
-        // The submitted copy owns a reference to its shape, as the engine's does.
         havok_ref_count::addRef(child);
         api.updateInstances(compound, std::addressof(instanceIndex), 1, std::addressof(instance));
         havok_ref_count::release(child);

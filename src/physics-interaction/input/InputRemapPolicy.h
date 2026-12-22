@@ -13,8 +13,6 @@ namespace rock::input_remap_policy
         return target != 0 && (target == left || target == right);
     }
 
-    // ROCK's grab is the logical OpenVR grip bit. The [Controls] button layout
-    // chooses the physical input behind it before any ROCK read.
     inline constexpr int kGrabButtonId = button_layout_policy::kGripBit;
 
     [[nodiscard]] constexpr bool buttonChordHeld(bool available, std::uint64_t pressed, std::uint64_t rearm,
@@ -31,7 +29,6 @@ namespace rock::input_remap_policy
         return buttonChordHeld(available, pressed, rearm, chord);
     }
 
-    // These native take/equip targets are always protected while the activating hand holds a ROCK object.
     inline constexpr std::string_view kNativeTakeEquipFormTypes = "WEAP,ARMO,AMMO,MISC,INGR,ALCH,BOOK,KEYM,SLGM";
 
     enum class ActivateTarget : std::uint8_t
@@ -50,8 +47,6 @@ namespace rock::input_remap_policy
 
     [[nodiscard]] constexpr bool shouldPrioritizeNativeActivation(ActivateTarget target, bool handEngaged) noexcept
     {
-        // Only this wand's target can own use input. The other wand's fallback
-        // remains evidence for take protection, never for stealing reload/scope.
         return target == ActivateTarget::NativeActivation || (target == ActivateTarget::TakeEquip && !handEngaged);
     }
 
@@ -177,21 +172,8 @@ namespace rock::input_remap_policy
 
     [[nodiscard]] constexpr bool isValidButtonId(int buttonId) { return buttonId >= 0 && buttonId < 64; }
 
-    /*
-     * Fallout VR consumes trigger as both an OpenVR button bit and analog Axis1.x.
-     * ROCK keeps those raw values readable and suppresses the native trigger action
-     * gates instead, otherwise attack handling can still auto-ready the weapon even
-     * after the ReadyWeapon action itself is suppressed.
-     */
     inline constexpr int kOpenVrSteamVrTriggerButtonId = button_layout_policy::kTriggerBit;
 
-    /*
-     * OpenVR k_EButton_A: the lower face button on BOTH controllers (right A,
-     * left X) sets bit 7 of its own controller's ulButtonPressed mask.
-     * Live-verified via the reload-gate trace: a right-A Activate
-     * event reports idCode 7 while the right tracker holds bit 7, and a held
-     * left X raises the same bit on the left tracker only.
-     */
     inline constexpr int kOpenVrAcceptButtonId = button_layout_policy::kLowerFaceBit;
 
     [[nodiscard]] constexpr bool isAllowedGrabButtonId(int buttonId)
@@ -240,31 +222,12 @@ namespace rock::input_remap_policy
             input.eventMatched && input.weaponDrawn && input.primaryHandEvent;
     }
 
-    /*
-     * Reload belongs to the physical hand currently occupying the firing
-     * grip: right A for a right firing grip, left X for a left firing grip.
-     *
-     * A-side route. The hooked ActivateHandler only ever receives Activate/
-     * WandAccept from the PRIMARY wand — live-verified: every gate
-     * trace across sessions reports a primary-wand device and left-X presses
-     * never produce an event here (an earlier raw-snapshot resolution built
-     * on the opposite assumption also rejected legitimate presses whenever
-     * both controllers held their shared accept-button bit). The event's
-     * physical hand therefore IS the primary-wand hand; reload routes only
-     * while that same hand occupies the firing grip. A secondary-hand firing
-     * grip is handled by the raw A/X gesture classifier instead.
-     */
     [[nodiscard]] constexpr bool shouldRouteFiringHandActivateReload(const NativeActivateReloadInput& input)
     {
         return input.gameplayInputAllowed && !input.menuInputActive && input.weaponDrawn &&
             input.primaryHandEvent && input.firingHandIsPrimaryHand && input.buttonJustPressed && input.eventMatched;
     }
 
-    /*
-     * The complete primary-wand A/X event is claimed by ROCK. Raw physical
-     * state decides later whether release means reload or whether the hold
-     * threshold converted the gesture into scope ownership.
-     */
     [[nodiscard]] constexpr bool shouldDeferFiringHandActivateForManualScope(const ManualScopeActivateInput& input)
     {
         return input.rawInputCaptureAvailable && input.gameplayInputAllowed && !input.menuInputActive &&
@@ -282,11 +245,6 @@ namespace rock::input_remap_policy
         return input.featureAvailable && input.canUseFiringGripInput && !input.menuInputActive;
     }
 
-    /*
-     * Loose-weapon equip fires on an explicit trigger edge from the SAME hand
-     * that owns the held weapon or after that hand settles in the firing-grip
-     * zone. Both paths apply to either physical hand.
-     */
     [[nodiscard]] constexpr bool shouldRequestHeldWeaponEquip(const HeldWeaponEquipInput& input)
     {
         return input.gameplayInputAllowed && !input.menuInputActive &&
@@ -295,14 +253,6 @@ namespace rock::input_remap_policy
                 (input.gripZoneEquipEnabled && input.gripZoneEquipSettled));
     }
 
-    /*
-     * The vanilla Favorites menu shares the right stick click with RobCo PALM's
-     * default opener, with Bipod Mode on a right-hand weapon and with held
-     * placement of a right-hand object. A loaded PALM takes the click: players
-     * use PALM or the vanilla menu. The bipod or placement takes it while it
-     * would act on the press, the same rule PALM follows through
-     * WeaponStateFlag::BipodRightInputReserved and PlacementClickFlag.
-     */
     [[nodiscard]] constexpr bool vanillaFavoritesMenuAllowed(bool robcoPalmLoaded, bool rightStickClickReserved)
     {
         return !robcoPalmLoaded && !rightStickClickReserved;
@@ -310,46 +260,20 @@ namespace rock::input_remap_policy
 
     [[nodiscard]] constexpr bool shouldSuppressNativeFavoritesAction(const NativeActionSuppressionInput& input)
     {
-        // Native Favorites owns WandThumbClick only while the vanilla menu is
-        // allowed (vanillaFavoritesMenuAllowed, carried as !suppressionEnabled).
-        // Gameplay and menu gates never restore it.
-        // Raw OpenVR input remains available to ROCK and its API consumers.
         return input.suppressionEnabled && input.eventMatched;
     }
 
     [[nodiscard]] constexpr bool shouldSuppressNativeMeleeThrowAction(const NativeActionSuppressionInput& input)
     {
-        // The logical OpenVR grip is ROCK's grab button. It never belongs to the
-        // native grenade/throw handler, including for a real melee weapon.
         return input.suppressionEnabled && input.gameplayInputAllowed && !input.menuInputActive &&
             input.eventMatched;
     }
 
-    /*
-     * ROCK permanently moves gameplay Pip-Boy opening off the secondary-wand
-     * trigger. Only the verified VR WandTrigger event is claimed here: direct
-     * keyboard/gamepad Pipboy bindings and primary-wand attack events remain
-     * native. Only an already-open Pip-Boy retains native trigger handling;
-     * another menu or a gameplay gate must not restore trigger opening.
-     * Holding a ROCK object does not change native flashlight handling.
-     */
     [[nodiscard]] constexpr bool shouldSuppressLegacyPipboyTriggerOpen(const LegacyPipboyTriggerOpenInput& input)
     {
         return !input.pipboyMenuOpen && input.eventMatched && input.secondaryWandEvent;
     }
 
-    /*
-     * FO4's Activate button ("Activate"/"WandAccept") is one native event regardless of
-     * on-screen prompt text (Take/Talk/Open/Search/Read) - verified via raw
-     * disassembly of ActivateHandler::HandleEvent's call chain: there is no separate "Take"
-     * input action, the Take-vs-other outcome is decided deep inside the target ref's own
-     * per-FormType virtual Activate dispatch, not reachable as a flat branch from the input
-     * handler. ROCK does not chase that internal dispatch; it instead classifies the same wand
-     * pick-ref target the handler is about to act on by FormType (fixed allowlist)
-     * and only suppresses when the SAME hand whose wand fired the press is currently holding a
-     * ROCK object, so Talk/Open/Search/Read and the opposite hand's Activate keep working on
-     * the same button.
-     */
     [[nodiscard]] constexpr bool shouldSuppressNativeTakeEquipAction(const NativeActionSuppressionInput& input)
     {
         return input.gameplayInputAllowed && !input.menuInputActive && input.eventMatched &&

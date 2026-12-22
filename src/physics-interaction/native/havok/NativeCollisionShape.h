@@ -27,7 +27,5 @@ namespace rock::native_scene
         CollisionShapeQueryStage stage{ CollisionShapeQueryStage::Node };
     };
 
-    // Game-thread scene inspection only. The caller must keep the scene/template
-    // alive; the returned shape is borrowed for that inspection, never retained.
     [[nodiscard]] CollisionShapeQueryResult queryCollisionShape(RE::NiAVObject* node);
 }

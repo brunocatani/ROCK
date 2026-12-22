@@ -19,36 +19,8 @@ namespace rock::character_controller_shape
 {
     namespace
     {
-        /*
-         * Fallout4VR.exe 1.2.72, raw disassembly.
-         *
-         * Controller: the active shape index at +0x354 selects one of two
-         * shape references at +0x360 (GetActiveShape 14081C940: MOVSXD
-         * RAX,[RCX+0x354]; MOV R8,[RCX+RAX*8+0x360]; the cinfo copy at
-         * 141E25220..141E252D9 writes the same fields). Index 1, the pencil,
-         * is the default of an upright actor (141E1EAD4).
-         *
-         * Proxy (hknpCharacterProxy at controller +0x470): shape +0x20, body id
-         * +0x30, world +0x38, position +0x70. SetShapeImpl 141E4DDF0 compares
-         * its argument with [[this+0x470]+0x20] and forwards to the proxy's
-         * setShape 141AF0A40, which sets the body's shape in the world
-         * ([RCX+0x38], [RCX+0x30]), stores it at +0x20, recomputes the cached
-         * bounds at +0x80 and drops the cached manifold.
-         *
-         * Hull: CreatePencilShape 141E2BA30(manager, upper, lower, radius,
-         * step, inset) builds an hknpConvexPolytopeShape of 20 vertex slots at
-         * +0x50 (count +0x30, offset +0x32): the lower tip, eight lower ring
-         * vertices, eight upper ring vertices and the apex. The manager
-         * argument is not read. Its scale and margin come from the globals
-         * below, which the same function initializes.
-         *
-         * Bumper: the engine's switch 141E219F0(controller, on) acts only
-         * while [controller+0x441] is set, records the wanted state at
-         * [controller+0x440], and finds the bumper among the compound's
-         * children as the one whose shape carries the bumper material: the
-         * dword at shape+0x18 (141E14A60 with -1: MOV EAX,[RCX+0x18]) equal
-         * to the global at 1465A4F44 (141E21AD0).
-         */
+        // FO4VR 1.2.72: controller active shape index +0x354 -> refs +0x360; proxy +0x470 (shape +0x20, bodyId +0x30, world +0x38, pos +0x70).
+        // Pencil polytope: 20 verts at +0x50 (count +0x30, offset +0x32); bumper material at shape+0x18 == global 0x65A4F44.
         constexpr std::uintptr_t kFunc_CreatePencilShape = 0x1E2BA30;
         constexpr std::uintptr_t kFunc_CharacterProxy_SetShape = 0x1AF0A40;
         constexpr std::uintptr_t kFunc_ProxyController_SetShapeImpl = 0x1E4DDF0;
@@ -79,7 +51,6 @@ namespace rock::character_controller_shape
         constexpr std::uint16_t kPencilVertexOffset = 0x20;
         constexpr std::size_t kPencilVertices = 18;
         constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFFu;
-        // The lower ring sits this far above the tip plus the step argument (141E2BBE9).
         constexpr float kLowerRingLift = 0.1f;
 
         struct Vertex
@@ -122,8 +93,6 @@ namespace rock::character_controller_shape
             return type;
         }
 
-        // hknpShape::getType through the slot the engine itself calls on a
-        // controller shape (CALL [vtable+0x20]; CMP EAX,8 at 141E2537F).
         [[nodiscard]] int shapeType(RE::hknpShape* shape) noexcept
         {
             std::uintptr_t vtable = 0;
@@ -177,8 +146,6 @@ namespace rock::character_controller_shape
                     std::array<std::uint8_t, 10>{ 0x48, 0x63, 0x81, 0x54, 0x03, 0x00, 0x00, 0x83, 0xF8, 0x02 }) &&
                 native_code::bytesMatch(kSite_ActiveShapeRead,
                     std::array<std::uint8_t, 7>{ 0x4D, 0x8B, 0x81, 0x60, 0x03, 0x00, 0x00 }) &&
-                // The bumper switch: its two controller flags, the material
-                // global and the child's shape at +0x50, and the material read.
                 native_code::bytesMatch(kFunc_SetBumper,
                     std::array<std::uint8_t, 37>{ 0x40, 0x53, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xB8, 0x00, 0x00, 0x00, 0x80,
                         0xB9, 0x41, 0x04, 0x00, 0x00, 0x00, 0x44, 0x0F, 0xB6, 0xFA, 0x48, 0x8B, 0xD9, 0x0F, 0x84, 0xED,
@@ -226,7 +193,6 @@ namespace rock::character_controller_shape
         if (!std::isfinite(ringRadius) || ringRadius < 0.01f || ringRadius > 5.0f) {
             return false;
         }
-        // The engine's diagonal factor is 0.7071, so ring radii agree to five digits.
         const float radiusTolerance = ringRadius * 0.002f;
         for (std::size_t i = 1; i <= 16; ++i) {
             const float ringZ = i <= 8 ? vertices[1].z : vertices[9].z;
@@ -258,7 +224,6 @@ namespace rock::character_controller_shape
             return nullptr;
         }
 
-        // Inverse of the builder's own vertex arithmetic (141E2BB4E..141E2BE1A).
         const float insetGame = geometry.inset ? globals.marginGame : 0.0f;
         alignas(16) const std::array<float, 4> upper{ 0.0f, 0.0f,
             (geometry.upperRingZ - geometry.radius * 0.5f) / globals.gameToHavok + insetGame, 0.0f };

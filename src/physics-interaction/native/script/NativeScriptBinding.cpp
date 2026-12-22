@@ -10,8 +10,6 @@ namespace rock::native_script_binding
 {
     namespace
     {
-        // GameVM+0xB0 and VM slots 23/24 are witnessed by 1413FA6E0/1413FA890;
-        // the VM vtable identity gates every call through it.
         constexpr std::uintptr_t kGameVmSingletonRva = 0x5935428;
         constexpr std::ptrdiff_t kGameVmVirtualMachineOffset = 0xB0;
         constexpr std::uintptr_t kVirtualMachineVtableRva = 0x309D998;
@@ -83,9 +81,6 @@ namespace rock::native_script_binding
             failedStage = "script-type";
             return false;
         }
-        // 1426C2060 derives this span from type +40/+44/+50; 1426C5FC0
-        // independently confirms the linked state, variable count and data base.
-        // The property search at 1426C6AC0 advances in 0x48-byte records.
         const auto* properties = type->GetPropertyIter();
         if (!type->data || !type->GetNumProperties() ||
             !native_memory::pointerRangeLooksReadable(properties, type->GetNumProperties() * sizeof(*properties))) {

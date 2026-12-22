@@ -11,11 +11,6 @@ namespace RE
 
 namespace rock
 {
-    /*
-     * Fixed-capacity, physics-thread-only ownership of native counted
-     * hknpPairCollisionFilter entries. The service never retains transient
-     * body pointers; collision-object identities only guard body-ID reuse.
-     */
     template <std::size_t MaximumPairs, std::size_t OwnerGroupCount>
     class BasicHavokPairCollisionLeaseSet
     {
@@ -44,8 +39,6 @@ namespace rock
         [[nodiscard]] ReconcileResult reconcile(RE::hknpWorld* world, const DesiredPair* desiredPairs,
             std::size_t desiredPairCount) noexcept;
 
-        // World teardown invalidates both the filter and its pair table. No
-        // native call is legal once that world lifetime has ended.
         void abandonWorld() noexcept;
 
     private:

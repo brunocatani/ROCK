@@ -40,16 +40,11 @@ namespace rock::input_remap_runtime::detail
         std::atomic<std::uint64_t> pressedEdges{ 0 };
         std::atomic<std::uint64_t> releasedEdges{ 0 };
         std::atomic<std::uint64_t> rearmPressedMask{ 0 };
-        // Function tag latched when a slot's press edge is recorded so a
-        // press+release before the frame tick keeps its bound function.
         std::array<std::atomic<std::uint8_t>, button_layout_policy::kSlotCount> pressedFunctionTags{
             kNoFunctionTag, kNoFunctionTag, kNoFunctionTag, kNoFunctionTag, kNoFunctionTag
         };
-        // Last raw analog trigger (Axis1) sample; feeds the left-hand
-        // fire remap which presents it on the other wand's state.
         std::atomic<float> triggerAxisX{ 0.0f };
         std::atomic<float> triggerAxisY{ 0.0f };
-        // Publish the pair atomically: UI readers may run between controller polls.
         std::atomic<std::uint64_t> thumbstickAxes{ 0 };
         std::atomic<std::uint64_t> sampleSequence{ 0 };
         std::atomic<std::uint64_t> sampleTickMilliseconds{ 0 };
@@ -59,9 +54,6 @@ namespace rock::input_remap_runtime::detail
     using PipboyRoute = pipboy_pause_gesture_policy::PipboyRoute;
     using ActivateTarget = input_remap_policy::ActivateTarget;
 
-    // -----------------------------------------------------------------------
-    // Cross-thread shared state (defined in InputRemapRuntime.cpp)
-    // -----------------------------------------------------------------------
     extern std::array<ControllerTracker, 2> s_controllers;
     extern std::array<std::atomic<std::uint64_t>, 2> s_buttonLayouts;
 
@@ -105,9 +97,6 @@ namespace rock::input_remap_runtime::detail
     extern std::atomic<bool> s_hooksInstalled;
     extern std::atomic<bool> s_pipboyMenuOpen;
 
-    // -----------------------------------------------------------------------
-    // Small shared helpers
-    // -----------------------------------------------------------------------
     [[nodiscard]] constexpr std::size_t controllerIndex(input_remap_policy::Hand hand)
     {
         return hand == input_remap_policy::Hand::Left ? 0u : 1u;
@@ -123,7 +112,7 @@ namespace rock::input_remap_runtime::detail
         return weaponRouting().slotOneOwnsTrigger(hand == input_remap_policy::Hand::Left);
     }
 
-    // A separate function: SEH cannot share a frame with objects that unwind.
+    // Separate function: SEH cannot share a frame with unwinding objects.
     [[nodiscard]] inline bool tryExchangeSlot(void** slot, void* expected, void* hook) noexcept
     {
         __try {
@@ -134,14 +123,7 @@ namespace rock::input_remap_runtime::detail
         }
     }
 
-    /*
-     * FRIK, RPS UI and other plugins patch the same OpenVR table with the same
-     * protect, write, restore steps, and protection is per page: another
-     * thread's restore can make the page read-only between our protect and
-     * our write. Each attempt therefore tolerates a refused write and a slot
-     * that changed underneath it. A failed install returns false instead of
-     * crashing, because installInputRemapHooks is called again every frame.
-     */
+    // Other plugins patch this OpenVR vtable concurrently; page protection can race, so tolerate refused writes and retry.
     template <typename Fn>
     bool patchPointerSlot(void** slot, Fn hook, std::atomic<Fn>& original, const char* label)
     {
@@ -190,7 +172,6 @@ namespace rock::input_remap_runtime::detail
             SwitchToThread();
         }
 
-        // Retried by the caller each frame, so this logs at a controlled rate.
         static std::atomic<std::uint32_t> s_refusedInstalls{};
         if ((s_refusedInstalls.fetch_add(1, std::memory_order_relaxed) & 0xFF) == 0) {
             ROCK_LOG_ERROR(Input, "{} hook not installed after {} attempts: slot=0x{:X} stayed unwritable; retrying",
@@ -210,9 +191,6 @@ namespace rock::input_remap_runtime::detail
         return patchPointerSlot(&vtable[index], hook, original, label);
     }
 
-    // -----------------------------------------------------------------------
-    // Cross-TU functions: Menu / Suppression / Coordinator (InputRemapRuntime.cpp)
-    // -----------------------------------------------------------------------
     [[nodiscard]] bool isInputBlockingMenuActive();
     [[nodiscard]] bool isGameStoppingMenuInputActive();
     [[nodiscard]] std::uint64_t uiCapturedButtons(bool isLeft) noexcept;
@@ -223,14 +201,8 @@ namespace rock::input_remap_runtime::detail
     [[nodiscard]] PipboyRoute currentPipboyRoute();
     [[nodiscard]] float bindingHoldSeconds(function_binding_policy::Function function);
 
-    // -----------------------------------------------------------------------
-    // Cross-TU functions: OpenVR polling hooks (InputRemapOpenVrHooks.cpp)
-    // -----------------------------------------------------------------------
     [[nodiscard]] bool installOpenVrHooks();
 
-    // -----------------------------------------------------------------------
-    // Cross-TU functions: Native FO4VR action hooks (InputRemapNativeHooks.cpp)
-    // -----------------------------------------------------------------------
     void detectRobCoPalm();
     [[nodiscard]] bool updateNativeActionSuppressionHooks();
     [[nodiscard]] bool dispatchNativeReloadAction();

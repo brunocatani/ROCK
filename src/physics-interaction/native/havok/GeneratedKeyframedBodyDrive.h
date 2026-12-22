@@ -27,8 +27,6 @@ namespace rock
         inline constexpr float kTinyDistanceGameUnits = 0.0001f;
         inline constexpr float kTinyRotationRadians = 0.000001f;
 
-        // Unusable source intervals stay zero: they must never fabricate a
-        // nominal rate for velocity math (callers check isUsableDelta first).
         inline float sanitizeSourceDeltaSeconds(float value)
         {
             return havok_physics_timing::isUsableDelta(value) ? value : 0.0f;
@@ -89,8 +87,6 @@ namespace rock
             velocityHavok.y -= normal.y * excess;
             velocityHavok.z -= normal.z * excess;
 
-            // A moving reference can require retreat in world space. Preserve
-            // the absolute drive safety limit even in that case.
             const float speed = std::sqrt(velocityHavok.x * velocityHavok.x + velocityHavok.y * velocityHavok.y +
                 velocityHavok.z * velocityHavok.z);
             if (std::isfinite(maximumLinearVelocityHavok) && maximumLinearVelocityHavok > 0.0f &&
@@ -116,8 +112,6 @@ namespace rock
             }
 
             if (!havok_physics_timing::isUsableDelta(sourceDeltaSeconds)) {
-                // No measured source interval: no velocity sample, never a
-                // fabricated-rate one.
                 return false;
             }
             const float invDelta = 1.0f / sourceDeltaSeconds;
@@ -290,8 +284,6 @@ namespace rock
         {
             TargetVelocityLimit limit{};
             if (!havok_physics_timing::isUsableDelta(driveDeltaSeconds)) {
-                // No measured drive delta: command zero motion instead of a
-                // velocity computed against a fabricated rate.
                 limit.alpha = 0.0f;
                 limit.linearLimitExceeded = true;
                 limit.angularLimitExceeded = true;
@@ -354,30 +346,13 @@ namespace rock
         }
     }
 
-    /*
-     * Generated hand and weapon colliders are solver inputs driven from sampled
-     * game transforms. Runtime validation showed the bounded prediction and
-     * velocity hard-sync experiment did not address the current stutter and added
-     * extra movement modes that obscure transform-convention debugging. The state
-     * keeps source metadata for telemetry. Normal drive holds the last exact
-     * queued target across Havok substeps so generated bodies do not coast for a
-     * physics tick when render/skeleton sampling runs at a different cadence.
-     * It still does not predict or hard-sync body velocities. It does keep the
-     * sampled target-to-target linear velocity separately so contact consumers
-     * can use the commanded collider motion, because Bethesda keyframed bodies
-     * can report little or no hknp motion velocity even while driveToKeyFrame is
-     * moving them through contacts.
-     */
     struct GeneratedKeyframedBodyDriveState
     {
         mutable std::mutex mutex;
         RE::NiTransform pendingTarget{};
         RE::NiTransform previousTarget{};
         RE::NiPoint3 sampledLinearVelocityHavok{};
-        // Shared player-space translation, queued under the same lock/sequence
-        // as the target. This excludes the controller's own pressing motion.
         RE::NiPoint3 sourceTransportVelocityHavok{};
-        // Zero until a usable source interval is queued (telemetry only).
         float sourceDeltaSeconds = 0.0f;
         float secondsSinceSourceSample = generated_keyframed_body_drive_math::kMaxStaleSeconds;
         float teleportDistanceGameUnits = 1000.0f;
@@ -413,8 +388,6 @@ namespace rock
         }
 
         if (!havok_physics_timing::isUsableDelta(driveDeltaSeconds)) {
-            // Unmeasured step: the source age holds instead of advancing by a
-            // fabricated rate.
             return;
         }
         const float currentAge =
@@ -433,8 +406,6 @@ namespace rock
         bool driven = false;
         bool teleported = false;
         bool skippedStale = false;
-        // The callback carried no measured native physics time; the drive
-        // held the body instead of integrating against a fabricated rate.
         bool skippedInvalidTiming = false;
         bool missingBody = false;
         bool bodyCollisionObjectMismatch = false;
@@ -449,7 +420,6 @@ namespace rock
         bool hasRequestedTargetGameTransform = false;
         bool hasCommandedTargetGameTransform = false;
         bool hasSampledTargetLinearVelocityHavok = false;
-        // Observed native velocity before/after the existing contact limiter.
         bool dynamicVelocityValid = false;
         bool contactPressClamped = false;
         bool sourceJumpPlacement = false;
@@ -457,15 +427,6 @@ namespace rock
         RE::NiPoint3 dynamicLinearBeforePressHavok{};
         RE::NiPoint3 dynamicLinearAfterPressHavok{};
         RE::NiPoint3 contactPressReferenceVelocityHavok{};
-        /*
-         * targetGamePosition is the COMMANDED target: velocity-limited toward
-         * the live body when the raw gap exceeds maxLinearVelocity * driveDt.
-         * requestedTargetGamePosition is the substep target BEFORE that limit
-         * (the caller's real intent). Contact and divergence must be measured
-         * against the requested target — the commanded gap saturates at the
-         * limiter distance, which scales with driveDt, so it can never exceed a
-         * divergence threshold and it pulses with substep-count changes.
-         */
         RE::NiPoint3 targetGamePosition{};
         RE::NiPoint3 requestedTargetGamePosition{};
         RE::NiPoint3 targetHavokPosition{};
@@ -497,7 +458,6 @@ namespace rock
         float targetLimitAlpha = 1.0f;
         std::uint32_t stepsWithoutSource = 0;
 
-        // Identity of the queued source actually selected under the drive lock.
         std::uint64_t sourceSequence = 0;
 
         [[nodiscard]] bool shouldRequestRebuild() const
@@ -520,8 +480,6 @@ namespace rock
     };
 
     void clearGeneratedKeyframedBodyDriveState(GeneratedKeyframedBodyDriveState& state);
-    // Game thread under the callback mutation gate. Missing poses retain
-    // bodies/constraints, but suppress collision and discard all old targets.
     void invalidateGeneratedColliderPose(RE::hknpWorld* world, BethesdaPhysicsBody& body,
         GeneratedKeyframedBodyDriveState& state);
     void restoreGeneratedColliderPoseAfterDrive(RE::hknpWorld* world, BethesdaPhysicsBody& body,
@@ -535,9 +493,6 @@ namespace rock
     GeneratedKeyframedBodyDriveSampledVelocity snapshotGeneratedKeyframedBodyDriveSampledVelocity(
         const GeneratedKeyframedBodyDriveState& state);
     bool placeGeneratedKeyframedBodyImmediately(BethesdaPhysicsBody& body, const RE::NiTransform& target);
-    // The engine's hard-keyframe velocity pair (world linear velocity in Havok
-    // units, world angular velocity) that moves the body to `target` in dt.
-    // Reads only; physics-step callers. Zero velocities and false on failure.
     bool computeHardKeyFrameVelocity(RE::hknpWorld* world, RE::hknpBodyId bodyId, const RE::NiTransform& target,
         float driveDeltaSeconds, float (&linearVelocityHavok)[4], float (&angularVelocityRadians)[4]);
 
@@ -565,34 +520,11 @@ namespace rock
 
     struct GeneratedBodyDriveMode
     {
-        /*
-         * Default = keyframe placement (driveToKeyFrame), the behavior every
-         * existing generated collider uses. dynamicVelocity switches only the
-         * final native call to the engine hard-keyframe velocity pair
-         * (ComputeHardKeyFrame + SetVelocity) so a DYNAMIC body chases the same
-         * target through the solver: real contacts clip its velocity instead of
-         * the body tunneling. divergenceTeleportGameUnits > 0 snaps the body to
-         * the target when the live body-to-target distance exceeds it (body
-         * parked behind geometry while the target moved on); 0 disables.
-         */
         bool dynamicVelocity = false;
         float divergenceTeleportGameUnits = 0.0f;
-        /*
-         * Contact press cap: with an established contact (caller-known
-         * deviation), the hard-keyframe velocity component ALONG the press
-         * direction (unit vector from body toward the target, i.e. into the
-         * contact), relative to the selected reference frame, is clamped to
-         * contactPressMaxVelocityHavok. Without it the
-         * drive slams the full deficit into the surface every substep and the
-         * solver ejection reads as rapid micro-punching. Tangential sliding
-         * and retreat keep full velocity. Zero cap or no direction = full
-         * drive (free space unchanged).
-         */
         bool hasContactPressDirection = false;
         float contactPressDirection[3] = { 0.0f, 0.0f, 0.0f };
         float contactPressMaxVelocityHavok = 0.0f;
-        // Only hand/weapon self-contact may use the queued player transport.
-        // World contact keeps a stationary reference, including mixed contact.
         bool contactPressUsesSourceTransport = false;
     };
 

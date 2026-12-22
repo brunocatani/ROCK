@@ -7,9 +7,6 @@
 
 namespace rock::havok_runtime
 {
-    // Owned by one synchronous, read-locked object scan. No cache entry may
-    // survive that transaction or any native world mutation. Header identities
-    // are re-read at every wrapper; only the copied body-ID list is reused.
     class PhysicsSystemBodyScanCache
     {
     public:
@@ -43,7 +40,6 @@ namespace rock::havok_runtime
                     return;
                 }
             }
-            // Capacity limits memoization only; the caller still scans every system.
             if (_count == _entries.size())
                 return;
             auto& entry = _entries[_count++];

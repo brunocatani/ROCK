@@ -25,19 +25,9 @@ namespace RE
 
 namespace rock::havok_runtime
 {
-    /*
-     * ROCK has several systems reading the same FO4VR hknp body and motion
-     * fields: hand selection, grab constraints, collision suppression, debug
-     * overlays, and generated collider bodies. Keeping that memory access in
-     * one runtime facade preserves a single Havok boundary and prevents scattered
-     * call sites from growing their own offset checks, allocator calls, and
-     * transform fallbacks.
-     */
     inline constexpr std::uintptr_t kHknpWorldBodyHighWaterMarkOffset = 0x70;
     inline constexpr std::uint32_t kMaxContactSignalPoints = 4;
 
-    // Non-owning view for the current native call only. Pair identity and
-    // surface filtering need no motion or scene-owner traversal.
     struct BodyIdentitySnapshot
     {
         bool valid = false;
@@ -156,19 +146,14 @@ namespace rock::havok_runtime
     RE::NiAVObject* getOwnerNodeFromBody(const RE::hknpBody* body);
     RE::NiAVObject* getOwnerNodeFromBody(RE::hknpWorld* world, RE::hknpBodyId bodyId);
 
-    // BODY: the hknpBody's own transform, the frame of its shape and of constraint pivots, with
-    // its axes in the matrix rows. The frame to read for any engine-owned body.
+    // BODY frame: shape/pivot frame with axes in matrix rows; use for engine-owned bodies.
     RE::NiTransform bodyArrayWorldTransform(const RE::hknpBody& body);
     bool tryGetBodyArrayWorldTransform(RE::hknpWorld* world, RE::hknpBodyId bodyId, RE::NiTransform& outTransform);
     bool tryGetBodyWorldTransform(RE::hknpWorld* world, RE::hknpBodyId bodyId, RE::NiTransform& outTransform);
-    // MOTION: the body's mass frame, with its origin at the centre of mass, its axes along the
-    // principal inertia axes and those axes in the matrix columns. It matches a generated collider
-    // frame only because ROCK's own bodies keep their mass frame on the body frame; an
-    // engine-owned body's does not. Fails for a body without a readable motion.
+    // MOTION frame: mass frame with axes in matrix columns; matches body frame only on ROCK generated bodies.
     bool tryGetGeneratedBodyFrame(RE::hknpWorld* world, const RE::hknpBody& body, RE::NiTransform& outTransform);
     bool tryGetGeneratedBodyFrame(RE::hknpWorld* world, RE::hknpBodyId bodyId, RE::NiTransform& outTransform,
         std::uint32_t* outMotionIndex = nullptr);
-    // The centre of mass of a body with a motion, the body's origin otherwise.
     bool tryGetBodyCenterWorld(RE::hknpWorld* world, RE::hknpBodyId bodyId, RE::NiPoint3& outCenterGame);
 
     bool getBodyCOMWorld(RE::hknpWorld* world, RE::hknpBodyId bodyId, float& outX, float& outY, float& outZ);
@@ -185,7 +170,6 @@ namespace rock::havok_runtime
         int mode = 1);
     bool activateBody(RE::hknpWorld* world, std::uint32_t bodyId);
 
-    // Makes a moving body dynamic with this mass; its inertia comes from its shape when the motion has none.
     bool setBodyMass(RE::hknpWorld* world, std::uint32_t bodyId, float mass);
     bool enableBodyFlags(RE::hknpWorld* world, std::uint32_t bodyId, std::uint32_t flags, std::uint32_t mode);
     bool disableBodyFlags(RE::hknpWorld* world, std::uint32_t bodyId, std::uint32_t flags, std::uint32_t mode);

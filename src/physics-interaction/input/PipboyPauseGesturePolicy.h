@@ -100,9 +100,6 @@ namespace rock::pipboy_pause_gesture_policy
         }
 
         const float threshold = sanitizedHoldSeconds(input.holdSeconds);
-        // Menus can consume the release after a Pause hold. A new native
-        // press is proof of a new gesture, even if that release never reached
-        // us. Held-only input still cannot rearm a gesture across a menu.
         if (input.pressed) {
             decision.reason = state.state == State::Idle ? "press" : "fresh-press-after-missed-release";
             state.state = State::Pending;

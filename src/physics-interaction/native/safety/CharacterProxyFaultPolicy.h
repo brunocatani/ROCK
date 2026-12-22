@@ -20,7 +20,6 @@ namespace rock::character_proxy_fault_policy
         bool insidePhysicsStep = false;
     };
 
-    // Applies only after the SEH boundary has identified a read access violation.
     [[nodiscard]] constexpr Disposition classify(const Evidence& evidence, std::uintptr_t verifiedInstruction,
         std::uintptr_t verifiedDestructorCaller)
     {

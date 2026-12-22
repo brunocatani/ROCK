@@ -18,8 +18,6 @@ namespace rock::native_impact_audio
 {
     namespace
     {
-        // FO4VR 1.2.72: 14061B923..14061B96B constructs this value and
-        // 140D643D0 consumes its material IDs and severity.
         struct SoundEvent
         {
             std::uint32_t materialA;
@@ -44,10 +42,6 @@ namespace rock::native_impact_audio
             bool generated = false;
         };
 
-        // The native listener calls the manager+0x10 consumer synchronously:
-        // 140D91F7B installs vtable 142D78C70; its +8 slot is 140D643D0.
-        // Stack-scoped TLS handles nested callbacks without sharing pointers
-        // between threads or retaining a body/event beyond its native callback.
         thread_local ContactContext* currentContact = nullptr;
 
         struct ContactScope
@@ -59,30 +53,7 @@ namespace rock::native_impact_audio
             ~ContactScope() { currentContact = previous; }
         };
 
-        /*
-         * A weapon on flesh sounds as the flesh alone.
-         *
-         * The consumer plays each material's own Havok impact set against the
-         * other material (140D66240, called both ways at 140D643D0). A metal's
-         * set answers every material with its clank: Fallout4.esm's
-         * PHYGenericMetalMediumImpactSet holds one entry, for the root
-         * material every other descends from. So a sword laid on an arm
-         * clanked as it does on a wall, over the body's own thump.
-         *
-         * For a weapon collider against a flesh material, the event is sent on
-         * with the weapon's material replaced by that root material
-         * (Material__GenericMaster, 000223D2): the root has no set of its own
-         * to play, and the flesh's set answers it like anything else, so only
-         * the flesh's thump is heard (PHYBodyMediumImpactSet for skin).
-         *
-         * Flesh is every game material under MaterialActorSkin (00022954) or
-         * Material_Organic (00012F3D). The human ragdoll's limb shapes carry
-         * "Skin" (MaterialOrganicSkin), read from the skeleton's ragdoll data.
-         * Metal actors, power armor and every other surface keep both sounds.
-         *
-         * Written once by resolveMaterials (game thread) and published by
-         * fleshReady; physics threads read it only after seeing fleshReady.
-         */
+        // Weapon on flesh: replace weapon material with Material__GenericMaster (0x223D2, no impact set) so only flesh sound plays.
         constexpr std::uint32_t kActorSkinMaterialForm = 0x00022954;
         constexpr std::uint32_t kOrganicMaterialForm = 0x00012F3D;
         constexpr std::uint32_t kRootMaterialForm = 0x000223D2;
@@ -125,13 +96,8 @@ namespace rock::native_impact_audio
             performance_profiler::ScopedTimer timer(performance_profiler::Scope::NativeImpactConsumer);
             if (active && currentContact && currentContact->generated &&
                 impact_audio_policy::muteShellPair(currentContact->layers[0], currentContact->layers[1])) {
-                // Mute only this sound event. The listener still executes
-                // native collision/gameplay handling after the audio call.
                 return 0;
             }
-            // The listener builds the event's materials in the order of the
-            // contact's bodies (14061B923..14061B96B), which is the order of
-            // the context's layers.
             if (active && event && currentContact && currentContact->generated &&
                 fleshReady.load(std::memory_order_acquire)) {
                 const int weapon =
@@ -161,7 +127,6 @@ namespace rock::native_impact_audio
             ContactContext context{};
             if (!active || !worldHolder || !*worldHolder || !native_memory::tryReadField(event, 0x08, context.bodies) ||
                 !readPair(*worldHolder, context) || !context.generated) {
-                // Clear an outer generated context during nested native events.
                 ContactScope scope(context);
                 dispatch();
                 return;
@@ -190,8 +155,6 @@ namespace rock::native_impact_audio
         if (attempted)
             return false;
         attempted = true;
-        // Whole position-independent instructions, verified against raw VR
-        // disassembly and the unpacked executable. No runtime tuning writes.
         constexpr std::array<std::uint8_t, 14> listenerEntry{ 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89,
             0x48, 0x08, 0x55, 0x53, 0x56 };
         constexpr std::array<std::uint8_t, 14> consumerEntry{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24,
@@ -221,7 +184,6 @@ namespace rock::native_impact_audio
             return;
         auto* dataHandler = RE::TESDataHandler::GetSingleton();
         const auto* root = RE::TESForm::GetFormByID<RE::BGSMaterialType>(kRootMaterialForm);
-        // A root material with a set of its own would play it in the weapon's place.
         if (!dataHandler || !root || root->materialID == 0 || root->havokImpactDataSet) {
             ROCK_LOG_WARN(Init,
                 "Impact audio: the root material is not the game's own (form={} id=0x{:08X} set={}); a weapon on flesh "

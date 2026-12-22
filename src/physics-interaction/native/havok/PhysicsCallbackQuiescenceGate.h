@@ -8,17 +8,6 @@
 
 namespace rock
 {
-    /*
-     * Main-thread structural mutations must not overlap native physics-step
-     * callbacks that traverse ROCK-owned body banks. The gate starts paused;
-     * registration publishes the callback owner and opens it only after the
-     * next-step listener has been installed.
-     *
-     * Contract: pauseForMutation() is used by the single game/update thread.
-     * Callback leases may be acquired concurrently by native physics threads.
-     * No callback may attempt a structural mutation because waiting for its own
-     * lease would deadlock.
-     */
     class PhysicsCallbackQuiescenceGate
     {
     public:

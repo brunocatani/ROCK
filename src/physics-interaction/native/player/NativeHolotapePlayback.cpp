@@ -15,8 +15,6 @@ namespace rock::native_holotape_playback
 {
     namespace
     {
-        // FO4VR 1.2.72 entries; the prologue of each must be native or a
-        // detour before ROCK calls it.
         constexpr std::uintptr_t kPlayHolotape = 0xF27E50;
         constexpr std::uintptr_t kStopHolotape = 0xF280F0;
         constexpr std::uintptr_t kPlayPipboyLoadHolotapeAnim = 0xC32D50;

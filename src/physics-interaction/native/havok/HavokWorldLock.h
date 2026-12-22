@@ -10,19 +10,7 @@
 
 namespace rock::havok_world_lock
 {
-    /*
-     * FO4VR serializes hknp world access through the reader-writer lock at
-     * hknpWorld + kHknpWorld_AccessLock: engine mutation wrappers hold it for
-     * write, engine queries hold it for read. The broadphase shape cast
-     * dereferences candidate body shapes with no null check, so a query issued
-     * WITHOUT the read lock races body-slot reuse (streaming, teardown, step
-     * command buffers) and crashes on a half-mutated slot (six castShape CTDs).
-     *
-     * Threading contract: threads inside the physics step publish a nonzero TLS
-     * flag and already own the world; the engine skips locking there and so does
-     * this guard. Never hold this lock across anything that can re-enter world
-     * mutation.
-     */
+    // hknpWorld RW lock (+0x6D8); skipped when TLS in-physics-step flag is set (thread already owns world).
     namespace detail
     {
         using BSReadWriteLockFn_t = void (*)(void*);
