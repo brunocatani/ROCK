@@ -1,6 +1,3 @@
-// Grab events (grab, commit, release, held-object impact) and the controller
-// haptics they trigger. Delivery to provider clients is in
-// ProviderEventDispatch.cpp.
 #include "api/GrabEventCallbacks.h"
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
@@ -191,8 +188,6 @@ namespace rock
 
     void PhysicsInteraction::updateFeedbackHaptics(float deltaSeconds)
     {
-        // Runs after both hands' input and fuse service: release, handoff, and
-        // detonation must be reflected before any controller output is emitted.
         for (const bool isLeft : { false, true }) {
             const auto& hand = isLeft ? _leftHand : _rightHand;
             auto* heldRef = hand.isHolding() ? hand.getHeldRef() : nullptr;

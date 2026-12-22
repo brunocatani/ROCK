@@ -1,17 +1,3 @@
-// ROCK's native hooks (declared in PhysicsHooks.h):
-//   Havok timing fix         substeps the physics step at a minimum rate
-//   native grab              patches VR Grab Initiate to return at once, so the
-//                            game's own grab never starts
-//   native melee gate        animation-event, swing, attack and VR melee impact
-//                            hooks: skip native melee for an unarmed player and
-//                            player contacts with movable objects; enforce the
-//                            VRInput velocity gate settings
-//   grab haptic suppression  keeps the native hover and rollover rumble
-//                            settings off; ROCK sends its own haptics
-//   refresh manifold         bhkCharProxyController::processConstraintsCallback,
-//                            where ROCK compacts the player character proxy's
-//                            contact rows against its own generated bodies
-// The file-local section holds the hook state and the per-hook handlers.
 #include "physics-interaction/core/PhysicsHooks.h"
 
 #include "physics-interaction/NativeMeleeSuppressionPolicy.h"
@@ -85,13 +71,11 @@ namespace rock
             std::atomic<std::uint64_t> playerCallbacks{ 0 }, identityFailures{ 0 }, invalidBuffers{ 0 };
             std::atomic<std::uint64_t> removed{ 0 }, movableStatics{ 0 }, looseWeapons{ 0 }, held{ 0 };
             std::atomic<std::uint64_t> supportKept{ 0 }, actorsKept{ 0 }, attacksKept{ 0 }, unknownKept{ 0 };
-            std::atomic<unsigned> failedProofStage{ 0 }; // 1 listener, 2 controller, 3 reciprocal proxy
+            std::atomic<unsigned> failedProofStage{ 0 };
         };
 
         static ProxyContactTrace g_proxyContactTrace;
 
-        // Physics callbacks publish counts only. The existing main-thread clock
-        // reports actual filtering and identity failures at most once per 5 s.
         void reportProxyContactTrace()
         {
             static std::uint64_t nextReportMs = 0;
@@ -157,8 +141,6 @@ namespace rock
         };
 
         static std::atomic<std::uint64_t> g_nativeMeleeRuntimeSettingNextCheckFrame{ 0 };
-        // Runtime-setting ownership is mutated only by initialization and the
-        // main-frame update. Hook callbacks read config, never this lease state.
         static native_melee_suppression::NativeMeleeVelocityGate g_nativeMeleeVelocityGateRequested{};
         static bool g_nativeMeleeVelocityGateOwned = false;
         static NativeRuntimeSettingState<bool> g_nativeMeleeVelocityCheckState;
@@ -273,12 +255,7 @@ namespace rock
 
         bool validateBhkWorldSetDeltaTimeMainCallSite()
         {
-            /*
-             * Ghidra verified the main update call at 0x140D84BD0 targets
-             * bhkWorld::SetDeltaTime at 0x141DF7120. The SetDeltaTime entry
-             * prologue includes RIP-relative instructions, so ROCK patches the
-             * call site instead of using the relocated-entry trampoline helper.
-             */
+            // Patch callsite 0x140D84BD0 instead of SetDeltaTime entry (prologue has RIP-relative ops).
             REL::Relocation<std::uintptr_t> callSite{ REL::Offset(kHookSite_BhkWorldSetDeltaTimeMainCall) };
             const auto callSiteAddress = callSite.address();
             auto* callBytes = reinterpret_cast<const std::uint8_t*>(callSiteAddress);
@@ -295,8 +272,6 @@ namespace rock
                 return false;
             }
 
-            // SetDeltaTime, or another plugin's detour, which the hook calls through
-            // (write_call returns whichever is there).
             const auto relativeTarget = *reinterpret_cast<const std::int32_t*>(callBytes + 1);
             const auto decodedTarget = callSiteAddress + 5u + relativeTarget;
             const auto expectedTarget = REL::Offset(kFunc_BhkWorldSetDeltaTime).address();
@@ -429,10 +404,6 @@ namespace rock
             return matchesCommonLib || matchesNative;
         }
 
-        // ROCK holsters the player's unarmed fallback (enforceNoBareFistState),
-        // but a script or delayed native draw can reach melee before that
-        // lands. A player without a real equipped weapon never deals native
-        // melee damage; SCISSORS owns free-hand strikes.
         [[nodiscard]] bool playerUnarmedMeleeSuppressed(bool player)
         {
             return player && !f4vr::getEquippedWeaponItem();
@@ -827,18 +798,12 @@ namespace rock
             PartnerBody = 3
         };
 
-        // hkHandle has a non-trivial destructor; MSVC requires its construction
-        // outside the function containing the SEH boundary below.
+        // Separate helper: hkHandle has a non-trivial destructor and cannot live inside __try.
         bool readMeleeBodyFilter(RE::hknpWorld* world, std::uint32_t bodyId, std::uint32_t& filterInfo)
         {
             return body_collision::tryReadFilterInfo(world, RE::hknpBodyId{ bodyId }, filterInfo);
         }
 
-        // The callback owns these event buffers for this invocation only. Keep
-        // the existing FO4VR event layout, but protect the complete read with SEH
-        // instead of querying page protection for each scalar. Body lookup still
-        // validates the allocation bound, body identity, and live motion slot.
-        // Never cache an event, world, or body pointer between callbacks.
         struct MeleeContactPartner
         {
             RE::hknpWorld* world = nullptr;
@@ -879,7 +844,6 @@ namespace rock
                 partner.world = world;
                 partner.bodyId = otherId;
                 stage = MeleeContactDecodeStage::Complete;
-                // Optional evidence must never change native forwarding on a read fault.
                 if (profilePair) {
                     profilePair->world = reinterpret_cast<std::uintptr_t>(world);
                     profilePair->bodyB = otherId;
@@ -897,13 +861,7 @@ namespace rock
             }
         }
 
-        /*
-         * Tells an actor from an object the way VRMeleeImpact (140EFF000) does:
-         * body userData (+0x88) -> collision object -> scene object -> owning
-         * reference (FindReferenceFor3D, 1403F0890), an actor when that
-         * reference is an ACHR. It runs on the native callback's thread and
-         * reads only what the native callback reads next.
-         */
+        // Matches VRMeleeImpact (0x140EFF000): body userData +0x88 -> collision object -> scene -> FindReferenceFor3D.
         native_melee_suppression::NativeMeleePartner classifyMeleeContactPartner(const MeleeContactPartner& partner)
         {
             using native_melee_suppression::NativeMeleePartner;
@@ -922,9 +880,6 @@ namespace rock
                 : NativeMeleePartner::MovableObject;
         }
 
-        // Counts cross the physics/main-thread boundary without retaining engine
-        // pointers. Timing and per-frame volume use the opt-in asynchronous profiler;
-        // only malformed input produces a rate-limited main-thread warning.
         std::atomic<std::uint64_t> g_meleeCallbacksThisFrame{ 0 };
         std::atomic<std::uint64_t> g_meleeDecodeFailures{ 0 };
         std::atomic<MeleeContactDecodeStage> g_meleeDecodeFailureStage{ MeleeContactDecodeStage::Complete };
@@ -983,13 +938,6 @@ namespace rock
 
         void hookedPlayerWeaponSwingCallback(RE::Actor* actor, std::uint32_t equipIndex)
         {
-            /*
-             * FO4VR can reach PlayerCharacter::WeaponSwingCallBack separately
-             * from the WeaponSwing animation handler vtable. Ghidra verified the
-             * PlayerCharacter vtable slot and showed that the callback dispatches
-             * weapon-swing side effects, so full native suppression must stop it
-             * at this player-only boundary without changing NPC swing behavior.
-             */
             const auto input = makeNativeMeleePolicyInput(actor);
             const auto decision = native_melee_suppression::evaluateNativeMeleeSuppression(
                 native_melee_suppression::NativeMeleeEvent::WeaponSwing, input);
@@ -1012,13 +960,6 @@ namespace rock
             if (performance_profiler::enabled()) {
                 g_meleeCallbacksThisFrame.fetch_add(1, std::memory_order_relaxed);
             }
-            /*
-             * FO4VR registers this callback while attaching native VR melee
-             * collision to the first-person weapon nodes. It owns the native
-             * contact-to-hit path, including target filtering, action dispatch,
-             * impulse direction, and melee cooldown writes. An unarmed player's
-             * contacts never reach it.
-             */
             auto input = makeNativeMeleeImpactPolicyInput(actor);
             if (applyNativeMeleeImpactDecision(input,
                     native_melee_suppression::evaluateNativeMeleeImpactSuppression(input))) {
@@ -1028,13 +969,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * Drop events whose partner is a ROCK-owned body before native
-             * sees them. The native melee event stream ignores the collision
-             * filter, so this hook is the only boundary that can keep ROCK's
-             * co-located colliders from consuming the melee hit and arming
-             * the cooldown. Undecodable events pass through unchanged.
-             */
             MeleeContactPartner partner{};
             performance_profiler::ContactPair profilePair{};
             const bool profiling = performance_profiler::enabled();
@@ -1054,13 +988,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * The native object hit (140E56FA0) pushes any non-actor body the
-             * player's swing touches with up to 5000 units per axis. Movable
-             * objects already take the real push of ROCK's weapon and hand
-             * bodies, so the player's native melee keeps only actors (SCISSORS
-             * decides those hits) and the static world (impact effects).
-             */
             if (input.actorIsPlayer && decodeStage == MeleeContactDecodeStage::Complete) {
                 input.partner = classifyMeleeContactPartner(partner);
                 if (applyNativeMeleeImpactDecision(input,
@@ -1073,7 +1000,6 @@ namespace rock
             }
 
             if (const auto original = g_originalVrMeleeImpactCallback.load(std::memory_order_acquire)) {
-                // A contact from the index-1 melee model resolves with index 1.
                 const native_secondary_melee::ImpactRoute route(contactEvent, collisionEvent);
                 if (profiling && decodeStage == MeleeContactDecodeStage::Complete) {
                     performance_profiler::observeContactPair(profilePair,
@@ -1213,15 +1139,7 @@ namespace rock
 
     void enforceNativeMeleeVelocityGate(bool forceCheck)
     {
-        /*
-         * FO4VR owns two native player melee paths: animation events
-         * (WeaponSwing/HitFrame) and a VRInput velocity gate that can classify
-         * controller or HMD motion as melee. ROCK owns that gate while its
-         * hooks are installed (native_melee_suppression::velocityGate) and
-         * gives it ROCK's speed thresholds. The gate boolean stays enabled;
-         * disabling it bypasses the gate on some builds and causes
-         * cooldown-paced false melee swings.
-         */
+        // Keep the VRInput velocity gate boolean enabled; disabling it bypasses the gate on some builds.
         const bool hooksInstalled = g_nativeMeleeSuppressionHooksInstalled.load(std::memory_order_acquire);
         const auto gate = native_melee_suppression::velocityGate(g_rockConfig.rockVanillaMeleeSwingSpeed,
             g_rockConfig.rockVanillaGunBashSpeed);
@@ -1271,12 +1189,6 @@ namespace rock
 
     void enforceNativeGrabHapticRuntimeSuppression(bool forceCheck)
     {
-        /*
-         * FO4VR's native grabbable-object affordance is exposed through the VR
-         * hover/rollover rumble settings. Suppressing those settings leaves
-         * ROCK-owned haptics untouched because ROCK emits haptics directly
-         * through its feedback pipeline instead of through native rollover UI.
-         */
         const auto currentFrame = g_nativeRuntimeSettingFrameClock.load(std::memory_order_acquire);
         const auto nextCheckFrame = g_nativeGrabHapticRuntimeSettingNextCheckFrame.load(std::memory_order_acquire);
         if (!forceCheck && currentFrame < nextCheckFrame) {
@@ -1296,11 +1208,8 @@ namespace rock
             "hover duration");
     }
 
-    // The bytes at a hooked entry before ROCK patched it: the native prologue,
-    // or another plugin's jump when the hook chained behind it.
     using EntryBytes = std::array<std::uint8_t, 14>;
 
-    // Load owner: written once before the melee impact entry is patched.
     EntryBytes g_vrMeleeImpactEntryBefore{};
 
     template <typename Fn>
@@ -1329,7 +1238,6 @@ namespace rock
             return false;
         }
 
-        // ROCK's jump, or its 5-byte branch chained behind another plugin.
         const std::size_t stolenBytes = before.size();
         const bool chained = std::memcmp(before.data(), nativePrefix, stolenBytes) != 0;
         if (!RPS::Runtime::HookChain::reaches(target.address(), reinterpret_cast<std::uintptr_t>(hook))) {
@@ -1350,7 +1258,7 @@ namespace rock
         FlushInstructionCache(GetCurrentProcess(), targetAddr, stolenBytes);
         VirtualProtect(targetAddr, stolenBytes, oldProtect, &oldProtect);
 
-        // A chained hook's original is the other plugin's detour, not ROCK's trampoline.
+        // Chained hook's original is another plugin's detour, not ROCK's trampoline.
         if (!chained) {
             VirtualFree(original, 0, kVirtualMemoryRelease);
         }
@@ -1396,8 +1304,6 @@ namespace rock
         if (!body) {
             return {};
         }
-        // Held bodies never reach this decision (the held filter runs first),
-        // so motion is the body's own: fixed bodies are obstacles as they are.
         const auto motion = physics_body_classifier::motionTypeFromBodyFlags(body->flags);
         if (motion != physics_body_classifier::BodyMotionType::Dynamic) {
             return PlayerContactTargetIdentity{ .isFixed = native_player_collision::isFixedPropMotion(motion) };
@@ -1406,8 +1312,6 @@ namespace rock
             return {};
         }
 
-        // A simulating movable static is one the player would shove: on a
-        // support row it is passed, unless it is a car.
         auto* ref = resolveBodyToRef(bhkWorld, world, bodyId);
         auto* baseForm = ref ? ref->GetObjectReference() : nullptr;
         if (!baseForm || !baseForm->Is(RE::ENUM_FORM_ID::kMSTT)) {
@@ -1455,9 +1359,7 @@ namespace rock
                 reinterpret_cast<std::uintptr_t>(playerController))) {
             return false;
         }
-        // Keep the callback's listener pointer unchanged when chaining native.
-        // The adjusted interface is used only for player identity and checked
-        // against both vtables and the callback's live hknpCharacterProxy.
+        // Keep listener unchanged when chaining; adjusted interface is only for player identity proof.
         std::uintptr_t listenerVtable = 0, controllerVtable = 0;
         void* ownedProxy = nullptr;
         const bool listenerValid = native_memory::tryReadField(listener, 0, listenerVtable) &&
@@ -1527,10 +1429,6 @@ namespace rock
         static REL::Relocation<std::uintptr_t> target{ REL::Offset(offsets::kFunc_VRGrabInitiate) };
         auto* addr = reinterpret_cast<std::uint8_t*>(target.address());
 
-        // FO4VR 1.2.72 entry: mov [rsp+20h],r9d; mov [rsp+10h],edx; push rbp; push rbx; push rsi; push rdi.
-        // Another plugin's detour at the entry is accepted as well: the three bytes written below return
-        // before any jump there runs, so native grab is disabled either way. Anything else is not this
-        // function, and nothing is written.
         constexpr std::array<std::uint8_t, 13> kNativeEntry{ 0x44, 0x89, 0x4C, 0x24, 0x20, 0x89, 0x54, 0x24, 0x10, 0x55,
             0x53, 0x56, 0x57 };
         if (!native_code::entryIsNativeOrDetoured(offsets::kFunc_VRGrabInitiate, kNativeEntry)) {
@@ -1670,13 +1568,6 @@ namespace rock
             playerWeaponSwingCallbackInstalled && vrMeleeImpactInstalled;
     }
 
-    /*
-     * Verbose trace of what the player's controller meets besides the world:
-     * the body, its layer and where the contact lies from that body and from
-     * the controller. A character's hull, its bumper and its limbs are told
-     * apart by layer and by that offset: a contact farther from a character
-     * controller body than its hull radius is on its bumper.
-     */
     void traceControllerActorContacts(RE::hknpWorld* world, void* charProxy,
         const held_grab_cc_policy::GeneratedContactBufferView& view)
     {
@@ -1730,8 +1621,7 @@ namespace rock
 
     using ProcessConstraints_t = void (*)(void*, void*, void*, void*);
     static std::atomic<ProcessConstraints_t> g_originalProcessConstraints{ nullptr };
-    // Guards physics-thread PhysicsInteraction reads inside ProcessConstraintsCallback;
-    // teardown drains all in-flight callbacks before deleting PhysicsInteraction.
+    // Drains in-flight physics callbacks before PhysicsInteraction teardown.
     PhysicsCallbackQuiescenceGate g_processConstraintsGate{};
     std::atomic<PhysicsInteraction*> g_processConstraintsInstance{ nullptr };
 
@@ -1772,8 +1662,6 @@ namespace rock
                 if (std::string_view(contactBuffers.reason) != "emptyContactBuffers") {
                     g_proxyContactTrace.invalidBuffers.fetch_add(1, std::memory_order_relaxed);
                 }
-                // Without body identities no targeted decision is possible.
-                // Keep native support and attack constraints intact.
                 if (g_rockConfig.rockDebugVerboseLogging) {
                     ROCK_LOG_SAMPLE_DEBUG(CC, g_rockConfig.rockLogSampleMilliseconds,
                         "Skipped character-controller pre-filter reason={} manifoldCount={} constraintCount={} "
@@ -1937,10 +1825,6 @@ namespace rock
             return;
         installAttempted = true;
 
-        // Ghidra verified bhkCharProxyController::processConstraintsCallback at
-        // 0x141E4B7E0 starts with whole prologue instructions through PUSH R12.
-        // This callback owns the generated contact rows ROCK compacts, so it
-        // validates the whole prologue before installing its entry trampoline.
         constexpr std::array<std::uint8_t, 14> expectedPrefix{ 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x4C, 0x89,
             0x40, 0x18, 0x55, 0x41, 0x54 };
 

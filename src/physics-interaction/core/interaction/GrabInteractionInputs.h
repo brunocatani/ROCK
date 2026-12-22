@@ -1,6 +1,3 @@
-// Inputs several grab stages share: the claim owner of a hand, the far-selection
-// view cone, shoulder stash detector settings and probes, held body ids and the
-// packed held-impact pair, a held body's mass, and one grab button's state.
 #pragma once
 
 #include "RockConfig.h"

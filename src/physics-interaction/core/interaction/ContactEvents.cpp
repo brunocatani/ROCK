@@ -1,12 +1,3 @@
-// Havok contact events for ROCK's generated bodies. ROCK subscribes to the
-// world's contact and manifold-processed signals (subscribeContactEvents). Both
-// callbacks run on the physics thread under SEH:
-//   handleManifoldProcessedEvent  hand semantic contacts, native impact audio,
-//                                 storage and NativeInteraction hand contacts
-//   handleContactEvent            body contact records, hand and weapon-part
-//                                 contact witnesses, held-object impact pairs
-// On the frame thread, resolveContacts turns the held-object impact pairs into
-// grab events.
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/collision/ContactSignalSubscriptionPolicy.h"
 #include "physics-interaction/grab/GrabMassPolicy.h"
@@ -159,13 +150,7 @@ namespace rock
             return;
         }
 
-        /*
-         * FO4VR raw producers identify event key 2 as
-         * hknpManifoldProcessedEvent and key 3 as hknpContactImpulseEvent.
-         * Both use the same signal/delegate ABI and participant IDs at
-         * event+0x08/+0x0C. Keep distinct bridges because their payloads and
-         * admission semantics are intentionally different.
-         */
+        // FO4VR hknp event keys: 2 = hknpManifoldProcessedEvent (0xB0 bytes), 3 = hknpContactImpulseEvent; body IDs at +0x08/+0x0C.
         constexpr auto kManifoldProcessedEventType = static_cast<RE::hknpEventType::Enum>(2);
 
         auto subscribeBridge = [&](const RE::hknpEventType::Enum eventType, ContactEventSubscriptionBridge& bridge,
@@ -363,12 +348,6 @@ namespace rock
             return;
         }
 
-        /*
-         * FO4VR 0x1418028B0 and 0x141802A40 independently construct this
-         * exact 0xB0-byte key-2 record. Only the common header and participant
-         * IDs are needed here; the solved pose remains owned by ROCK's
-         * post-solve body sample rather than the pre-solve manifold payload.
-         */
         constexpr std::uint16_t kExpectedRecordSize = 0xB0;
         constexpr std::uint16_t kManifoldProcessedEventKey = 2;
         auto* data = static_cast<const std::uint8_t*>(eventData);
@@ -410,19 +389,12 @@ namespace rock
             _objectRestCollision.watches(bodyIdB);
         if (!generatedContact && !heldContact && !looseCollisionContact)
             return;
-        // ID-only admission precedes native reads; accepted events retain all body checks.
         if (!havok_runtime::bodySlotLooksReadable(world, RE::hknpBodyId{ bodyIdA }) ||
             !havok_runtime::bodySlotLooksReadable(world, RE::hknpBodyId{ bodyIdB })) {
             return;
         }
         const bool solvedChildContact = manifoldPointCount > 0 && manifoldPointCount <= 4;
-        /*
-         * 0x1418028B0 copies the manifold's per-point signed distances
-         * (manifold +0x30, which the contact builder 0x14173C940 reads per
-         * point against its velocity terms) to record +0x60. Havok makes
-         * manifolds before the shapes meet, so consumers judging touch need
-         * the closest point's distance, not only that a manifold exists.
-         */
+        // Record +0x60 holds per-point signed distances (copied from manifold +0x30 by 0x1418028B0).
         float separationGame = std::numeric_limits<float>::quiet_NaN();
         if (solvedChildContact) {
             const auto* distances = reinterpret_cast<const float*>(data + 0x60);
@@ -473,8 +445,6 @@ namespace rock
             recordHeldPlacementContact(_rightHand, bodyAIsRightHeld, bodyBIsRightHeld);
             recordHeldPlacementContact(_leftHand, bodyAIsLeftHeld, bodyBIsLeftHeld);
         }
-        // Held placement observation must not enter the existing hand/weapon
-        // audio, support, haptic or grab-response routes for new participant pairs.
         if (!generatedContact)
             return;
         if (solvedChildContact) {
@@ -491,11 +461,6 @@ namespace rock
                 bodyAIsDynamicHand && dynamicBodySourceA.isLeft != dynamicBodySourceB.isLeft, bodyAIsDynamicWeapon);
         }
 
-        /*
-         * Palm/fingertip twins opt into this recurring key-2 path because the
-         * solver does not reliably emit key-3 impulse records for persistent
-         * static-world contacts. The dedicated classifier excludes forearms.
-         */
         dynamic_hand_surface_contact_state::ContactSource dynamicHandSourceA{};
         dynamic_hand_surface_contact_state::ContactSource dynamicHandSourceB{};
         const bool bodyAIsDynamicHandSurfaceSource =
@@ -532,8 +497,6 @@ namespace rock
                 otherLayer, &pointGame, &normalGame);
         }
 
-        // Hand bodies against opted-in extension layers (NPC limbs and their
-        // supplements). Hand-on-hand and hand-on-weapon pairs stay internal.
         if (solvedChildContact && bodyAIsDynamicHand != bodyBIsDynamicHand && !bodyAIsDynamicWeapon &&
             !bodyBIsDynamicWeapon) {
             const auto& source = bodyAIsDynamicHand ? dynamicBodySourceA : dynamicBodySourceB;
@@ -552,16 +515,13 @@ namespace rock
                     pointGame.y += point[1] * pointScale;
                     pointGame.z += point[2] * pointScale;
                 }
-                // The manifold normal at +0x40 points B -> A; orient it target -> hand.
+                // Manifold normal at +0x40 points B -> A; orient target -> hand.
                 const auto* manifoldNormal = reinterpret_cast<const float*>(data + 0x40);
                 const float sign = bodyAIsDynamicHand ? 1.0f : -1.0f;
                 const auto otherLayer = otherFilterInfo & collision_layer_policy::FO4_LAYER_FILTER_MASK;
                 native_interaction_service::handContact(world, source.isLeft, part, source.bodyId, otherBodyId,
                     otherLayer, pointGame, { manifoldNormal[0] * sign, manifoldNormal[1] * sign, manifoldNormal[2] * sign },
                     static_cast<std::uint32_t>(manifoldPointCount), separationGame);
-                // An admitted corpse no longer touches the keyframed hand rows,
-                // whose contacts were its touch evidence; its dynamic hand contact
-                // takes their place, so a closed hand still grabs it.
                 if (otherLayer == collision_layer_policy::FO4_LAYER_DEADBIP && part != HandPart::Forearm &&
                     (native_interaction_service::dynamicObstacleLayers() &
                         collision_layer_policy::layerBitOrZero(collision_layer_policy::FO4_LAYER_DEADBIP))) {
@@ -589,8 +549,6 @@ namespace rock
             }
         }
 
-        // Each held weapon's proxy routes its own side; a gun-on-gun pair
-        // reaches both, each seeing the other proxy as its obstacle.
         for (auto* proxyRuntime : { &_dynamicWeaponCollision, &_secondaryDynamicWeaponCollision }) {
             const bool bodyAIsWeaponProxy = proxyRuntime->isProxyBodyIdAtomic(bodyIdA);
             const bool bodyBIsWeaponProxy = proxyRuntime->isProxyBodyIdAtomic(bodyIdB);
@@ -603,8 +561,6 @@ namespace rock
                 const auto otherLayer = otherFilterInfo & collision_layer_policy::FO4_LAYER_FILTER_MASK;
                 RE::NiPoint3 supportPointGame{};
                 if (solvedChildContact) {
-                    // The same recurring manifold positions used by surface hands
-                    // above qualify weapon support while a contact is at rest.
                     const float pointScale = havokToGameScale() / static_cast<float>(manifoldPointCount);
                     for (std::int32_t index = 0; index < manifoldPointCount; ++index) {
                         const auto* point = reinterpret_cast<const float*>(data + 0x70 + index * 0x10);
@@ -615,9 +571,7 @@ namespace rock
                 }
                 RE::NiPoint3 targetNormal{};
                 if (solvedChildContact) {
-                    // 1418028B0 copies the manifold normal to +0x40. Normals point
-                    // B -> A; orient target -> weapon. Key-2 removal events leave
-                    // this payload uninitialized and must not read it.
+                    // Manifold normal at +0x40 points B -> A (uninitialized on removal events when manifoldPointCount == 0).
                     const auto* manifoldNormal = reinterpret_cast<const float*>(data + 0x40);
                     const float sign = bodyAIsWeaponProxy ? 1.0f : -1.0f;
                     targetNormal = { manifoldNormal[0] * sign, manifoldNormal[1] * sign, manifoldNormal[2] * sign };
@@ -657,21 +611,6 @@ namespace rock
             return hasRawContactPoint;
         };
 
-        /*
-         * Dynamic-hand compound child identity exists only in the verified
-         * key-2 shape keys. Key-3 impulse records carry the shared body ID but
-         * cannot identify a semantic child, so they must not publish hand
-         * contact or surface-grab evidence.
-         */
-
-        /*
-         * The dynamic weapon proxy is intentionally absent from the normal
-         * generated-body contact registry: it is solver/visual feedback, not
-         * hand, gameplay, or provider contact evidence. Capture only a real
-         * proxy-vs-obstacle callback before the ordinary registry prefilter can
-         * discard this pair. Obstacle eligibility includes native NPC layer 33;
-         * the experimental matrix policy controls whether those pairs collide.
-         */
         const bool bodyAIsDynamicWeaponProxy = _dynamicWeaponCollision.isProxyBodyIdAtomic(bodyIdA) ||
             _secondaryDynamicWeaponCollision.isProxyBodyIdAtomic(bodyIdA);
         const bool bodyBIsDynamicWeaponProxy = _dynamicWeaponCollision.isProxyBodyIdAtomic(bodyIdB) ||
@@ -1046,13 +985,6 @@ namespace rock
 
         recordBodyContactEvidence();
 
-        /*
-         * hknp can still deliver a body pair from the step boundary after ROCK
-         * has already leased a hand body into no-collision ownership. Keep
-         * held-object contact keepalive above this point, then suppress every
-         * generated hand-side effect below it: native evidence, provider
-         * contacts, weapon support contact, semantic touch, and dynamic push.
-         */
         const bool rightBodyPairSuppressed = (bodyAIsRight || bodyBIsRight) &&
             (weaponHandSuppressedFor(false, WeaponHandReason::Dominant) ||
                 _rightHand.hasContactEvidenceSuppressedAtomic());

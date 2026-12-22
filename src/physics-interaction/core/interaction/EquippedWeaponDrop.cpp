@@ -1,10 +1,3 @@
-// Equipped weapons leaving the hand: Weapon Drop Mode (Toggle Drop and Auto
-// Drop) places the weapon in the world as a loose reference through one native
-// placement transaction, then Toggle Drop hands it to a force grab and Auto Drop
-// lets it leave with the hand's motion; the second weapon drops
-// from the hand that carries it; the second weapon takes the primary's place
-// when the primary leaves; and provider storage extracts an equipped weapon.
-// The bipod's hands-free weapon is retired here too.
 #include "api/LooseWeaponStateService.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
@@ -165,8 +158,6 @@ namespace rock
     {
         if (!weaponNode)
             return nullptr;
-        // Only what a consumer holds on purpose: a bone its graph is animating
-        // would freeze the dropped weapon in the middle of a clip.
         std::unique_ptr<api::weaponparts::ItemState> result;
         for (const auto& driven : _providerDrives.nodeStates) {
             if (!driven.node || !driven.activeThisFrame)
@@ -219,9 +210,6 @@ namespace rock
         auto* hknp = frame.hknpWorld;
         const auto observedEquippedWeaponFormID = currentEquippedWeaponFormId();
         const auto sourceHand = request.sourceHand;
-        // Read before the weapon body retires: its driver's lodge mark. Only a
-        // hand letting go in Auto Drop leaves the weapon where it is; storage
-        // extraction takes it.
         LodgedWeapons::Capture lodge{};
         if (mode == equipped_weapon_drop_policy::Mode::AutoDrop && leavesWithHandMotion)
             (void)LodgedWeapons::capture(hknp, 0, lodge);
@@ -246,13 +234,8 @@ namespace rock
             f4vr::showNotification("ROCK: Cannot take weapon - hand or transfer queue is busy.");
         }
         if (dropHandoffAvailable) {
-            // Preserve the equipped pose while the native loose bodies
-            // appear. Toggle Drop then seats the exact reference using
-            // the same authored weapon resolver as a far-grab catch.
             RE::NiPoint3 releaseLoc = dropLoc;
             RE::NiPoint3 releaseRot{};
-            // The request holds the hand's carry pose; a lodged weapon stays
-            // where its driver presented it, held by the target.
             const auto& releaseWeaponWorld = lodge.valid ? lodge.weaponWorld : request.weaponWorld;
             const bool hasReleaseRot = transform_math::isInvertibleTransform(releaseWeaponWorld);
             if (hasReleaseRot) {
@@ -263,8 +246,6 @@ namespace rock
             const std::size_t releaseHandIndex = equipped_weapon_drop_policy::isLeft(sourceHand) ? 1u : 0u;
             const auto& releaseHandInput = releaseHandIndex == 1u ? frame.left : frame.right;
             const RE::NiPoint3 releaseGripWorld = releaseHandInput.grabAnchorWorld;
-            // Capture the native placement basis before retiring the
-            // generated equipped representation.
             const auto releaseGeometry = hasReleaseRot
                 ? _weaponCollision.getCurrentWeaponReleaseGeometry(releaseGripWorld, releaseWeaponWorld)
                 : WeaponCollision::ReleaseGeometrySnapshot{};
@@ -286,21 +267,15 @@ namespace rock
                     ? transform_math::composeTransforms(transform_math::invertTransform(releaseWeaponWorld),
                           dropVisualModel->world)
                     : RE::NiTransform{};
-                // A second weapon outlives the primary: it is promoted to
-                // index 0 in its own hand below, so the player stays armed.
                 const auto secondary = native_hand_equipment::equippedViews()[1];
                 const bool secondaryLeft = secondary.weapon && native_hand_equipment::secondaryHandIsLeft();
-                // Name the hull sources while the equipped model is still attached.
                 auto droppedCollision = _weaponCollision.captureDroppedCollision(toggleDrop
                         ? sourceVisual.exactInstance
                         : equipped_weapon_visual_state::observe(observedEquippedWeaponFormID).exactInstance);
-                // Toggle Drop stays in the hand, whose held-object release owns its throw.
-                // A lodged weapon stays where it is held.
                 const auto thrown =
                     leavesWithHandMotion && mode == equipped_weapon_drop_policy::Mode::AutoDrop && !lodge.valid
                     ? transferHand.composeCarriedWeaponThrow(releaseGeometry.leverGameUnits)
                     : Hand::CarriedWeaponThrow{};
-                // Read while the weapon is still equipped: the drop retires its nodes.
                 const auto drivenParts = captureDrivenWeaponPartState(resolveEquippedWeaponInteractionNode());
                 _twoHandedGrip.prepareEquippedWeaponDropCommit();
                 interaction_observers::armTransitionSeamTrace("first-drop");
@@ -324,19 +299,10 @@ namespace rock
                 }
                 if (dropCommitted) {
                     enforceNoBareFistState(true);
-                    /*
-                     * RemoveItem creates the native layer-5 weapon at
-                     * the last layer-44 equipped-collider pose. Retire
-                     * ROCK's generated representation in this same
-                     * transaction so no physics step can solve the two
-                     * coincident weapon body sets before the native
-                     * handoff takes ownership.
-                     */
                     _dynamicWeaponCollision.retireAll(frame.bhkWorld);
                     _weaponCollision.destroyWeaponBody(hknp);
                 }
                 if (dropCommitted && dropResult.handle && drivenParts) {
-                    // The loose weapon shows the action as it was in the hand.
                     if (const auto dropped = dropResult.handle.get())
                         loose_weapon_state::carry(dropped.get(), *drivenParts);
                 }
@@ -388,9 +354,6 @@ namespace rock
                 if (sourceHandKnown && dropCommitted &&
                     (sourceHand == equipped_weapon_drop_policy::SourceHand::Right ||
                         sourceHand == equipped_weapon_drop_policy::SourceHand::Left)) {
-                    // The releasing hand and arm stop colliding briefly so they
-                    // do not knock the weapon they just let go of. A throw from
-                    // both hands leaves through the other hand as well.
                     const bool dropIsLeft = equipped_weapon_drop_policy::isLeft(sourceHand);
                     for (const bool isLeft : { dropIsLeft, !dropIsLeft }) {
                         if (isLeft != dropIsLeft && !thrown.available)
@@ -407,14 +370,6 @@ namespace rock
 
     bool PhysicsInteraction::promoteSecondaryWeapon(RE::TESObjectWEAP* weapon, std::uintptr_t instance, bool left)
     {
-        /*
-         * The re-equip into index 0 destroys this weapon's index-1 model and
-         * draws a new one, which first renders in the native carry. Keep the
-         * outgoing model, at its last placement and with the hand it
-         * published, in the equip bridge until the new model is posed.
-         */
-        // Native update has already returned the attachment to its biped
-        // pose this frame; capture the model where it was rendered.
         const bool replaced = native_secondary_presentation::restoreLastPlacement();
         native_secondary_presentation::DropPose presented{};
         const char* unpresented = native_secondary_presentation::tryGetDropPose(presented);
@@ -450,8 +405,6 @@ namespace rock
             return false;
         }
         _failedPromotion = {};
-        // Same start as an inventory equip into that hand: its firing grip
-        // and the native draw/visual continuity of the new index-0 weapon.
         native_hand_equipment::directPrimaryHand(formID, equipped.observedEquippedInstanceData, left);
         auto& coordinator = _equipped.transition;
         coordinator.pendingGrip() = {
@@ -481,8 +434,6 @@ namespace rock
     {
         using equipped_weapon_drop_policy::Mode;
         const auto mode = equipped_weapon_drop_policy::releaseMode(g_rockConfig.rockWeaponReleaseMode);
-        // The second weapon's hand is its firing hand: without the firing-grip
-        // detach it never lets go, as the first weapon's does not.
         if (!frame.worldReady || !frame.hknpWorld || frame.menuBlocked || mode == Mode::Off ||
             !resolveEquippedWeaponDetachDecision(_equipped.handlingSettings).primaryDetachEnabled)
             return false;
@@ -497,8 +448,6 @@ namespace rock
         const auto& handInput = left ? frame.left : frame.right;
         const auto sourceHand =
             left ? equipped_weapon_drop_policy::SourceHand::Left : equipped_weapon_drop_policy::SourceHand::Right;
-        // The hand carrying the second weapon is blocked for ordinary grabs by
-        // that weapon itself; any other blocker refuses the handoff.
         const auto otherBlockers = forceGrabHandBlockerMask(hand, left, handInput.disabled, true) &
             ~(static_cast<std::uint32_t>(force_grab_policy::HandBlocker::EquippedWeapon) |
                 static_cast<std::uint32_t>(force_grab_policy::HandBlocker::OffhandWeapon));
@@ -526,7 +475,6 @@ namespace rock
                   _secondaryWeaponCollision.getCurrentWeaponReleaseGeometry(handInput.grabAnchorWorld, drop.weaponWorld)
                       .leverGameUnits)
             : Hand::CarriedWeaponThrow{};
-        // The second graph retires with its model; stop its actions first.
         interaction_observers::armTransitionSeamTrace("second-drop");
         native_secondary_actions::suspend();
         const auto dropResult =
@@ -544,9 +492,6 @@ namespace rock
                 .droppedReferenceUnavailable =
                     dropResult.reason == weapon_equip_transfer::DropReason::DroppedReferenceUnavailable,
             });
-        // The dropped native weapon appears at the last presented pose; retire
-        // its hulls (53) and proxy (56) in this transaction, as the primary
-        // drop does with 44 and 51.
         if (committed) {
             _secondaryDynamicWeaponCollision.retireAll(frame.bhkWorld);
             _secondaryWeaponCollision.destroyWeaponBody(frame.hknpWorld);
@@ -578,7 +523,6 @@ namespace rock
                         .capturedWeaponWorld = drop.weaponWorld },
                     std::move(droppedCollision), thrown, lodge);
             }
-            // The releasing hand stops colliding briefly with what it let go of.
             setWeaponHandSuppression(frame.hknpWorld, left, WeaponHandReason::Drop, true);
             setWeaponHandSuppression(frame.hknpWorld, left, WeaponHandReason::Drop, false,
                 g_rockConfig.rockGrabReleaseHandCollisionDelaySeconds);
@@ -723,8 +667,6 @@ namespace rock
     void PhysicsInteraction::serviceEquippedWeaponNativeTransaction(EquippedWeaponNativeHandoff& handoff,
         const PhysicsFrameContext& frame)
     {
-        // This bound applies only while an asynchronously published drop has
-        // made no state progress. Paused physics does not consume the budget.
         constexpr std::uint64_t kPublicationStallSolveSteps = 180;
 
         handoff.waitReason = "world-unavailable";
@@ -834,9 +776,6 @@ namespace rock
         scanOptions.allowWeaponRefExpansion = true;
         scanOptions.maxDepth = g_rockConfig.rockObjectPhysicsTreeMaxDepth;
 
-        // The general exact-reference scanner owns temporary containers. It is
-        // deliberately confined to this short publication/one-solve handoff;
-        // no scan remains active during normal weapon flight.
         const auto bodySet =
             object_physics_body_set::scanObjectPhysicsBodySet(scanWorld, frame.hknpWorld, droppedRef, scanOptions);
         handoff.waitReason = "exact-reference-scan";
@@ -922,7 +861,6 @@ namespace rock
             const auto bodyId = record.bodyId;
             handoff.inspectedBodyId = bodyId;
             const auto live = havok_runtime::snapshotBody(frame.hknpWorld, RE::hknpBodyId{ bodyId });
-            // Bits: valid/body/motion/shape/collision/owner/bodyId/system-instance.
             handoff.identityProofMask = (live.valid ? 1u : 0u) | (live.body ? 2u : 0u) | (live.motion ? 4u : 0u) |
                 (live.valid && live.body && live.body->shape ? 8u : 0u) | (live.collisionObject ? 16u : 0u) |
                 (live.ownerNode ? 32u : 0u) | (live.valid && live.body && live.body->bodyId.value == bodyId ? 64u : 0u);
@@ -932,10 +870,6 @@ namespace rock
             auto* collisionObject = live.collisionObject;
             auto* ownerNode = live.ownerNode;
             if (!collisionObject && !ownerNode) {
-                // Shared weapon systems include bodies with no reverse scene
-                // link. This frame's exact-reference scan already enumerated
-                // this body through its owning system; retain that provenance.
-                // Never replace an existing but inconsistent native owner.
                 collisionObject = record.collisionObject;
                 ownerNode = havok_runtime::getOwnerNodeFromCollisionObject(collisionObject);
                 if (ownerNode != record.owningNode)
@@ -966,7 +900,6 @@ namespace rock
             if (!tryReadBodyIdentity(record, outIdentity)) {
                 return false;
             }
-            // Additional bits identify which scan/live identity comparison failed.
             handoff.identityProofMask |= (outIdentity.motionId == record.motionId ? 256u : 0u) |
                 (outIdentity.collisionObjectIdentity == reinterpret_cast<std::uintptr_t>(record.collisionObject) ? 512u
                                                                                                                  : 0u) |
@@ -976,7 +909,6 @@ namespace rock
                 : nullptr;
             const auto discoveredInstance =
                 reinterpret_cast<std::uintptr_t>(havok_runtime::getPhysicsSystemInstance(discoveredSystem));
-            // Bits 11/12: discovery system available / same native system.
             handoff.identityProofMask |= (discoveredInstance != 0 ? 2048u : 0u) |
                 (discoveredInstance != 0 && discoveredInstance == outIdentity.physicsSystemInstanceIdentity ? 4096u
                                                                                                             : 0u);
@@ -1011,14 +943,10 @@ namespace rock
 
         if (handoff.stage == EquippedWeaponDropHandoffStage::ResolvingBodies) {
             if (handoff.lodge.valid && !handoff.collisionAdopted) {
-                // A lodged weapon keeps its native collision under the lodge;
-                // the loose pool would park and freeze it once it rests.
                 handoff.collisionAdopted = true;
                 handoff.collision = {};
             }
             if (!handoff.collisionAdopted) {
-                // Install the equipped hulls before identities capture shapes
-                // and before the placement solve: vanilla collision never acts.
                 handoff.waitReason = "equipped-hull-adoption";
                 try {
                     handoff.collisionAdopted = _looseWeaponCollision.adoptDropped(droppedRef, handoff.collision, frame,
@@ -1032,9 +960,6 @@ namespace rock
             }
             handoff.waitReason = "body-identity";
             auto placementWorld = handoff.releaseWeaponWorld;
-            // Toggle Drop remains carried while native bodies are published.
-            // Place those bodies on the discovery frame's hand, not the older
-            // release frame. Auto Drop has already released and stays in world space.
             for (const auto& commit : _forceGrab.pendingCommits) {
                 if (!commit.active || commit.targetHandle != handoff.handle ||
                     commit.equippedWeaponDropMode != equipped_weapon_drop_policy::Mode::ToggleDrop)
@@ -1151,8 +1076,6 @@ namespace rock
             }
 
             if (handoff.lodge.valid) {
-                // Before the placement solve: the bodies leave his collision
-                // and ride his body from their first step.
                 std::array<LodgedWeapons::PlacedBody, LodgedWeapons::kMaxBodies> placed{};
                 std::size_t placedCount = 0;
                 for (std::size_t i = 0; i < acceptedRecordCount && placedCount < placed.size(); ++i) {
@@ -1216,9 +1139,6 @@ namespace rock
         }
 
         handoff.waitReason = "settled-velocity-clear";
-        // Native placement clears spawn/contact velocity. Toggle Drop continues
-        // into the retained grab afterward. A throw left at placement and is
-        // already flying: what that solve did to it is real, so it is kept.
         const RE::hkVector4f zeroVelocity{};
         for (std::size_t i = 0; i < uniqueMotionRecordCount; ++i) {
             const auto* record = uniqueMotionRecords[i];
@@ -1233,9 +1153,6 @@ namespace rock
                 return;
             }
         }
-        // Native bodies have settled and can complete the handoff now. Hulls
-        // not yet adopted (bodies still unpublished) queue for adoption by
-        // LooseWeaponCollision; that wait must not become a placement timeout.
         ROCK_LOG_INFO(Weapon,
             "Equipped weapon native drop placement ready: ref={:08X} bodies={} motions={} elapsed={:.3f}s",
             handoff.droppedFormId, acceptedRecordCount, uniqueMotionRecordCount, handoff.elapsedSeconds);

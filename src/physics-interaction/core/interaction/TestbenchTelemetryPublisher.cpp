@@ -1,4 +1,3 @@
-// Testbench telemetry capture and per-frame publication (standalone non-owning observer).
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
 
@@ -18,7 +17,6 @@ namespace rock::interaction_observers
 {
     namespace
     {
-        // Frame-thread-only physics fields captured during update() and combined at FrameEnd.
         testbench_telemetry::FrameSample s_testbenchPhysicsSample{};
     }
 
@@ -26,12 +24,11 @@ namespace rock::interaction_observers
 
     void publishTestbenchSkeleton(const PhysicsInteraction& interaction)
     {
-        // The presented skeleton captured this frame by captureProviderPresentedHandPoses().
         const auto& skeleton = Access::finalPoseBoneSnapshot(interaction);
         if (!testbench_telemetry::enabled() || !skeleton.valid || skeleton.bones.empty()) {
             return;
         }
-        static std::vector<testbench_telemetry::SkeletonBone> bones; // frame thread only; capacity reused
+        static std::vector<testbench_telemetry::SkeletonBone> bones;
         bones.clear();
         for (const auto& entry : skeleton.bones) {
             testbench_telemetry::SkeletonBone bone{};
@@ -56,7 +53,6 @@ namespace rock::interaction_observers
             !testbench_telemetry::enabled()) {
             return;
         }
-        // Physics fields only; publishTestbenchFrame() adds the per-frame state at FrameEnd.
         auto& sample = s_testbenchPhysicsSample;
         sample = {};
         sample.physicsFrame = true;
@@ -87,7 +83,6 @@ namespace rock::interaction_observers
             out.hasVelocity = input->hasGestureVelocity;
             out.disabled = input->disabled;
         }
-        // Held state after every hand owner finished this frame (the bench checks it against the picture).
         const auto roster = Access::equippedWeaponRoster(interaction);
         for (const bool isLeft : { true, false }) {
             const Hand& hand = isLeft ? Access::leftHand(interaction) : Access::rightHand(interaction);
@@ -123,19 +118,15 @@ namespace rock::interaction_observers
     void publishTestbenchFrame(const PhysicsInteraction& interaction)
     {
         if (const auto capture = testbench_telemetry::takeCaptureToggle()) {
-            // Felt confirmation of the wheel press: a short pulse starts, a long one stops.
             const float seconds = *capture ? 0.08f : 0.4f;
             vrcf::VRControllers.triggerHaptic(vrcf::Hand::Left, seconds, 0.6f);
             vrcf::VRControllers.triggerHaptic(vrcf::Hand::Right, seconds, 0.6f);
         }
-        // A wheel capture keeps the section open whatever the developer setting says.
         const bool settingOn = g_rockConfig.rockDebugTestbenchTelemetry || testbench_telemetry::captureActive();
         if (!settingOn && !testbench_telemetry::enabled()) {
             return;
         }
         const auto& runtime = runtime_state::currentFrame();
-        // A menu frame keeps the empty physics fields; a stale capture from an earlier frame is
-        // never republished.
         testbench_telemetry::FrameSample sample{};
         if (s_testbenchPhysicsSample.physicsFrame && s_testbenchPhysicsSample.frameIndex == runtime.timing.sequence) {
             sample = s_testbenchPhysicsSample;
@@ -177,8 +168,6 @@ namespace rock::interaction_observers
             copyNode(nodes->HmdNode, sample.hmdNode);
             copyNode(nodes->SecondaryWandNode, sample.wand[0]);
             copyNode(nodes->primaryWandNode, sample.wand[1]);
-            // The held reference as drawn: its scene root after this frame's skeleton and
-            // held-scene writer, for the bench's drawn-hand-to-drawn-object comparison.
             if (sample.physicsFrame) {
                 for (const bool isLeft : { true, false }) {
                     const Hand& hand = isLeft ? Access::leftHand(interaction) : Access::rightHand(interaction);
@@ -188,8 +177,6 @@ namespace rock::interaction_observers
                 }
             }
         }
-        // Tracking space as the game received it, before its room and heading transforms; the
-        // test bench replays these poses through its driver.
         auto* system = vr::VRSystem();
         auto* compositor = vr::VRCompositor();
         std::array<vr::TrackedDevicePose_t, vr::k_unMaxTrackedDeviceCount> poses{};

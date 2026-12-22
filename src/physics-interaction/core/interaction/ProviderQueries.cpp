@@ -1,7 +1,3 @@
-// Answers to provider API queries: the frame snapshot, raycasts, weapon grip,
-// state, handling and composition, hand poses and contacts, collider
-// descriptors. These read ROCK's state for consumers and own no physics
-// behaviour.
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/native/havok/BodyCollisionControl.h"
 #include "physics-interaction/native/player/CharacterControllerRuntime.h"
@@ -44,7 +40,6 @@ namespace rock
         {
             using api::collision::BodyContactTargetKind;
             using contact_pipeline_policy::ContactEndpointKind;
-            // Body colliders never touch hands or each other (layer 47).
             switch (kind) {
             case ContactEndpointKind::Weapon:
             case ContactEndpointKind::SecondaryWeapon:
@@ -68,14 +63,7 @@ namespace rock
 
         inline RE::NiAVObject* getEquippedProjectileNode()
         {
-            /*
-             * FO4VR 1.2.72 initializes EquippedWeaponData::fireNode (+0x30)
-             * during equip through its native ProjectileNode/P-ProjectileNode
-             * resolver and refreshes it with equipped-item updates. The
-             * separate muzzleFlash pointer (+0x28) is presentation state and
-             * may remain null until the weapon has fired, so provider data
-             * must never depend on it.
-             */
+            // fireNode (+0x30) is populated at equip; muzzleFlash (+0x28) may stay null until first shot.
             auto* equipWeaponData = getValidatedEquippedWeaponData();
             return equipWeaponData ? equipWeaponData->fireNode : nullptr;
         }
@@ -98,11 +86,6 @@ namespace rock
         outSnapshot.skeletonGeneration = _lifecycle.skeletonGenerationAtomic.load(std::memory_order_acquire);
         outSnapshot.providerGeneration = _lifecycle.providerGenerationAtomic.load(std::memory_order_acquire);
         outSnapshot.stableFrameCount = _lifecycle.stableFrameCountAtomic.load(std::memory_order_acquire);
-        /*
-         * Truthful timing publication: the validity flag is set only for a
-         * measured game delta. Consumers guard for non-positive values, so an
-         * unmeasurable frame publishes zero instead of a fabricated rate.
-         */
         outSnapshot.deltaSeconds = runtime.timing.valid ? runtime.timing.deltaSeconds : 0.0f;
         if (auto* playerNodes = f4vr::getPlayerNodes();
             playerNodes && playerNodes->HmdNode && transform_math::isInvertibleTransform(playerNodes->HmdNode->world)) {
@@ -135,8 +118,6 @@ namespace rock
         publishBodies(_weaponCollision, weapon);
         publishBodies(_secondaryWeaponCollision, outSnapshot.slotOneWeapon);
 
-        // Each hand's equipped-weapon grip, from the roster: slot 0's
-        // confirmed firing grip or part grips, slot 1's firing grip.
         const auto roster = equippedWeaponRoster();
         for (const bool isLeft : { false, true }) {
             auto& role = outSnapshot.handRoles[isLeft ? 1 : 0];
@@ -150,8 +131,6 @@ namespace rock
             }
         }
 
-        // Providers get the controller hand ROCK interacts with, not the
-        // rendered bone (ROCK's previous claim while a claim is active).
         RE::NiTransform providerHandWorld{};
         if (outSnapshot.providerReady && runtime.localSkeletonReady && _handBoneCache.isReady() &&
             frik_hand_world_authority::tryGetRawHandWorld(false, providerHandWorld) &&
@@ -172,8 +151,6 @@ namespace rock
     bool PhysicsInteraction::isProviderWeaponBodyCurrent(const std::uint64_t weaponGenerationKey,
         const std::uint32_t bodyId) const
     {
-        // Collider focus originates from the complete evidence catalog, while
-        // the frame snapshot intentionally carries only a compact body prefix.
         if (weaponGenerationKey == 0 || bodyId == 0x7FFF'FFFF) {
             return false;
         }
@@ -254,10 +231,7 @@ namespace rock
     bool PhysicsInteraction::queryProviderSurfaceRaycast(const api::collision::WorldRaycastRequest& request,
         const RE::NiPoint3& start, const RE::NiPoint3& direction, api::collision::WorldRaycastResult& outResult) const
     {
-        // The pick ray stops at the first body, actors included. A thin sweep
-        // with the same filter collects every body along the segment; the
-        // closest one on a visible surface layer is the answer.
-        constexpr float kProbeRadiusGame = 1.0f; // selection caches one shape per radius
+        constexpr float kProbeRadiusGame = 1.0f;
         auto* world = _lifecycle.cachedHknpWorld;
         if (!world) {
             return false;
@@ -300,7 +274,6 @@ namespace rock
             outResult.flags = static_cast<std::uint32_t>(api::collision::WorldRaycastResultFlag::Hit);
             outResult.hitFraction = std::clamp(best->fraction.storage, 0.0f, 1.0f);
             outResult.hitDistanceGame = outResult.hitFraction * request.maxDistanceGame;
-            // The sweep reports the contact on the surface, not the sphere centre.
             const auto point = hkVectorToNiPoint(best->position);
             outResult.hitPointGame = { point.x, point.y, point.z };
             outResult.hitLayer = bestLayer;
@@ -345,9 +318,6 @@ namespace rock
     void PhysicsInteraction::fillProviderWeaponPartGripStates(
         std::array<api::weaponparts::GripState, 2>& outStates) const
     {
-        // Indexed [right, left] to match the getter's hand mapping. Published
-        // after the grip update each frame, so consumers always read this
-        // frame's grip decision alongside the frame snapshot.
         for (const bool isLeft : { false, true }) {
             auto& outState = outStates[isLeft ? 1u : 0u];
             outState = {};
@@ -496,12 +466,6 @@ namespace rock
                 static_cast<std::uint32_t>(Flag::LeftHandInWeaponValid);
         }
 
-        /*
-         * EquippedWeaponData::fireNode is Bethesda's equip-time projectile
-         * origin. It is valid before muzzle-flash presentation state exists,
-         * so publishing it makes the muzzle snapshot available as soon as the
-         * weapon is equipped instead of after its first shot.
-         */
         if (const auto* projectileNode = getEquippedProjectileNode();
             projectileNode && transform_math::isInvertibleTransform(projectileNode->world)) {
             const auto& projectileWorld = projectileNode->world;
@@ -527,13 +491,6 @@ namespace rock
         using Flag = api::weapon::GripFlag;
 
         outState = {};
-        /*
-         * Frame callbacks run before this frame places the second weapon, so
-         * its live nodes still hold the native pose. The presentation carries
-         * its last placement to this frame's wand; the projectile node is
-         * index 1's EquippedWeaponData::fireNode, accepted only inside that
-         * model.
-         */
         RE::NiTransform modelWorld{}, projectileWorld{};
         bool projectileValid = false;
         if (!_lifecycle.initialized.load(std::memory_order_acquire) ||
@@ -544,7 +501,6 @@ namespace rock
         outState.flags = static_cast<std::uint32_t>(Flag::Valid) | static_cast<std::uint32_t>(Flag::WeaponWorldValid);
         outState.weaponFormId = _equippedSlotOne.formId;
         outState.weaponGenerationKey = _secondaryWeaponCollision.getCurrentWeaponGenerationKey();
-        // Its emitters are captured in this model's frame.
         fillProviderTransform(modelWorld, outState.weaponWorld);
         if (!projectileValid) {
             return true;
@@ -583,10 +539,6 @@ namespace rock
         outState.twoHandGrip = _twoHandedGrip.getState() == TwoHandedState::Gripping;
         if (currentEquippedWeaponOccupiesHand() && resolveEquippedWeaponInteractionNode()) {
             outState.weaponPresent = true;
-            // Inventory/holster equips can remain in Inactive or Touching:
-            // the native right hand still occupies the firing grip. The
-            // internal occupancy predicate counts explicit ROCK grips only;
-            // PartCarry is the state that actually vacates the firing grip.
             outState.firingGripOccupied = provider_state_policy::firingGripOccupied(true, outState.partCarry,
                 _twoHandedGrip.isHandsFreeRetained());
         }
@@ -844,8 +796,6 @@ namespace rock
             fillProviderWeaponPartGripStates(grips);
         const auto roster = equippedWeaponRoster();
 
-        // The touched object's form, or 0 when the hand is not touching or the
-        // body no longer resolves to a reference.
         auto touchedFormId = [&](const Hand& hand) -> std::uint32_t {
             const std::uint32_t bodyId = hand.getTouchedBodyId();
             if (bodyId == hand_semantic_contact_state::kInvalidBodyId || !_lifecycle.cachedBhkWorld ||
@@ -1018,7 +968,6 @@ namespace rock
             case EquippedWeaponTransitionCoordinator::Source::WorkbenchExit:
                 return Source::WorkbenchExit;
             case EquippedWeaponTransitionCoordinator::Source::InventoryEquip:
-                // The released enum has no value for an inventory equip.
                 return Source::Unknown;
             }
             return Source::Unknown;
@@ -1027,7 +976,6 @@ namespace rock
             outState.transitionSource = publicSource(transition.source);
         if (transition.terminalSequence != 0)
             outState.terminalSource = publicSource(transition.terminalSource);
-        // Internal and public terminal enums have different numeric layouts.
         using Terminal = api::weapon::TransitionResult;
         using InternalTerminal = EquippedWeaponTransitionCoordinator::TerminalResult;
         switch (transition.terminalResult) {
@@ -1110,7 +1058,6 @@ namespace rock
             transition.terminalSequence != 0;
     }
 
-    // The slot's ammo counter, read for its own equipment index. Game thread.
     void PhysicsInteraction::fillProviderWeaponAmmo(api::weapon::WeaponState& state)
     {
         if (state.weaponFormId == 0)
@@ -1126,9 +1073,6 @@ namespace rock
         state.reserveRounds = counts.reserve;
     }
 
-    // Slot 1 (ROCK's private graph): identity, drawn state and the hand that
-    // holds its firing grip. Frame thread, in the frame dispatch, which runs
-    // before this frame places that weapon: every reader gets this record.
     void PhysicsInteraction::queryProviderSlotOneWeaponState(api::weapon::WeaponState& outState) const
     {
         using Flag = api::weapon::WeaponStateFlag;
@@ -1312,8 +1256,6 @@ namespace rock
         using Flag = api::weapon::ScopeSightFlag;
         outState = {};
         const auto anchor = _weaponCollision.getNativeScopeSightAnchorSnapshot();
-        // ScopeSightState 2.0 names the colliders' generation. The scope target
-        // published at equip, before the colliders, stays internal.
         if (anchor.weaponGenerationKey == 0 || anchor.weaponFormID == 0 ||
             anchor.weaponGenerationKey != _weaponCollision.getCurrentWeaponGenerationKey()) {
             return false;
@@ -1513,8 +1455,6 @@ namespace rock
             return;
         }
         const auto bones = _providerDrives.presentedPoseNames.bind(skeleton);
-        // Freeze the control publication paired with this capture. An early
-        // query next frame must not join an old pose to new interaction state.
         if (!provider::runtime::copyPublication(_providerDrives.presentedMetadata) ||
             _providerDrives.presentedMetadata.frameIndex != runtime_state::currentFrame().frameIndex)
             return;

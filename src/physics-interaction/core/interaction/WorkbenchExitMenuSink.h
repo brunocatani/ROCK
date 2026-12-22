@@ -1,6 +1,3 @@
-// The menu sink that asks PhysicsInteraction to rebuild weapon collision when a
-// workbench menu closes: the player may have changed the weapon's parts there.
-// One sink and its registration flags exist for the process.
 #pragma once
 
 #include "physics-interaction/PhysicsLog.h"

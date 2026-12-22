@@ -10,12 +10,7 @@
 
 namespace rock
 {
-    /*
-     * FO4VR clears bhkWorld physics step listeners after each world update.
-     * ROCK therefore owns a persistent native-compatible listener object and
-     * re-registers it from the game-frame update while the callback itself
-     * drives generated bodies at the beginning of the next Havok update.
-     */
+    // FO4VR clears bhkWorld step listeners after each update, so re-register every game frame.
     class PhysicsStepDriveCoordinator
     {
     public:
@@ -50,11 +45,6 @@ namespace rock
             bool lastSampleUsedFallback = false;
         };
 
-        /*
-         * Cross-thread telemetry snapshot: the physics callbacks publish an
-         * atomic mirror so the game thread can report the active physics
-         * schedule without touching callback-owned state.
-         */
         PhysicsTimingTelemetry physicsTimingTelemetry() const
         {
             return PhysicsTimingTelemetry{
@@ -87,19 +77,11 @@ namespace rock
         havok_physics_timing::PhysicsTimingSample _lastTimingSample{};
         havok_physics_timing::PhysicsTimingSample _lastSubstepTimingSample{};
         std::uint64_t _registrationSequence = 0;
-        /*
-         * Step/solve sequences and the cumulative simulated clock are
-         * monotonic for the coordinator lifetime: reset() drops world and
-         * callback state but never rewinds these, so physics timestamps stored
-         * by consumers keep ordering across world loss and recreation.
-         */
         std::uint64_t _stepSequence = 0;
         std::uint64_t _solveSequence = 0;
         double _elapsedSimulatedSeconds = 0.0;
         std::uint64_t _fallbackSampleCount = 0;
         std::uint32_t _currentSubstepIndex = 0;
-        // Telemetry mirror published by the physics callbacks (see
-        // physicsTimingTelemetry).
         std::atomic<std::uint64_t> _stepSequenceAtomic{ 0 };
         std::atomic<std::uint64_t> _solveSequenceAtomic{ 0 };
         std::atomic<double> _elapsedSimulatedAtomic{ 0.0 };

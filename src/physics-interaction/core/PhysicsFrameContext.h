@@ -1,6 +1,3 @@
-// PhysicsFrameContext: the worlds, timing and both hands' inputs for one
-// PhysicsInteraction frame, built once by buildFrameContext and passed to
-// every stage.
 #pragma once
 
 #include "physics-interaction/timing/GameFrameTimingPolicy.h"
@@ -13,13 +10,6 @@
 
 namespace rock
 {
-    /*
-     * A physics frame reads the same world pointers, hand transforms, hand
-     * nodes, and derived hand vectors from multiple subsystems. Building this
-     * bundle once at the top of the frame keeps those reads coherent and makes
-     * later state-machine and Havok-runtime work pass explicit frame data
-     * instead of re-querying global skeleton and FO4VR state in each substep.
-     */
     struct HandFrameInput
     {
         bool isLeft = false;
@@ -44,11 +34,6 @@ namespace rock
     {
         RE::bhkWorld* bhkWorld = nullptr;
         RE::hknpWorld* hknpWorld = nullptr;
-        /*
-         * Authoritative game-frame clock snapshot for this frame.
-         * deltaSeconds below is the legacy sanitized value kept while
-         * subsystems migrate to explicit timing consumption.
-         */
         game_frame_timing_policy::GameFrameTiming timing{};
         float deltaSeconds = 0.0f;
         bool worldReady = false;

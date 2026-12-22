@@ -1,6 +1,3 @@
-// Which hand may accept a force grab (provider world grab, inventory transfer,
-// grenade quick draw): the reasons a hand is busy, as a bit mask, and the
-// grenade hand choice built on it.
 #pragma once
 
 #include <cstdint>
@@ -25,9 +22,6 @@ namespace rock::force_grab_policy
         PendingForceGrab = 1u << 5,
         EquippedWeapon = 1u << 6,
         TouchGrab = 1u << 7,
-        // A separately equipped offhand weapon (native equipment index 1).
-        // Distinct from EquippedWeapon: equipped-grip and drop exemptions for
-        // the primary's own hand never apply to the other weapon's hand.
         OffhandWeapon = 1u << 9,
     };
 
@@ -70,8 +64,6 @@ namespace rock::force_grab_policy
         return blockerMask(input) == 0;
     }
 
-    // An equipped grip may use its own weapon's occupancy, but must respect
-    // every reservation that would stop an ordinary grab on that physical hand.
     [[nodiscard]] inline constexpr bool availableForEquippedGrip(std::uint32_t blockers) noexcept
     {
         return (blockers & ~static_cast<std::uint32_t>(HandBlocker::EquippedWeapon)) == 0;

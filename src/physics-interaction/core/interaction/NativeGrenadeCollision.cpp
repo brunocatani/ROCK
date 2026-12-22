@@ -1,7 +1,3 @@
-// Native grenade throws: while the game's own throw runs, and for half a second
-// after release, every ROCK generated body (hand, body bone, weapon and proxy
-// colliders) stops colliding, so the new grenade cannot hit the player's own
-// colliders. A throw is blocked when that protection cannot be applied.
 #include "physics-interaction/collision/CollisionSuppressionRegistry.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/native/havok/BodyCollisionControl.h"
@@ -37,8 +33,6 @@ namespace rock
 
     bool PhysicsInteraction::refreshNativeGrenadeCollisionSuppression(RE::hknpWorld* world)
     {
-        // Game thread under the existing callback mutation gate. Body IDs are
-        // collected afresh; the shared registry verifies identity on restore.
         std::array<std::uint32_t, kGeneratedBodyContactRegistryCapacity + MAX_WEAPON_COLLISION_BODIES + 4> desired{};
         std::size_t count = 0;
         bool complete = true;

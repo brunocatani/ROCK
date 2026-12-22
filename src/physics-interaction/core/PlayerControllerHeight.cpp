@@ -22,20 +22,12 @@ namespace rock::player_controller_height
         using character_controller_shape::PencilGeometry;
         using character_controller_shape::PlayerPencil;
 
-        // Game units. The headset sits at the eyes; the skull ends above them.
         constexpr float kHeadTopAboveEyes = 8.0f;
-        // Heights are applied in steps, and only once the head has moved most
-        // of a step, so head bob does not rebuild the hull.
         constexpr float kHeightStep = 2.0f;
         constexpr float kHeightChangeThreshold = 1.5f;
-        // The rise sweep starts this far inside the current hull and stops this
-        // far below what it hits.
         constexpr float kSweepStartInside = 1.0f;
         constexpr float kCeilingGap = 0.5f;
-        // The sweep shape is narrower than the hull so it does not graze the
-        // wall the hull stands against.
         constexpr float kSweepRadiusInset = 1.0f;
-        // Havok units: the least prism and tip a rebuilt hull keeps.
         constexpr float kMinPrism = 0.01f;
         constexpr float kMinTaper = 0.01f;
         constexpr float kUnrecognisedLogSeconds = 5.0f;
@@ -43,15 +35,13 @@ namespace rock::player_controller_height
         struct State
         {
             std::uintptr_t controller = 0;
-            // References held while bound.
             RE::hknpShape* compound = nullptr;
             RE::hknpShape* native = nullptr;
             RE::hknpShape* applied = nullptr;
             RE::hknpShape* sweep = nullptr;
             PencilGeometry nativeGeometry{};
-            float appliedHeight = 0.0f; // Havok units
-            float sweepHeight = 0.0f; // Havok units, apex to tip of the sweep shape
-            // A compound whose hull the builder could not reproduce; not retried.
+            float appliedHeight = 0.0f;
+            float sweepHeight = 0.0f;
             std::uintptr_t rejectedCompound = 0;
             float unrecognisedSeconds = 0.0f;
             bool unrecognisedLogged = false;
@@ -84,9 +74,6 @@ namespace rock::player_controller_height
                 std::abs(a.ringRadius - b.ringRadius) <= kTolerance && std::abs(a.radius - b.radius) <= kTolerance;
         }
 
-        // The native hull with its top at `height` above its tip. The tip keeps
-        // its native slope, which carries the hull up steps, until the hull is
-        // too low to hold it.
         [[nodiscard]] PencilGeometry geometryForHeight(const PencilGeometry& native, const float height) noexcept
         {
             PencilGeometry geometry = native;
@@ -101,7 +88,6 @@ namespace rock::player_controller_height
             return native.apex() + kMinPrism + kMinTaper + 0.002f;
         }
 
-        // The top of the hull alone, its apex at the shape origin.
         [[nodiscard]] PencilGeometry sweepGeometry(const PencilGeometry& native) noexcept
         {
             PencilGeometry geometry{};
@@ -123,8 +109,6 @@ namespace rock::player_controller_height
                 return false;
             }
 
-            // The hull must come back identical from the builder before any
-            // rebuilt hull replaces it.
             PencilGeometry geometry{};
             PencilGeometry rebuilt{};
             RE::hknpShape* probe = nullptr;
@@ -165,7 +149,6 @@ namespace rock::player_controller_height
             return true;
         }
 
-        // A body the controller stops against: world surfaces and fixed props.
         [[nodiscard]] bool blocksController(RE::hknpWorld* world, const RE::hknpBodyId bodyId) noexcept
         {
             std::uint32_t filterInfo = 0;
@@ -182,8 +165,6 @@ namespace rock::player_controller_height
                 native_player_collision::isFixedPropMotion(motion);
         }
 
-        // How far, in game units and at most riseGame, the hull's top can rise
-        // from topWorldZGame before it meets something the controller stops against.
         [[nodiscard]] float clearRise(const PlayerPencil& current, RE::hknpWorld* world, const float topWorldZGame,
             const float riseGame) noexcept
         {
@@ -207,14 +188,11 @@ namespace rock::player_controller_height
                 return 0.0f;
             }
 
-            // Under a very low hull the sweep shape's own tip reaches the floor
-            // the player stands on; only what its top meets is in the way.
             const float sweepRingWorldZ = (topWorldZGame - kSweepStartInside) * physics_scale::gameToHavok() -
                 (s_state.sweepHeight - kMinPrism - kMinTaper * 2.0f);
             float fraction = 1.0f;
             for (int i = 0; i < collector.hits._size; ++i) {
                 const auto& hit = collector.hits._data[i];
-                // A surface beside the hull is not in the way of its top either.
                 if (hit.hitBodyInfo.m_bodyId.value == current.bodyId || !std::isfinite(hit.fraction.storage) ||
                     std::abs(hit.normal.z) < 0.3f || !(hit.position.z > sweepRingWorldZ - 0.002f) ||
                     !blocksController(world, hit.hitBodyInfo.m_bodyId)) {
@@ -276,7 +254,6 @@ namespace rock::player_controller_height
             return;
         }
         if (current.pencil != s_state.applied) {
-            // The controller holds the native hull again.
             havok_ref_count::addRef(s_state.native);
             havok_ref_count::release(s_state.applied);
             s_state.applied = s_state.native;
@@ -328,8 +305,6 @@ namespace rock::player_controller_height
         PlayerPencil current{};
         if (!character_controller_shape::resolvePlayerPencil(current) || current.controller != s_state.controller ||
             current.compound != s_state.compound || current.pencil != s_state.applied) {
-            // The controller that held the lowered hull is gone or was rebuilt
-            // by the engine; the next update binds whatever replaced it.
             return;
         }
         if (applyHeight(current, s_state.nativeGeometry.height())) {

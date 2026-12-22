@@ -1,8 +1,3 @@
-// Object rest watches (Collision API watchObjectRest): a dropped item is
-// watched until it rests; after two seconds of supported rest its native
-// bodies are frozen and their final pose saved. updateObjectRest services the
-// watches each frame and cancels those whose owner, generation or reference is
-// gone.
 #include "RE/Bethesda/TESBoundObjects.h"
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
@@ -11,15 +6,12 @@ namespace rock
 {
     void PhysicsInteraction::updateObjectRest(const PhysicsFrameContext& frame)
     {
-        // Menu blocking is a pause, not a failed native watch. watchNative rejects
-        // admission during menus, so do not turn existing watches into failures.
         if (frame.menuBlocked)
             return;
         const auto sample = provider::runtime::sample();
         auto& gate = _generatedBodyStepDrive.callbackGate();
         auto* right = _rightHand.isHolding() ? _rightHand.getHeldRef() : nullptr;
         auto* left = _leftHand.isHolding() ? _leftHand.getHeldRef() : nullptr;
-        // Revoke cancelled/stale authority before any watch may freeze a body.
         for (auto& entry : _objectRestRequests.entries)
             if (entry.owner) {
                 const auto id = entry.request.reference.referenceFormId;
@@ -54,11 +46,7 @@ namespace rock
                     continue;
                 }
             }
-        // Reuse precisely the weapon support witness, anchored rest interval,
-        // native saved placement and lease cleanup, in a separate bounded pool.
         _objectRestCollision.update(frame, right, left, gate);
-        // Drain every completion before any waiting request can reuse a freed body
-        // slot. Otherwise admission can overwrite that slot's _rested receipt.
         for (auto& entry : _objectRestRequests.entries)
             if (entry.owner && !entry.cancelled &&
                 _objectRestCollision.takeNativeRestCompletion(entry.request.reference.referenceFormId)) {

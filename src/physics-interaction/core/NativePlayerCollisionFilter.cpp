@@ -37,12 +37,9 @@ namespace rock::native_player_collision
             std::size_t count{ 0 };
         };
 
-        // Explicit process-lifetime service. install/publish/abandon run on the
-        // game thread; callbacks hold only a nonblocking read lease after the
-        // original native filter returns. No native lock is taken under this gate.
         PhysicsCallbackQuiescenceGate s_gate;
         Snapshot s_snapshot;
-        Snapshot s_authoredHands; // Same game publisher and callback gate.
+        Snapshot s_authoredHands;
 
         struct WeaponHandSnapshot
         {
@@ -51,7 +48,7 @@ namespace rock::native_player_collision
             std::size_t count{ 0 };
         };
 
-        WeaponHandSnapshot s_weaponHands; // Same game publisher and callback gate.
+        WeaponHandSnapshot s_weaponHands;
 
         struct HeldBodySnapshot
         {
@@ -60,7 +57,7 @@ namespace rock::native_player_collision
             std::size_t count{ 0 };
         };
 
-        HeldBodySnapshot s_heldBodies; // Same game publisher and callback gate.
+        HeldBodySnapshot s_heldBodies;
 
         struct HeldExclusionSnapshot
         {
@@ -71,20 +68,17 @@ namespace rock::native_player_collision
             std::size_t heldCount{ 0 };
         };
 
-        HeldExclusionSnapshot s_heldExclusions; // Same game publisher and callback gate.
+        HeldExclusionSnapshot s_heldExclusions;
 
         struct StaticPassSnapshot
         {
             RE::hknpWorld* world{ nullptr };
-            std::array<std::uint32_t, kMaximumStaticPassBodies> bodies{}; // sorted
+            std::array<std::uint32_t, kMaximumStaticPassBodies> bodies{};
             std::size_t count{ 0 };
         };
 
-        StaticPassSnapshot s_staticPass; // Same game publisher and callback gate.
+        StaticPassSnapshot s_staticPass;
         std::atomic<std::uint64_t> s_weaponHandRejectedPairs{ 0 };
-        // Independent game-thread publisher and physics-worker read gate.
-        // Player-body refresh must never bypass an active blade exception;
-        // only blade publication pauses this gate and rebuilds its two bodies.
         PhysicsCallbackQuiescenceGate s_toolContactGate;
         std::array<ToolContactExclusion, kToolContactSlots> s_toolContactPairs;
         PhysicsCallbackQuiescenceGate s_magazineEjectionGate;
@@ -126,9 +120,6 @@ namespace rock::native_player_collision
         {
             if (!body.valid || !body.ownerNode || !body.collisionObject)
                 return WeaponOwner::Unknown;
-            // Same callback-local native ownership resolver as isLooseWeaponBody.
-            // 1403F0925..31 resolves an attached WEAP through its parent;
-            // 14062669D..AB independently resolves a collision owner through it.
             __try {
                 auto* player = RE::PlayerCharacter::GetSingleton();
                 if (!player)
@@ -161,8 +152,6 @@ namespace rock::native_player_collision
                         return entries[i].owner;
                 }
                 const auto owner = resolveWeaponOwner(body);
-                // Values live for this filter invocation only. Capacity limits
-                // memoization, never admission; overflow resolves normally.
                 if (count < entries.size())
                     entries[count++] = { live, owner };
                 if (owner == WeaponOwner::Unknown)
@@ -179,14 +168,6 @@ namespace rock::native_player_collision
             bool explodableCar = false;
         };
 
-        /*
-         * Callback-local ownership, as in isLooseWeaponBody; no reference or
-         * scene pointer survives the callback. A fixed world object is owned
-         * by a world reference: equipped and attached items resolve to their
-         * actor (1403F0925..31) and stay excluded. On the shared weapon row
-         * only a supported loose WEAP counts. Moving bodies off the car rows
-         * need no ownership read at all.
-         */
         PropIdentity resolvePropIdentity(const havok_runtime::BodySnapshot& body, std::uint32_t layer) noexcept
         {
             using namespace collision_layer_policy;
@@ -218,7 +199,6 @@ namespace rock::native_player_collision
             return out;
         }
 
-        // Prop identity of prop-row bodies, resolved once per filter invocation.
         struct PropBatch
         {
             struct Entry
@@ -238,24 +218,17 @@ namespace rock::native_player_collision
                         return entries[i].prop;
                 }
                 const auto prop = resolvePropIdentity(body, layer);
-                // Capacity limits memoization, never the decision.
                 if (count < entries.size())
                     entries[count++] = { live, prop };
                 return prop;
             }
         };
 
-        /*
-         * One pair's body reads, made on first use and shared by every filter
-         * in the pass: a pair's layers are read at most once, and the full
-         * snapshots only when a filter that needs them matches the pair.
-         */
         class PairReads
         {
         public:
             PairReads(RE::hknpWorld* world, const BodyPair& pair) noexcept : _world(world), _pair(pair) {}
 
-            // kUnknownLayer when a body cannot be read.
             std::uint32_t layerA() noexcept
             {
                 readLayers();
@@ -360,8 +333,6 @@ namespace rock::native_player_collision
             performance_profiler::observeValue(metric, static_cast<std::uint64_t>(count));
             if (!pairs || count == 0)
                 return;
-            // Bound diagnostic work even if an engine batch is unusually large.
-            // This truncates evidence only; the original filter sees every pair.
             constexpr int maxProfiledPairs = 4096;
             const int sampled = (std::min)(count, maxProfiledPairs);
             if (count > sampled)
@@ -460,9 +431,6 @@ namespace rock::native_player_collision
             }
         }
 
-        // Rebuilds every body added, removed or changed between two
-        // publications, after publication and outside the read gate, so pairs
-        // that the new rule excludes drop and pairs it admits form again.
         template <class Entry, class IdOf>
         void rebuildChangedBodies(RE::hknpWorld* world, RE::hknpWorld* previousWorld, std::span<const Entry> previous,
             std::span<const Entry> next, IdOf idOf)
@@ -516,7 +484,7 @@ namespace rock::native_player_collision
             return other.valid && other.body && (other.body->flags & 1u) != 0;
         }
 
-        // hknpBody flag 1: static. The bodies are read only for a listed body's pairs.
+        // hknpBody flag 1 = static.
         bool suppressStaticPassPair(const BodyPair& pair, PairReads& reads) noexcept
         {
             const auto end = s_staticPass.bodies.begin() + s_staticPass.count;
@@ -546,8 +514,6 @@ namespace rock::native_player_collision
             const bool held = heldBodies && isHeldBody(propRow.propIsA ? pair.bodyA : pair.bodyB);
             if (held && propRow.kind == PropRowPairKind::Proxy)
                 return true;
-            // An unreadable prop resolves to neither fixed nor car: proxies
-            // drop the pair and keyframed rows keep it native.
             const auto prop = props.resolve(propRow.propIsA ? reads.a() : reads.b(), propRow.propIsA ? layerA : layerB);
             return suppressPropRowContact(propRow.kind, prop.fixedWorldObject, prop.explodableCar, held);
         }
@@ -564,9 +530,6 @@ namespace rock::native_player_collision
             const auto* expectedA = findPlayerBody(s_snapshot, pair.bodyA);
             const auto* expectedB = findPlayerBody(s_snapshot, pair.bodyB);
             if (!expectedA && !expectedB) {
-                // Reject only positively owned duplicates in the native
-                // admitted prefix, before child contacts/solver work. Keep
-                // the late VRMeleeImpact guard for event-only bypass paths.
                 return rejectNativeWeaponSelfPair(world, pair, reads, weaponOwners);
             }
             const auto& a = reads.a();
@@ -590,16 +553,6 @@ namespace rock::native_player_collision
             return suppress;
         }
 
-        /*
-         * ROCK's pair filters run as one pass over the pairs the native filter
-         * admitted. Each filter is armed once per batch (its gate lease and
-         * world check); each pair then goes through the armed filters in a
-         * fixed order and stops at the first that rejects it, which keeps
-         * every filter's decision and counter as when they ran as separate
-         * passes. The pair's bodies are read once, on first use (PairReads).
-         * Leases are nonblocking; a publisher that pauses a gate waits only
-         * for this pass to end.
-         */
         int filterPairs(void* filter, RE::hknpWorld* world, BodyPair* pairs, int count) noexcept
         {
             profilePairs(world, pairs, count, performance_profiler::ContactStage::SimulationInput,
@@ -638,8 +591,6 @@ namespace rock::native_player_collision
             const bool staticPass = lease && world == s_staticPass.world && s_staticPass.count != 0;
             const bool playerBodies = lease && world == s_snapshot.world && s_snapshot.count != 0;
 
-            // The prop-row rule is always armed: it decides every pair of
-            // ROCK's generated rows with a native prop-row body.
             PropBatch props;
             WeaponOwnerBatch weaponOwners;
             PlayerPairCounts playerCounts;
@@ -709,9 +660,6 @@ namespace rock::native_player_collision
             static REL::Relocation<RebuildBodyCaches> rebuild{ REL::Offset(offsets::kFunc_RebuildBodyCollisionCaches) };
             const auto live = havok_runtime::snapshotBody(world, RE::hknpBodyId{ body.bodyId });
             if (live.valid && matchesLiveBody(body, identity(live))) {
-                // Rebuild after publication, outside the read gates, so callbacks can
-                // consume the new rule. Native pair mutations use this same
-                // routine; no body filter bits or query filters are changed.
                 rebuild(world, body.bodyId);
             }
         }
@@ -740,10 +688,7 @@ namespace rock::native_player_collision
                 collision_layer_policy::FO4_LAYER_WEAPON) {
             return false;
         }
-        // The same read-only resolver is used by native contact handling.
-        // FO4VR 3F0890 climbs scene ownership; 3F0913..3F0931 replaces an
-        // attached WEAP reference with its parent actor when one exists.
-        // No reference or scene pointer survives this callback.
+        // FO4VR 0x3F0890 climbs scene ownership; 0x3F0913..31 maps attached WEAP to parent actor.
         __try {
             auto* ref = body.ownerNode ? RE::TESObjectREFR::FindReferenceFor3D(body.ownerNode) : nullptr;
             auto* base = ref ? ref->GetObjectReference() : nullptr;
@@ -751,8 +696,6 @@ namespace rock::native_player_collision
                 return base->Is(RE::ENUM_FORM_ID::kWEAP);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            // Unknown ownership keeps melee contacts native. Report from the
-            // game-thread publication path, never format logs on a worker.
         }
         s_unresolvedWeaponOwners.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -828,7 +771,7 @@ namespace rock::native_player_collision
         }
         std::sort(next.bodies.begin(), next.bodies.begin() + next.count,
             [](const BodyIdentity& a, const BodyIdentity& b) { return a.bodyId < b.bodyId; });
-        const Snapshot previous = s_snapshot; // Only this game thread writes it.
+        const Snapshot previous = s_snapshot;
         const bool changed = previous.world != next.world || previous.count != next.count ||
             !std::equal(next.bodies.begin(), next.bodies.begin() + next.count, previous.bodies.begin());
         if (changed) {
@@ -965,8 +908,6 @@ namespace rock::native_player_collision
             s_magazineEjection = next;
         }
         s_magazineEjectionGate.resumeCallbacks();
-        // Rebuild the affected magazines after publication, outside the callback
-        // gate, for both acquisition and removal. World/ray filters stay intact.
         if (previous.world == next.world)
             for (std::size_t i = 0; i < previous.magazineCount; ++i)
                 invalidateBodyIfCurrent(world, previous.magazines[i]);
@@ -991,7 +932,7 @@ namespace rock::native_player_collision
             std::sort(next.bodies.begin(), next.bodies.begin() + next.count,
                 [](const WeaponHandBody& a, const WeaponHandBody& b) { return a.bodyId < b.bodyId; });
         }
-        const auto previous = s_weaponHands; // Only this game thread writes it.
+        const auto previous = s_weaponHands;
         if (previous.world == next.world && previous.count == next.count &&
             std::equal(next.bodies.begin(), next.bodies.begin() + next.count, previous.bodies.begin()))
             return;
@@ -1022,7 +963,7 @@ namespace rock::native_player_collision
             fill(next.colliders, next.colliderCount, colliders);
             fill(next.held, next.heldCount, held);
         }
-        const auto previous = s_heldExclusions; // Only this game thread writes it.
+        const auto previous = s_heldExclusions;
         const auto same = [](const auto& a, std::size_t aCount, const auto& b, std::size_t bCount) {
             return aCount == bCount && std::equal(a.begin(), a.begin() + aCount, b.begin());
         };
@@ -1054,7 +995,7 @@ namespace rock::native_player_collision
             std::copy_n(bodies.begin(), next.count, next.bodies.begin());
             std::sort(next.bodies.begin(), next.bodies.begin() + next.count);
         }
-        const auto previous = s_staticPass; // Only this game thread writes it.
+        const auto previous = s_staticPass;
         if (previous.world == next.world &&
             std::equal(previous.bodies.begin(), previous.bodies.begin() + previous.count, next.bodies.begin(),
                 next.bodies.begin() + next.count))
@@ -1082,7 +1023,7 @@ namespace rock::native_player_collision
             next.count = static_cast<std::size_t>(
                 std::unique(next.bodies.begin(), next.bodies.begin() + count) - next.bodies.begin());
         }
-        const auto previous = s_heldBodies; // Only this game thread writes it.
+        const auto previous = s_heldBodies;
         if (previous.world == next.world && previous.count == next.count &&
             std::equal(next.bodies.begin(), next.bodies.begin() + next.count, previous.bodies.begin()))
             return;
@@ -1123,8 +1064,6 @@ namespace rock::native_player_collision
                 target.collisionFilterInfo);
             return false;
         }
-        // Only this game's equipped-tool owner may publish. A second request
-        // cannot silently replace another live exception or a recycled body.
         if (owned.valid()) {
             const bool same = owned.world == next.world && owned.weapon == next.weapon && owned.target == next.target &&
                 owned.targetLayer == next.targetLayer;
@@ -1159,7 +1098,6 @@ namespace rock::native_player_collision
             owned.layers = layers;
         }
         s_toolContactGate.resumeCallbacks();
-        // The weapon's pairs are filtered again: contacts it already has with those layers end.
         invalidateBodyIfCurrent(world, owned.weapon);
         ROCK_LOG_INFO(Weapon, "Tool contact exclusion layers: slot={} weapon={} layers=0x{:X}", slot, owned.weapon.bodyId,
             layers);

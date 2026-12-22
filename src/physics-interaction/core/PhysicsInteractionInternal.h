@@ -1,8 +1,3 @@
-// Everything the PhysicsInteraction implementation files in core/interaction/
-// share: the topic headers below hold the helpers (physics_interaction_internal),
-// and the include list after them is what those files have always received from
-// here. A using-directive makes the helpers visible unqualified.
-// Include only from PhysicsInteraction implementation files.
 #pragma once
 #include "physics-interaction/core/interaction/WorkbenchExitMenuSink.h"
 #include "physics-interaction/core/interaction/GrabInteractionInputs.h"

@@ -1,7 +1,3 @@
-// Builds the per-frame runtime snapshot (RockRuntimeState.h): samples menu and
-// pause state once in beginFrameTiming, then updateFrame adds weapon-drawn,
-// skeleton readiness (root attached, required hand bones readable) and the
-// player-space frame used to compensate player movement.
 #include "physics-interaction/core/RockRuntimeState.h"
 
 #include "RockConfig.h"
@@ -28,11 +24,6 @@ namespace rock::runtime_state
         bool s_menuHandlerInitialized = false;
         RuntimeFrameSnapshot s_snapshot{};
 
-        /*
-         * Menu state is sampled exactly once per frame, in beginFrameTiming,
-         * so the timing snapshot's pause flag and the runtime snapshot's menu
-         * flags describe the same instant. updateFrame consumes the sample.
-         */
         struct FrameMenuSample
         {
             bool valid = false;
@@ -45,11 +36,8 @@ namespace rock::runtime_state
 
         FrameMenuSample s_frameMenuSample{};
 
-        // Frame owner writes, native equip callbacks on other threads read.
         std::atomic<bool> s_menuHoldsWeapons{ false };
 
-        // Backstop for a native draw that never ends after a menu. The draw
-        // measures three frames (23 ms).
         constexpr float kMenuExitSettleMaxSeconds = 1.0f;
         float s_menuExitSettleSeconds = 0.0f;
 
@@ -76,13 +64,7 @@ namespace rock::runtime_state
             return false;
         }
 
-        /*
-         * UI::menuMode at UI+0x1E0 counts the open menus that pause the game.
-         * Raw FO4VR disassembly: 140DF5050 (UseItem's "queue the equip for the
-         * animation" test) compares that dword with zero on the UI singleton
-         * 145932320, and 140D04360 uses the BSSpinLock at 0x1D8 just before
-         * it, both matching CommonLibF4VR's UI layout.
-         */
+        // UI::menuMode (UI+0x1E0) counts pause menus; verified against UseItem 0x140DF5050.
         [[nodiscard]] bool sampleGamePaused()
         {
             const auto* ui = RE::UI::GetSingleton();
@@ -95,11 +77,6 @@ namespace rock::runtime_state
         DirectSkeletonBoneReader s_skeletonReader;
         DirectSkeletonBoneSnapshot s_readinessBones;
 
-        /*
-         * The hand/finger bone check only changes when FRIK rebuilds the
-         * skeleton, which replaces the flattened bone tree. A tree that already
-         * passed the check is accepted without re-reading its bones.
-         */
         struct VerifiedSkeleton
         {
             const void* root = nullptr;
@@ -266,9 +243,6 @@ namespace rock::runtime_state
     void updateFrame(const RuntimeFrameInput& input)
     {
         if (!s_frameMenuSample.valid) {
-            // FRIK's FrameBegin phase begins frame timing before any other
-            // phase; this fail-closed path only protects an out-of-order
-            // caller from silently reusing a stale frame identity.
             (void)beginFrameTiming(false);
         }
 
@@ -283,12 +257,6 @@ namespace rock::runtime_state
         next.localMenuBlocking = next.localGameStopped || next.inputMenuBlocking;
         next.timing = game_timing::currentFrameTiming();
         next.frameIndex = next.timing.sequence;
-        /*
-         * Convenience copy of the sanitized measured delta. Zero for an
-         * unmeasurable frame — every consumer holds on zero elapsed time; a
-         * hitch frame carries the clamped bounded delta with
-         * timing.discontinuity set for estimators that must rebase.
-         */
         next.deltaSeconds = next.timing.valid ? next.timing.deltaSeconds : 0.0f;
         next.compatibilityConfigBlocking = input.compatibilityConfigBlocking;
         next.wristPipboyOpen = input.wristPipboyOpen;

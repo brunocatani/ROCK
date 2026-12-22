@@ -1,6 +1,3 @@
-// Hand and native-player collision suppression: contact evidence ownership,
-// dominant-weapon and weapon-support hand suppression, post-drop suppression,
-// and native player physical-pair ownership.
 #include "physics-interaction/collision/ContactPipelinePolicy.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 #include "physics-interaction/core/RockRuntimeState.h"
@@ -15,7 +12,6 @@
 
 namespace rock
 {
-    // Pull flight excludes every body collider and both hands' colliders at once.
     static_assert(kBodyBoneColliderBodyCount + 2 * hand_collider_semantics::kHandColliderBodyCountPerHand + 2 <=
             native_player_collision::kMaximumHeldExclusionColliders,
         "held exclusion collider capacity below body colliders plus both hands");
@@ -60,12 +56,6 @@ namespace rock
 
     bool PhysicsInteraction::isHandContactEvidenceSuppressed(bool isLeft) const
     {
-        /*
-         * Native hknp contact callbacks can run on the physics boundary while
-         * game-frame ownership is changing. Use only atomic state here: the
-         * physics thread needs ROCK's "hand collision disabled while owned"
-         * answer without reading Hand::_state directly.
-         */
         const Hand& hand = isLeft ? _leftHand : _rightHand;
         return hand.hasContactEvidenceSuppressedAtomic() ||
             (!isLeft && weaponHandSuppressedFor(false, WeaponHandReason::Dominant)) ||
@@ -84,11 +74,6 @@ namespace rock
     void PhysicsInteraction::synchronizeContactEvidenceOwnership(bool rightHandWeaponAuthorityActive,
         bool leftSupportGripActive, bool rightPartGripActive)
     {
-        /*
-         * ROCK disables generated hand collision when a grab or two-hand/tool
-         * owner has the hand. Clear semantic contact state at the same
-         * authority transition so callbacks cannot leave a stale touch owner.
-         */
         if (_rightHand.hasContactEvidenceSuppressedAtomic() || rightHandWeaponAuthorityActive || rightPartGripActive ||
             weaponHandSuppressedFor(false, WeaponHandReason::Dominant) ||
             weaponHandSuppressedFor(false, WeaponHandReason::Grip)) {
@@ -101,19 +86,6 @@ namespace rock
         }
     }
 
-    /*
-     * While a hand owns an equipped weapon (dominant firing hand, a part or
-     * support grip, the moment after it drops the weapon, or the second
-     * weapon it holds), its generated collider bodies (and arm bodies after a
-     * drop) stop colliding with that weapon's bodies only, so they cannot
-     * become a second physical owner of it. Everything else, including the
-     * other weapon, keeps colliding. The native simulation pair
-     * filter removes those pairs (suppressWeaponHandContact); contact evidence
-     * from the owning hand is gated separately. The exclusion ends when no
-     * reason remains and any requested restore delay has elapsed. During that
-     * delay the hand's dynamic proxy is back on the world and the other hand
-     * and is only kept off the weapon it let go of (refreshWeaponHandSuppression).
-     */
     void PhysicsInteraction::setWeaponHandSuppression(RE::hknpWorld* world, bool isLeft, WeaponHandReason reason,
         bool active, float restoreDelaySeconds)
     {
@@ -132,14 +104,6 @@ namespace rock
         refreshWeaponHandSuppression(world, isLeft);
     }
 
-    /*
-     * A hand owns the weapon through its firing grip. When it lets go it is
-     * still inside the weapon, so its dynamic proxy would wake against the
-     * weapon's proxy and hold the rendered hand back while it reaches for the
-     * bolt (12 gu behind the controller on a bolt rifle). For a moment only
-     * that pair is removed: the hand colliders, whose contacts grabbing reads,
-     * and the proxy's pairs with the world and the other hand are untouched.
-     */
     void PhysicsInteraction::leaseHandProxyOffWeapon(RE::hknpWorld* world, bool isLeft)
     {
         constexpr float kFiringDetachLeaseSeconds = 0.5f;
@@ -200,7 +164,6 @@ namespace rock
         const std::uint8_t reasons = state.active | state.lingering;
         state.published.store(reasons, std::memory_order_release);
 
-        // Recreated hand bodies get new IDs, so the set is rebuilt each time.
         state.bodyCount = 0;
         constexpr auto secondWeaponBit = static_cast<std::uint8_t>(WeaponHandReason::SecondWeapon);
         constexpr auto firingDetachBit = static_cast<std::uint8_t>(WeaponHandReason::FiringDetach);
@@ -234,9 +197,6 @@ namespace rock
                 }
             }
         }
-        // While a grip is held the dynamic proxy does not collide at all. In the
-        // delay after a grip lets go it collides with everything except the
-        // weapon it was holding.
         constexpr auto gripBit = static_cast<std::uint8_t>(WeaponHandReason::Grip);
         const bool proxyOffFirstWeapon = (state.lingering & (gripBit | firingDetachBit)) != 0;
         const bool proxyOffSecondWeapon = (state.lingering & secondWeaponBit) != 0;
@@ -253,20 +213,11 @@ namespace rock
         publishWeaponHandExclusion(world);
     }
 
-    /*
-     * A body a hand holds is never a dynamic proxy obstacle, even when it is
-     * keyframed or static (a car such as power armor, or a fixed prop the
-     * grab has not converted yet): the prop-row pair rule lets the proxies
-     * pass through it. The bodies are published each frame; the filter
-     * rebuilds bodies only on change.
-     */
     void PhysicsInteraction::publishHeldProxyExclusion(RE::hknpWorld* world)
     {
         std::array<std::uint32_t, native_player_collision::kMaximumHeldBodies> bodies{};
         std::size_t count = 0;
         for (const Hand* hand : { &_rightHand, &_leftHand }) {
-            // A mesh-reach lease passes the proxies through the leased object
-            // like a held one (Hand::updateMeshReachLease).
             for (const auto bodyId : hand->meshReachLeaseBodies()) {
                 if (count < bodies.size()) {
                     bodies[count++] = bodyId;
@@ -284,17 +235,6 @@ namespace rock
         native_player_collision::publishHeldBodies(world, std::span(bodies).first(count));
     }
 
-    /*
-     * A held object must not solve against the arm holding it: the holding
-     * side's forearm and wrist body colliders, and for a loose weapon every
-     * body collider except the other arm's forearm and wrist, which may
-     * support it. Only those pairs are removed; the body keeps colliding with
-     * everything else. After release the forearm and wrist exclusion lasts as
-     * long as the hand colliders' delayed restore, against the last held
-     * bodies. A weapon the hand just threw starts inside the thrower: a rifle's
-     * rear sits in the chest during a forend carry, and those colliders would
-     * stop it dead. For a moment it passes through every body collider.
-     */
     void PhysicsInteraction::publishHeldBodyExclusion(RE::hknpWorld* world, float deltaSeconds)
     {
         using native_player_collision::HeldExclusionBody;
@@ -359,12 +299,6 @@ namespace rock
                 }
             }
         }
-        /*
-         * Mesh-reach lease: a grab refused because no finger touched the mesh
-         * lets that hand's colliders through the object's collision, which
-         * often sits well off the visible surface, so the fingers can reach
-         * the mesh. Only the leasing hand's pairs with that object drop.
-         */
         for (const bool isLeft : { false, true }) {
             const Hand& hand = isLeft ? _leftHand : _rightHand;
             const auto leased = hand.meshReachLeaseBodies();
@@ -386,13 +320,6 @@ namespace rock
                 add(held, heldCount, bodyId, bit);
             }
         }
-        /*
-         * A pulled object flies to the hand through the player: from launch
-         * until it is caught or its catch window closes it passes every body
-         * collider and the pulling hand's colliders, so the chest or the
-         * fingers never knock it away before the catch seats it. HIGGS keeps
-         * a pulled object out of the player's own collision the same way.
-         */
         for (const bool isLeft : { false, true }) {
             const Hand& hand = isLeft ? _leftHand : _rightHand;
             const auto pulled = hand.pullFlightBodyIds();
@@ -422,11 +349,6 @@ namespace rock
                 add(held, heldCount, bodyId, bit);
             }
         }
-        /*
-         * A hinge or slider moves with the hand that holds it: that hand and its
-         * whole arm, whose elbow follows the hand, would push it back against
-         * the pull. Only their pairs with that body drop; the torso still blocks.
-         */
         for (const bool isLeft : { false, true }) {
             TouchGrabRuntime::HandReport report{};
             if (!_touchGrabRuntime.getHandReport(isLeft, report) ||
@@ -457,7 +379,6 @@ namespace rock
                 add(colliders, colliderCount, proxyId, bit);
             }
             add(held, heldCount, report.bodyId, bit);
-            // Keyframed, it never collided with its cabinet, frame or floor; held, it still must not.
             for (std::size_t i = 0; i < heldCount; ++i) {
                 if (held[i].bodyId == report.bodyId) {
                     held[i].passesStatic = report.keyframedMechanism;
@@ -511,8 +432,6 @@ namespace rock
                 "Hand collider runtime missing generated bodies; recreating rightBody={} leftBody={}",
                 _rightHand.hasCollisionBody() ? "yes" : "no", _leftHand.hasCollisionBody() ? "yes" : "no");
             destroyHandCollisions(frame.bhkWorld);
-            // createHandCollisions sets the pause itself: none while the
-            // skeleton pose is unreadable, so the hands return the frame it is.
             if (createHandCollisions(frame.hknpWorld, frame.bhkWorld)) {
                 markGeneratedBodiesRebuilt(frame.bhkWorld, frame.hknpWorld);
             }
@@ -527,10 +446,6 @@ namespace rock
             return;
         }
         captureHandColliderBones();
-        // An invalid capture still reaches each owner's drive-failure/rebuild
-        // handling; makeBoneLookup rejects it before any pose is queued.
-        // Neither collider update writes the skeleton or hand-chain transport.
-        // Both sides therefore consume the same freshly copied controller pose.
         if (!frame.right.disabled) {
             _rightHand.updateCollisionTransform(world, frame.right.rawHandWorld, frame.deltaSeconds,
                 _handColliderBoneSnapshot);
@@ -595,8 +510,6 @@ namespace rock
         if (resolvedRef) {
             return resolvedRef == player;
         }
-        // Unresolved ownership is accepted only with positive player-tree
-        // ancestry, never merely because reference resolution failed.
         const auto snapshot = havok_runtime::snapshotBodyIdentity(hknp, RE::hknpBodyId{ bodyId });
         auto* firstPerson = f4vr::getFirstPersonSkeleton();
         auto* thirdPerson = f4vr::getWorldRootNode();
@@ -630,8 +543,6 @@ namespace rock
             return;
         }
 
-        // Rescan the player's bodies every 30/90 s (the historical 30-frame
-        // cadence at the 90 Hz tuning baseline), rate-independent in seconds.
         constexpr float kNativePlayerRefreshSeconds = 30.0f / 90.0f;
         if (_suppression.nativePlayerRefreshSeconds > 0.0f) {
             if (std::isfinite(deltaSeconds) && deltaSeconds > 0.0f) {
@@ -655,7 +566,7 @@ namespace rock
 
             bool alreadyVisited(std::uint32_t bodyId)
             {
-                const auto key = bodyId + 1u; // Scanner admits only IDs <= 0xFFFFF.
+                const auto key = bodyId + 1u;
                 std::size_t slot = (bodyId * 2654435761u) & (visited.size() - 1);
                 for (std::size_t probe = 0; probe < visited.size(); ++probe) {
                     if (visited[slot] == key)
@@ -666,7 +577,7 @@ namespace rock
                     }
                     slot = (slot + 1) & (visited.size() - 1);
                 }
-                return false; // Full scratch never prevents discovery.
+                return false;
             }
 
             bool contains(std::uint32_t bodyId) const
@@ -724,7 +635,6 @@ namespace rock
         };
 
         {
-            // Freeze membership only during discovery.
             havok_world_lock::ScopedWorldReadLock readLock(hknp);
             if (auto* player = RE::PlayerCharacter::GetSingleton()) {
                 if (player->currentProcess && player->currentProcess->middleHigh &&

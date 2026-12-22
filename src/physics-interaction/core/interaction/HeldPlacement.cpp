@@ -1,10 +1,3 @@
-// Provider control of held objects (Grab API):
-//   held placement intent   a client reserves the placement click and has ROCK
-//                           release the held reference into a native fixed
-//                           placement (commitHeldPlacement)
-//   held object target      a client steers the held reference through the
-//                           grab constraint toward a pose, for example into a
-//                           socket, and reads the held object's pose back
 #include "RE/Havok/hknpBody.h"
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/consume/ImmersiveAid.h"
@@ -193,11 +186,6 @@ namespace rock
 
     void PhysicsInteraction::updateBipodInputHand()
     {
-        // The bipod answers the hand on the weapon: the firing hand while both
-        // hands hold it, the only hand holding it otherwise (a detached firing
-        // grip leaves it to the support hand, a support release to the firing
-        // hand), and the last such hand while none does, so a weapon standing
-        // hands-free retires on the click of the hand that let it go.
         const auto roster = equippedWeaponRoster();
         const bool firingLeft = _twoHandedGrip.isFiringHandLeft();
         if (!roster.facts().slot0.holdsHand) {
@@ -218,8 +206,6 @@ namespace rock
         using Flag = api::grab::HeldPlacementFlag;
         api::grab::HeldPlacementHand out;
         const auto form = currentEquippedWeaponFormId();
-        // A hands-free weapon already retires on its own click, and only one
-        // native retirement runs at a time.
         if (!form || _twoHandedGrip.isHandsFreeRetained() || _equipped.transition.getPublicSnapshot().active ||
             !bipod_frozen_retirement::available() || bipod_frozen_retirement::pending())
             return out;
@@ -247,10 +233,6 @@ namespace rock
         if (!weaponNode || frame.menuBlocked || !frame.worldReady || !physicsWritesAllowedForWorld(frame.hknpWorld) ||
             currentEquippedWeaponFormId() != requested)
             return reject("eligibility");
-        // A grip session lets go through the hands-free path, so hand returns,
-        // part grips and native ownership need no second release; the grip update
-        // may already have let go this frame. A weapon without a latch (bipod off)
-        // keeps its presented pose. Native carry has no session to end.
         const auto occupancy = equippedWeaponRoster().slotZeroGrips();
         const bool nativeCarry = !_twoHandedGrip.isManualOwnershipActive();
         if (nativeCarry) {
@@ -262,8 +244,6 @@ namespace rock
             if (!_twoHandedGrip.retainHandsFree(pose, true))
                 return reject("let-go");
         }
-        // The hands were inside the weapon that now freezes in place. As after a
-        // drop, they stop colliding with it briefly instead of being thrown out.
         for (const bool left : { false, true }) {
             if (!(left ? occupancy.left.carriesWeapon() : occupancy.right.carriesWeapon() || nativeCarry))
                 continue;
@@ -303,8 +283,6 @@ namespace rock
         const auto anchor = static_cast<std::uint32_t>(Flag::Anchor);
         const auto hold = static_cast<std::uint32_t>(Flag::TimeEquippedWeaponHold);
         const auto anchorWeapon = static_cast<std::uint32_t>(Flag::AnchorEquippedWeapon);
-        // Reserving the weapon hand's click alongside AnchorEquippedWeapon is
-        // refused at the update, where the firing hand is known.
         if ((intent.flags & ~(reserve | anchor | hold | anchorWeapon)) ||
             ((intent.flags & anchor) && (!(intent.flags & reserve) || !intent.formId)) ||
             ((intent.flags & anchorWeapon) && (!(intent.flags & hold) || (intent.flags & anchor) || !intent.formId)))
@@ -399,7 +377,6 @@ namespace rock
         }
         _placementActiveOwner = owner;
         const bool anchorsWeapon = (intent.flags & static_cast<std::uint32_t>(Flag::AnchorEquippedWeapon)) != 0;
-        // A hand a provider has taken over keeps its click to that provider.
         for (const bool left : { false, true }) {
             const auto flag = left ? Flag::ReserveLeftClick : Flag::ReserveRightClick;
             if ((intent.flags & static_cast<std::uint32_t>(flag)) &&
@@ -412,8 +389,6 @@ namespace rock
             _placementLastRequestToken = intent.frameToken;
             _placementLastRequestForm = intent.formId;
             _placementLastResult = api::grab::PlacementResult::Rejected;
-            // Read before this frame's surface input clears the observation the
-            // add-on's state came from.
             const auto weapon = queryEquippedWeaponPlacement();
             using HandFlag = api::grab::HeldPlacementFlag;
             if (placementReservesClick(weaponLeft))
@@ -431,15 +406,9 @@ namespace rock
             if (!_placementPendingForm) {
                 _placementLastRequestToken = intent.frameToken;
                 _placementLastRequestForm = intent.formId;
-                // If this update exits before commit, the caller still receives a
-                // terminal result instead of waiting forever for a consumed token.
                 _placementLastResult = api::grab::PlacementResult::Rejected;
             }
         }
-        // A submitted lease observes each click before bipod. The bipod reads only
-        // the firing hand's click, and only while unreserved; every other click
-        // the owner sees drains its edges here exactly once, so a press it saw
-        // cannot replay on a later update.
         for (const bool left : { false, true }) {
             const bool bipodReads = g_rockConfig.rockBipodMode && left == weaponLeft;
             if (placementReservesClick(left) || !bipodReads)
@@ -484,8 +453,6 @@ namespace rock
             return;
         }
         auto mutation = _generatedBodyStepDrive.callbackGate().pauseForMutation();
-        // Only the hands holding the placed reference let go; the other hand
-        // keeps what it holds.
         const auto holdsRequested = [requested](const Hand& hand) {
             return hand.isHolding() && hand.getHeldRef() && hand.getHeldRef()->GetFormID() == requested;
         };
@@ -520,9 +487,6 @@ namespace rock
         std::array<std::uint32_t, held_placement_policy::kMaxBodies> bodies{};
         std::size_t count = 0;
         {
-            // Cached grab prep deliberately leaves its lifecycle incomplete after
-            // native activation. Re-enumerate the current tree once on placement,
-            // without seeding a held body that could conceal missing discovery.
             using namespace object_physics_body_set;
             havok_world_lock::ScopedWorldReadLock lock(frame.hknpWorld);
             BodySetScanOptions options{};
@@ -592,9 +556,6 @@ namespace rock
             for (const auto& record : scanned.records)
                 bodies[count++] = record.bodyId;
         }
-        // Release the holding hands' motors and their inertia/filter leases before
-        // freezing. A native save never retains ROCK's hand constraint or a
-        // transient body ID.
         std::array<bool, 2> released{};
         bool allReleased = true;
         for (const bool left : { false, true }) {

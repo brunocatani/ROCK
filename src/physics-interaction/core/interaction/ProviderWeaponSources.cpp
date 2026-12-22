@@ -1,8 +1,3 @@
-// Weapon source catalog for provider clients: every scene node of the equipped
-// weapon gets a stable key for the current weapon generation, so clients can
-// address weapon parts by key or name, read their poses and parent paths, and
-// map nodes to ROCK's collision bodies. Rebuilt when the weapon or its scene
-// hierarchy changes.
 #include "api/WeaponPartCollisionLease.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/weapon/scene/WeaponHierarchy.h"
@@ -36,8 +31,6 @@ namespace rock
         auto* root = resolveEquippedWeaponInteractionNode();
         const auto generation = _weaponCollision.getCurrentWeaponInteractionKey();
         auto& catalog = _providerSources;
-        // The colliders arriving re-key the same nodes, so their source keys stay and
-        // no consumer's hold on the weapon lapses on that frame. A rebuild starts over.
         const bool collidersArrived = root == catalog.root && catalog.generation != 0 &&
             catalog.generation == _weaponCollision.getCurrentEquippedWeaponOwnershipKey();
         if (root != catalog.root || (generation != catalog.generation && !collidersArrived))
@@ -50,8 +43,6 @@ namespace rock
         catalog.generation = generation;
         catalog.overflow = false;
 
-        // Check the live hierarchy once per API batch. Weapon collision generation
-        // does not change for every scene edit; a generation-only cache misses those.
         std::array<RE::NiAVObject*, provider::WeaponSourceCatalog::Capacity> nodes{};
         std::size_t count = 0;
         const auto visit = [&](auto&& self, RE::NiAVObject* object, std::uint32_t depth) -> bool {
@@ -76,11 +67,9 @@ namespace rock
             catalog.root = root;
             catalog.generation = generation;
             catalog.overflow = true;
-            return; // No partial catalog may turn an ambiguous name into a unique one.
+            return;
         }
 
-        // Keep surviving identities, including their captured local transform. Pins
-        // keep a removed allocation from being recycled as a different keyed node.
         std::uint32_t retained = 0;
         for (std::uint32_t i = 0; i < catalog.count; ++i) {
             auto& entry = catalog.entries[i];
@@ -155,8 +144,6 @@ namespace rock
         count = 0;
         if (generation != _weaponCollision.getCurrentWeaponInteractionKey())
             return api::Status::GenerationMismatch;
-        // Resolve and pin-check the live catalog first. No request retains a native
-        // node pointer; only body IDs qualified by this weapon generation survive.
         std::array<const RE::NiAVObject*, api::weaponparts::kMaxCollisionSources> roots{};
         if (sources.empty() || sources.size() > roots.size())
             return api::Status::InvalidArgument;

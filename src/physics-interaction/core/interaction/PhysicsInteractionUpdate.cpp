@@ -1,22 +1,3 @@
-// PhysicsInteraction's frame. update() runs once per frame from FRIK's
-// AfterArmSolve phase:
-//
-//   1. Stop early when FRIK, the skeleton or the Havok world is unavailable, a
-//      menu blocks play, or physics writes are closed; a changed world shuts
-//      down and re-initializes.
-//   2. Sample the controllers and the native equipped weapons, then build the
-//      frame context (buildFrameContext, FrameContext.cpp).
-//   3. Lease the hands that own the equipped weapon, update the hand and body
-//      colliders and the native player collision filter, then run the
-//      equipped-weapon frame (EquippedWeaponFrame.cpp).
-//   4. finalizeInteractionFrame: selection, grab input, object rest, held
-//      placement, dynamic hand collision, haptics, contacts, grenade and
-//      ejection collision, weapon continuity and test-bench capture.
-//
-// Later FRIK phases call finalizeFramePose, which publishes the final collider
-// pose and registers the physics-step callbacks. Those callbacks run inside the
-// Havok step and drive the generated colliders and the custom grab authority
-// between substeps.
 #include "api/AuthoredInteractionService.h"
 #include "api/GrabEventCallbacks.h"
 #include "api/ProviderRuntimeServices.h"
@@ -90,13 +71,6 @@ namespace rock
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::HandFrameResolve);
         const bool resolved = _handBoneCache.resolve();
 
-        /*
-         * Isolate the controller hand once per frame, before any consumer
-         * reads it. While a ROCK claim was solved this frame the rendered
-         * hand bone is ROCK's own target, not the controller; the service
-         * reconstructs the controller hand from FRIK's first-person hand
-         * input. FRIK's solve result marks an unreachable claim.
-         */
         frik_hand_world_authority::FrameHandSamples samples{};
         const auto sampleHand = [this, resolved](bool isLeft, frik_hand_world_authority::RawHandSample& outSample) {
             if (!resolved) {
@@ -121,8 +95,6 @@ namespace rock
     void PhysicsInteraction::captureRenderedHands()
     {
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::RenderedHandCapture);
-        // The bone array was rebuilt by FRIK's world final: both hands' rendered
-        // flattened bones and their nodes are this frame's final values.
         const bool resolved = _handBoneCache.resolve();
         frik_hand_world_authority::FrameHandSamples samples{};
         const auto sampleHand = [this, resolved](bool isLeft, frik_hand_world_authority::RawHandSample& outSample) {
@@ -173,15 +145,11 @@ namespace rock
             !physicsWritesAllowedForWorld(world))
             return;
 
-        // No native callback can consume half of this final pose publication.
-        // The existing mutation gate resumes on every exit, including faults.
         {
             auto mutation = _generatedBodyStepDrive.callbackGate().pauseForMutation();
             auto frame = buildFrameContext(bhk, world);
             const bool bodyPoseValid =
                 _bodyBoneColliders.finalizePose(world, frame.deltaSeconds, _finalPoseBoneSnapshot);
-            // Presented poses already copied this final array. Transport that
-            // same snapshot once; do not reread or blend animation phases.
             const bool handPoseValid = transportControllerHands(_finalPoseBoneSnapshot);
             for (const bool isLeft : { false, true }) {
                 auto& input = isLeft ? frame.left : frame.right;
@@ -233,13 +201,6 @@ namespace rock
     void PhysicsInteraction::finalizeSecondaryWeaponCollisionPose(const PhysicsFrameContext& frame,
         RE::hknpWorld* world, bool weaponDrawn)
     {
-        /*
-         * native_secondary_presentation places the second weapon through
-         * AfterWorldFinal, so its colliders are built and posed here, after
-         * that placement. The keyframed hulls (53) follow the presented gun;
-         * the dynamic proxy (56) is driven toward the collision-free intent,
-         * and its blocked deviation is what the presentation applies next frame.
-         */
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::WeaponCollisionTransforms);
         auto* model = native_secondary_presentation::presentedModel();
         const bool enabled = weaponDrawn && native_hand_equipment::equippedViews()[1].weapon;
@@ -256,8 +217,6 @@ namespace rock
         if (hasIntent) {
             _secondaryDynamicWeaponCollision.captureIntent(modelNode, intent, generation);
         }
-        // The holding hand on the second weapon, in its model frame: the
-        // firing seat sits in the attachment's frame.
         RE::NiTransform seat{};
         RE::NiTransform attachmentWorld{};
         RE::NiPoint3 grip{};
@@ -265,7 +224,6 @@ namespace rock
             dynamic_weapon_collision_policy::isFinitePoint(
                 grip = transform_math::worldPointToLocal(modelNode->world,
                     transform_math::localPointToWorld(attachmentWorld, seat.translate)));
-        // Retires the proxy itself when this frame has no current intent.
         (void)_secondaryDynamicWeaponCollision.finishFrame(frame, true, modelNode, generation,
             _secondaryWeaponCollision, gripValid ? &grip : nullptr);
         if (_secondaryDynamicWeaponCollision.compoundSourcesUnavailable()) {
@@ -314,15 +272,12 @@ namespace rock
         }
 
         auto* weaponNode = f4vr::getWeaponNode();
-        // The anchor's key: the scope opens at equip, before the colliders.
         _twoHandedGrip.synchronizeNativeScopePresentationAfterFrikUpdate(weaponNode,
             _weaponCollision.getCurrentWeaponInteractionKey());
     }
 
     void PhysicsInteraction::finalizeFrikWeaponOwnershipForFrame()
     {
-        // Same identity as the authored grip: the stack/instance key when
-        // generated collision is on, the equipped form otherwise.
         std::uint64_t equippedWeaponOwnershipKey = _weaponCollision.getCurrentEquippedWeaponOwnershipKey();
         if (equippedWeaponOwnershipKey == 0) {
             equippedWeaponOwnershipKey = currentEquippedWeaponFormId();
@@ -348,9 +303,6 @@ namespace rock
             debug::ClearFrame();
             return;
         }
-        // AfterWorldFinal: provider animation, FRIK's claim re-solve and its
-        // flattened bone rebuild have completed. Re-sample on the main thread;
-        // PublishFrame copies values before the render thread consumes them.
         _twoHandedGrip.publishGunstockRenderDebug(resolveEquippedWeaponInteractionNode());
         const auto context = buildFrameContext(bhk, hknp);
         interaction_observers::publishDebugBodyOverlay(*this, context);
@@ -358,8 +310,6 @@ namespace rock
 
     void PhysicsInteraction::updateCountBasedAmmoRootSync(const PhysicsFrameContext& frame)
     {
-        // Runs after grab input, so this frame's selections, pulls and holds
-        // are final. A hand that holds or pulls the round carries its root body.
         for (const auto* hand : { &_rightHand, &_leftHand }) {
             if (hand->isHolding()) {
                 _countBasedAmmoRootSync.track(hand->getHeldRef(), true);
@@ -387,14 +337,6 @@ namespace rock
             updateSelection(frame);
         }
 
-        /*
-         * ROCK applies player/room-space compensation before held-object grab
-         * constraints are updated. That keeps the constraint target from solving
-         * against a stale body velocity and removes the apparent held-object
-         * teleport/stutter caused by compensating after the grab loop has already
-         * written the frame target.
-         */
-
         {
             performance_profiler::ScopedTimer stageTimer(performance_profiler::Scope::FinalizeGrabInput);
             updateGrabInput(frame);
@@ -404,8 +346,6 @@ namespace rock
             performance_profiler::ScopedTimer stageTimer(Scope::FinalizeHeldObjects);
             performance_profiler::ScopedTimer looseTimer(Scope::HeldLooseWeapons);
             {
-                // Before the loose pool admits a weapon a hand just took: the
-                // lodge gives its bodies their own filters back first.
                 const auto taken = lodgedWeaponHandReferences();
                 auto mutation = _generatedBodyStepDrive.callbackGate().pauseForMutation();
                 _lodgedWeapons.update(frame.hknpWorld, taken);
@@ -427,15 +367,6 @@ namespace rock
         }
         performance_profiler::ScopedTimer feedbackTimer(performance_profiler::Scope::FinalizeHandFeedback);
 
-        /*
-         * Dynamic hand collision runs after normal grab input so the final
-         * grab, pull, support-grip, or weapon owner for this frame can gate its
-         * lower-priority visual authority without delaying proxy tracking.
-         * A hand that holds either equipped weapon owns it: its dynamic proxy
-         * stops colliding, so it never pushes the weapon's proxy. Ownership
-         * ends with the grip; the delay after a release keeps the proxy off
-         * the weapon only, never off the world.
-         */
         _dynamicHandCollision.updateFrame(frame, physicsWritesAllowedForWorld(frame.hknpWorld), _rightHand, _leftHand,
             _bodyBoneColliders,
             rightHandWeaponAuthorityActive || rightPartGripActive ||
@@ -476,12 +407,6 @@ namespace rock
         const float measuredFrameDeltaSeconds = frame.timing.valid ? frame.timing.deltaSeconds : 0.0f;
         _contacts.clock.advance(measuredFrameDeltaSeconds);
 
-        /*
-         * Bounded timing telemetry: one rate-limited line that explains the
-         * active game and physics schedule (sequence identities, measured
-         * deltas and effective rates, validity, fallback use, and the grab
-         * source-clock state). Debug-gated; never per-frame in production.
-         */
         if (g_rockConfig.rockDebugVerboseLogging) {
             const auto gameTelemetry = game_timing::telemetry();
             const auto physicsTelemetry = _generatedBodyStepDrive.physicsTimingTelemetry();
@@ -530,20 +455,14 @@ namespace rock
             performance_profiler::ScopedTimer stageTimer(performance_profiler::Scope::FinalizeConsumers);
             updateNativeGrenadeCollisionSuppression(hknp, 0.0f);
             ::rock::provider::dispatchFrameCallbacks(*this);
-            // Consumers can create and register an ejected reference in this callback.
-            // Apply its pair exclusion in the same frame, before the next solve.
             updateEjectionContacts(frame);
             storage_service::update(*this, frame);
             storage_interaction::update(*this, frame, _dynamicHandCollision, _generatedBodyStepDrive.callbackGate());
             weapon_part_collision::update(*this, frame);
         }
-        // Equip identity/grip reconciliation can clear the early authored pose.
-        // Yield the bridge only after every hand owner has finished this frame.
         performance_profiler::ScopedTimer handoffTimer(performance_profiler::Scope::FinalizeHandoff);
         finishEquippedWeaponHandPoseHandoff();
         captureEquippedWeaponContinuity();
-        // Final pose publication consumes this completed decision frame and
-        // registers the callback only after all collider targets are committed.
         _frame.poseFrameIndex = frame.timing.sequence;
         _frame.gripZoneIndicatorFrameIndex = frame.timing.sequence;
         interaction_observers::captureTestbenchFrame(*this, frame);
@@ -552,9 +471,6 @@ namespace rock
     void PhysicsInteraction::interruptInteractionFrame(const char* reason)
     {
         debug::ClearFrame();
-        // One grip reset per contiguous interruption. No grip session starts
-        // while the update is interrupted, and resetting on every menu frame
-        // re-entered FRIK's API for each claim and block it clears.
         if (!_frame.interruptionGripResetDone) {
             _twoHandedGrip.reset();
             _frame.interruptionGripResetDone = true;
@@ -571,9 +487,6 @@ namespace rock
     void PhysicsInteraction::update()
     {
         auto authoredCollision = F4SE::stl::scope_exit([this] {
-            // The frame's final stick reservations, after every presentation
-            // pass and on interrupted frames too (retireAll clears the bipod's):
-            // the bipod on the firing hand's click, placement on each hand's.
             const bool bipod = g_rockConfig.rockBipodMode &&
                 _dynamicWeaponCollision.surfaceSupportReservesInput(
                     reinterpret_cast<std::uintptr_t>(resolveEquippedWeaponInteractionNode()),
@@ -629,7 +542,6 @@ namespace rock
             if (!_lifecycle.initialized.load(std::memory_order_acquire)) {
                 return;
             }
-            // ROCK's own world, not the player's: see shutdown().
             const auto owned = ownedLiveWorld();
             auto* currentBhk = owned.bhk;
             auto* currentHknp = owned.hknp;
@@ -643,8 +555,6 @@ namespace rock
             }
         };
         refreshEquippedWeaponHandlingSettings();
-        // Sampled before any early return so input-thread grenade gating never
-        // reads a stale pairing.
         sampleEquippedSlotOne();
         input_remap_runtime::setBothHandsHoldWeapons(equippedWeaponRoster().bothHandsHoldWeapons());
         if (!runtime.visualAuthorityAvailable) {
@@ -658,16 +568,11 @@ namespace rock
 
         _twoHandedGrip.beginWeaponCollisionPresentationFrame();
 
-        // ROCK always binds raw controller identity physically: right is the
-        // primary wand and left is the secondary wand. Weapon handedness is a
-        // separate ROCK role and never remaps buttons/controllers.
         vrcf::VRControllers.update(false,
             g_rockConfig.rockFarGrabStyle == static_cast<int>(far_pull_gesture::Mode::Gesture) ||
                 _rightHand.getState() == HandState::SelectionLocked ||
                 _leftHand.getState() == HandState::SelectionLocked);
 
-        // Before any early return below: a skipped consume would let a stale
-        // accept-button press replay as a reload frames later (see the API doc).
         input_remap_runtime::updateFiringHandReloadInput(runtime.deltaSeconds);
         native_hand_equipment::applyRestoredHands();
         native_hand_equipment::observe();
@@ -683,11 +588,6 @@ namespace rock
             });
         }
 
-        /*
-         * runtime.deltaSeconds is the central sanitized game delta; no local
-         * resanitization. Consumers migrate to runtime.timing individually
-         * with explicit invalid-sample handling.
-         */
         _frame.deltaTime = runtime.deltaSeconds;
         enforceNativeGrabHapticRuntimeSuppression();
         _contacts.hapticClockSeconds += _frame.deltaTime;
@@ -708,9 +608,6 @@ namespace rock
             if (_lifecycle.initialized) {
                 if (bhkMenu && bhkMenu == _lifecycle.cachedBhkWorld && hknpMenu &&
                     hknpMenu == _lifecycle.cachedHknpWorld) {
-                    // Weapon grips yield to the menu and resume through the
-                    // equip continuity path. Held objects stay held: no menu
-                    // drops what a hand is holding.
                     clearWeaponHandSuppression(hknpMenu, false);
                     clearWeaponHandSuppression(hknpMenu, true);
                 } else {
@@ -776,14 +673,6 @@ namespace rock
 
         if (_equipped.transition.isGripResumePending() && frik_hand_world_authority::hasCalibratedRawHandFrame(false) &&
             frik_hand_world_authority::hasCalibratedRawHandFrame(true)) {
-            /*
-             * A Pip-Boy equip in the menu that gave the carried item to the
-             * other hand supersedes the carry saved when the menu opened.
-             * Resumed, the carry pulled the weapon back to the old hand, which
-             * may now hold the second weapon, and the directed move waited
-             * behind its pending grip with the weapon culled (seen on the
-             * bench). The directed move then applies as for any equip.
-             */
             const auto directed = native_hand_equipment::lastDirectedPrimaryEquip();
             auto& carry = _equipped.transition.continuityGrip();
             if (carry.pending && directed.pending &&
@@ -843,9 +732,6 @@ namespace rock
             registerCollisionLayer(hknp);
         }
 
-        // The hands that own the equipped weapon are leased before the
-        // colliders update, so recreated hand bodies are re-leased before
-        // the next physics step.
         const auto equippedWeaponPreparation = beginEquippedWeaponFrame(frame, hknp);
         updateHandCollisions(frame);
         const auto frameIndex = runtime_state::currentFrame().frameIndex;
@@ -995,10 +881,6 @@ namespace rock
         serviceRetiredGrabConstraintPayloads();
         _weaponCollision.serviceRetiredWeaponBodies(world);
         _secondaryWeaponCollision.serviceRetiredWeaponBodies(world);
-        // Neutralizes hand/body and grab-authority wrappers removed on the main
-        // thread after the broadphase grace, while retaining their addresses for
-        // native late readers. All generated body owners share this post-solve
-        // cadence and exact-world witness.
         BethesdaPhysicsBody::serviceRetiredDeferredPayloads(world);
     }
 

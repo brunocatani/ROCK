@@ -1,6 +1,3 @@
-// buildFrameContext: one snapshot of the worlds, timing, menu state and both
-// hands' inputs, built at the top of a PhysicsInteraction frame so every stage
-// reads the same values instead of querying FRIK and the game separately.
 #include "RockConfig.h"
 #include "physics-interaction/animation/AuthoredWeaponGripCapturePolicy.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
@@ -20,11 +17,6 @@ namespace rock
         PhysicsFrameContext frame{};
         frame.bhkWorld = bhk;
         frame.hknpWorld = hknp;
-        /*
-     * One central timing identity per frame: the runtime snapshot's timing is
-     * authoritative and its legacy sanitized delta is copied without local
-     * resanitization.
-     */
         frame.timing = runtime_state::currentFrame().timing;
         frame.deltaSeconds = runtime_state::currentFrame().deltaSeconds;
         frame.worldReady = bhk && hknp;
@@ -63,7 +55,6 @@ namespace rock
                 auto* playerNodes = f4vr::getPlayerNodes();
                 if (playerNodes && playerNodes->HmdNode &&
                     vrcf::VRControllers.getVelocityInHmdAxes(isLeft ? vrcf::Hand::Left : vrcf::Hand::Right, velocity)) {
-                    // Use the same HmdNode basis as the far-selection forward vector.
                     input.gestureVelocityMetersPerSecond = playerNodes->HmdNode->world.rotate.Transpose() *
                         RE::NiPoint3{ velocity[0], velocity[1], velocity[2] };
                     input.hasGestureVelocity = std::isfinite(input.gestureVelocityMetersPerSecond.x) &&
@@ -72,8 +63,6 @@ namespace rock
                 }
             }
 
-            // The resolver intentionally exposes no scene node. Keep the validity
-            // of this exact controller sample through every consumer's admission.
             input.grabAnchorWorld = input.rawHandWorld.translate;
             RE::NiTransform closeSelectionBasisWorld = input.rawHandWorld;
             if (frame.worldReady) {

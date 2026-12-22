@@ -1,7 +1,3 @@
-// Ammo counters: one per drawn weapon, from this frame's publication (hand roles,
-// per-slot rounds). Minimal and Immersive stay at the weapon's firing grip on its
-// palm side whichever hands hold it; Vanilla sits on the back of a hand holding it.
-// Each counter also names the slot's equipped ammo form beside its numbers.
 #include "api/ProviderRuntimeServices.h"
 #include "api/ProviderStatePolicy.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
@@ -38,15 +34,6 @@ namespace rock
             };
         }
 
-        /*
-         * The game's HUD color (Fallout4Prefs.ini [Interface]), which the HUD
-         * styles follow like the vanilla counter. FO4VR has no HUD opacity
-         * setting (no fHUDOpacity:Interface in its INI collections), so the
-         * counters are fully opaque. The settings live in the game's static
-         * INI collections for the whole process, so their pointers are looked
-         * up once; the values are read every frame because the game's
-         * settings menu changes them live.
-         */
         struct HudLook
         {
             std::array<float, 3> color{ 18.0f / 255.0f, 1.0f, 21.0f / 255.0f };
@@ -71,14 +58,7 @@ namespace rock
             return look;
         }
 
-        /*
-         * The vanilla counter's screen: the ammo:0 quad of the wand HUD mesh
-         * under the primary wand (FRIK's _primaryWand.nif puts it on the back
-         * of the hand). The mesh is attached once and lives with the wand, so
-         * the node is found by a bounded search at most once a second while
-         * missing and kept while it still hangs under the wand. The holder is
-         * never destroyed: releasing game nodes during process exit is unsafe.
-         */
+        // Holder intentionally leaked at process exit: releasing game nodes during shutdown is unsafe.
         constexpr char kVanillaAmmoQuadName[] = "ammo:0";
         constexpr std::uint32_t kVanillaQuadSearchDepth = 6;
         constexpr std::uint32_t kVanillaQuadSearchIntervalFrames = 90;
@@ -134,12 +114,6 @@ namespace rock
             return nullptr;
         }
 
-        /*
-         * Each slot's caliber label, rebuilt only when the slot's equipped
-         * ammo form changes (an equip or an ammo-changing mod), so the frame
-         * path compares one pointer. Ammo forms live for the whole process.
-         * Game thread only.
-         */
         struct CaliberCache
         {
             const RE::TESAmmo* ammo{ nullptr };
@@ -176,14 +150,11 @@ namespace rock
             using WeaponFlag = api::weapon::WeaponStateFlag;
             constexpr auto required =
                 static_cast<std::uint32_t>(WeaponFlag::AmmoKnown) | static_cast<std::uint32_t>(WeaponFlag::WeaponDrawn);
-            // Labels a counter presentation supplies, owned here for update().
             std::array<std::array<char, api::weapon::kCounterLabelCapacity>, api::kMaxWeaponSlots> presentedLabels{};
             for (std::uint32_t slot = 0; slot < api::kMaxWeaponSlots; ++slot) {
                 api::weapon::WeaponState state{};
                 if (provider::runtime::copyPublishedWeaponState(state, slot) != api::Status::Ok)
                     continue;
-                // Slot 0's hands are applied at read time, as getWeaponState
-                // does; slot 1 carries its own in the record.
                 if (slot == 0) {
                     provider_state_policy::WeaponHandling handling{};
                     if (queryProviderWeaponHandling(handling))
@@ -193,8 +164,6 @@ namespace rock
                     (state.firingHand != api::Hand::Right && state.firingHand != api::Hand::Left)) {
                     continue;
                 }
-                // A counter presentation replaces the fields it names; the rest
-                // keep ROCK's values.
                 using Field = api::weapon::CounterField;
                 const auto presentation = provider::counterPresentation(slot);
                 const auto presents = [&](const Field field) {
@@ -213,17 +182,12 @@ namespace rock
                     if (counter.colorOverride)
                         counter.color = { presentation.color[0], presentation.color[1], presentation.color[2] };
                 };
-                // handRoles: [0] right, [1] left.
                 const auto holds = [&](std::size_t hand, bool firingOnly) {
                     const auto& role = publication.handRoles[hand];
                     return role.weaponSlot == slot &&
                         (firingOnly ? role.role == api::hands::HandRole::Firing
                                     : role.role != api::hands::HandRole::None);
                 };
-                // The Vanilla screen rides the back of a hand, so it needs one on the
-                // weapon and moves to whichever is left. The other styles stay at the
-                // weapon's firing grip on its firing hand's palm side, whichever hands
-                // hold it or none: a detached firing grip keeps its firingHand record.
                 bool isLeft = state.firingHand == api::Hand::Left;
                 if (holds(1, true) || holds(0, true)) {
                     isLeft = holds(1, true);
@@ -234,28 +198,20 @@ namespace rock
                         isLeft = holds(1, false);
                 } else if (const auto& onHand = publication.handRoles[isLeft ? 1 : 0];
                     onHand.role != api::hands::HandRole::None && onHand.weaponSlot != slot) {
-                    // With akimbo another weapon can hold that hand now, and each hand
-                    // has one counter.
                     isLeft = !isLeft;
                 }
                 const auto index = isLeft ? 1u : 0u;
-                // The slot's firing seat in its weapon's frame, final after
-                // AfterWorldFinal. It needs no hand on the weapon.
                 RE::NiTransform seat{}, weaponWorld{};
                 const auto hidden = [&](const char* stage) {
                     ROCK_LOG_SAMPLE_INFO(Weapon, 2000, "Ammo counter hidden slot={} stage={} firingHand={} form={:08X}",
                         slot, stage, isLeft ? "left" : "right", state.weaponFormId);
                 };
                 if (style == ammo_counters::Style::Vanilla) {
-                    // The back of the holding hand: the wand HUD's ammo screen,
-                    // mirrored onto the left hand. It needs no weapon seat.
                     auto* quad = vanillaAmmoQuad(nodes->primaryWandNode);
                     if (!quad) {
                         hidden("vanilla-screen");
                         continue;
                     }
-                    // The drawn hands: the counter mirrors onto the hand the
-                    // player sees, whatever ROCK's interaction frames hold.
                     ammo_counter_pose::Frame rightBone{}, leftBone{};
                     if (isLeft) {
                         RE::NiTransform rightHand{}, leftHand{};
@@ -278,7 +234,6 @@ namespace rock
                     continue;
                 }
                 if (slot == 0) {
-                    // The same authored seat the firing grip places the hand on.
                     auto* node = resolveEquippedWeaponInteractionNode();
                     auto* weaponForm = currentEquippedWeaponForm();
                     if (!node || !weaponForm) {
@@ -328,7 +283,6 @@ namespace rock
                 fill(counter);
             }
         }
-        // The counters replace the vanilla one only while RPS UI shows them.
         const bool replacing =
             ammo_counters::update(hands, style, hudLook.color) && native_ammo_counter_visibility::install();
         native_ammo_counter_visibility::replace(replacing);

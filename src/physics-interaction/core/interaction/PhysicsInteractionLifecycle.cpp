@@ -1,8 +1,3 @@
-// PhysicsInteraction lifecycle: construction and destruction, init() and
-// shutdown(), skeleton and provider generation changes, the lifecycle state
-// published to providers, ROCK's collision layer registration, and creation and
-// destruction of the generated hand and body-bone colliders. The Havok world
-// accessors are here too.
 #include "api/AuthoredInteractionService.h"
 #include "api/ProviderRuntimeServices.h"
 #include "api/StorageService.h"
@@ -64,13 +59,6 @@ namespace rock
 
         native_player_collision::install();
         installNativeGrabHook();
-        /*
-         * PAPER is the reload owner. ROCK keeps hand, weapon, and contact
-         * provider hooks active, but it must not install the native clip-write
-         * gate because that would create two authorities for one ammo mutation
-         * path. PAPER will reinstall verified native reload hooks after the
-         * required Ghidra audit records the FO4VR addresses.
-         */
         installRefreshManifoldHook();
 
         ROCK_LOG_INFO(Init, "ROCK Physics Module v0.1 — created");
@@ -165,20 +153,11 @@ namespace rock
     {
         const auto collisionGeneration =
             _lifecycle.collisionGenerationAtomic.fetch_add(1, std::memory_order_acq_rel) + 1;
-        // ROCK's own world, not the player's: see shutdown().
         const auto owned = ownedLiveWorld();
         auto* currentBhkWorld = owned.bhk;
         auto* currentHknpWorld = owned.hknp;
-        /*
-         * Touch constraints reference ROCK's generated hand bodies. Retire
-         * them while the matching world is still authoritative; if the world
-         * has already changed, the runtime abandons stale Havok IDs without
-         * dereferencing them.
-         */
         _touchGrabRuntime.releaseAll(currentBhkWorld, currentHknpWorld,
             ::rock::api::touch::TouchGrabReleaseReason::GenerationChanged, collisionGeneration);
-        // Close callback entry and drain any native step already traversing
-        // ROCK-owned body banks before clearing registry or wrapper state.
         _generatedBodyStepDrive.reset();
         resetHeldPlacement();
         if (currentBhkWorld != _lifecycle.generatedBodiesBhkWorld) {
@@ -553,19 +532,12 @@ namespace rock
             return;
         }
 
-        // No generated-body owner may be torn down while a native listener is
-        // still executing or eligible to enter its ROCK callback.
         _generatedBodyStepDrive.reset();
 
         ROCK_LOG_INFO(Init, "Shutting down ROCK physics module...");
         restoreHeldMassMovementSlowdown("shutdown");
 
-        // ROCK's bodies are removed from the world they were made in, wherever the player is now.
-        // A teardown can run after the player has left it (a load defers FRIK's skeleton teardown
-        // past the load; a cell transition is seen a frame late), and a worldspace's world lives
-        // on: bodies abandoned there were stepped again on the return with their wrappers freed,
-        // and the contact solver spun forever on the freed data. heldBhkWorld keeps that world's
-        // memory alive, so it is only abandoned when it no longer holds the hknpWorld ROCK used.
+        // Remove bodies from the world they were created in (heldBhkWorld), even if the player already changed cells.
         const auto owned = ownedLiveWorld();
         auto* currentBhk = owned.bhk;
         auto* currentHknp = owned.hknp;
@@ -742,8 +714,6 @@ namespace rock
 
         const bool extensionPairsChanged = !collision_layer_policy::rockDynamicExtensionPairsMatch(matrix,
             native_interaction_service::dynamicObstacleLayers());
-        // The prop rows need the simulation pair filter to narrow them to
-        // fixed obstacles; without it those proxy pairs stay off.
         const bool pairFilterInstalled = native_player_collision::installed();
         const bool pairFilterRowsChanged = !collision_layer_policy::pairFilterRowsMatch(matrix, pairFilterInstalled);
         const collision_layer_policy::DynamicProxyPeerPairs peers{

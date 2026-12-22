@@ -1,5 +1,3 @@
-// Conversions between engine values and the provider API's plain records:
-// transforms and fixed-size strings.
 #pragma once
 
 #include <ROCK/Abi.h>
@@ -12,7 +10,6 @@ namespace rock
 {
     namespace physics_interaction_internal
     {
-        // Target is a provider or public API transform: rotate[9], translate[3], scale.
         template <class Target>
         inline void fillProviderTransform(const RE::NiTransform& source, Target& target)
         {

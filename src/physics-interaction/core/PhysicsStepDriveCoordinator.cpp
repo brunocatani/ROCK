@@ -138,14 +138,7 @@ namespace rock
         PhysicsStepDriveCoordinator::NativeStepListener* acquireProcessLifetimeListener(
             PhysicsStepDriveCoordinator* owner)
         {
-            /*
-             * bhkWorld owns listener arrays until its next update clears them. ROCK
-             * can destroy/recreate PhysicsInteraction during FRIK skeleton resets,
-             * so the native callback target must outlive the coordinator object.
-             * Reuse one static process-lifetime listener/state pair instead of
-             * leaking new allocations on every PhysicsInteraction rebuild; the
-             * gate stays paused until registerForNextStep opens it.
-             */
+            // Static listener outlives PhysicsInteraction: bhkWorld retains listener pointers until its next update.
             static PhysicsStepDriveCoordinatorCallbackState s_callbackState{};
             static PhysicsStepDriveCoordinator::NativeStepListener s_listener{
                 &kStepListenerVTable,
@@ -222,8 +215,6 @@ namespace rock
         _lastSubstepTimingSample = {};
         _registrationSequence = 0;
         _currentSubstepIndex = 0;
-        // _stepSequence, _solveSequence, and _elapsedSimulatedSeconds stay
-        // monotonic across resets by contract (see the header).
     }
 
     PhysicsCallbackQuiescenceGate& PhysicsStepDriveCoordinator::callbackGate()
@@ -309,12 +300,6 @@ namespace rock
 
         auto timing = havok_physics_timing::makeSubstepPhaseTimingSample(_lastSubstepTimingSample,
             havok_physics_timing::PhysicsStepPhase::SubstepPostSolve);
-        /*
-         * The substep's solve completes at this callback: the post-solve
-         * sample carries the updated solve identity and cumulative simulated
-         * clock so retention and observation code can timestamp against the
-         * state that now exists.
-         */
         ++_solveSequence;
         if (havok_physics_timing::shouldAccumulateSimulatedTime(timing)) {
             _elapsedSimulatedSeconds += timing.substepDeltaSeconds;

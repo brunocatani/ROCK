@@ -1,5 +1,3 @@
-// PhysicsInteraction's lifecycle state machine as published to the Core
-// provider: world and generation tracking, and when physics writes are allowed.
 #pragma once
 
 #include <ROCK/Core.h>
@@ -8,13 +6,6 @@
 
 namespace rock::physics_lifecycle
 {
-    /*
-     * Published lifecycle state for the Core provider snapshot. ROCK destroys
-     * PhysicsInteraction on skeleton/session changes and re-inits on world
-     * change, so physics writes open as soon as the generated bodies exist in
-     * the current world; there is no extra settle delay.
-     * LoadingOrWorldTransition means "world present, bodies not ready yet".
-     */
     struct RuntimeState
     {
         std::uintptr_t bhkWorld{ 0 };

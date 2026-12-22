@@ -1,24 +1,3 @@
-// Developer weapon visibility trace (ROCK_Developer.toml
-// [LoggingAndProfiling] WeaponVisibilityTrace). Equipped weapons that vanish in
-// some places and not others, whole or only their sights, have several possible
-// owners, and each leaves a different mark in the presented frame:
-//
-//   culled      a node above the weapon root has AppCulled; the line names it
-//               and, when ROCK set it, the ROCK call site (rock=file:line)
-//   parts       nodes inside the weapon are culled (sights, scope parts)
-//   geometry    the weapon root has no shapes left (lost mod parts)
-//   bound       a shape's world bound is far from where it is drawn, so the
-//               engine's view culling tests the wrong place
-//   away        the weapon root sits far from its hand
-//   scale       zero or non-finite scale or position
-//   bridge      ROCK's own equip copy presents the weapon instead
-//
-// A state change logs one VISIBILITY line per hand at once; a VISIBILITY tick
-// with the full state, cell, position and view follows once per second, so a
-// vanish that leaves no mark in the scene graph (engine culling, render side)
-// still has a timestamped record of what the weapon looked like at that moment.
-// Frame thread, AfterWorldFinal. The walk is bounded and runs only while the
-// setting is on.
 #include "physics-interaction/VectorMath.h"
 #include "RockConfig.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
@@ -39,10 +18,7 @@ namespace rock
     {
         constexpr std::size_t kWalkNodes = 256;
         constexpr int kParentDepth = 48;
-        // A drawn shape whose world bound centre is this far from its drawn
-        // centre is tested for view culling in the wrong place.
         constexpr float kStaleBoundGameUnits = 15.0f;
-        // A weapon root this far from its hand is not where the player looks for it.
         constexpr float kAwayFromHandGameUnits = 60.0f;
         constexpr float kTickSeconds = 1.0f;
 
@@ -52,7 +28,6 @@ namespace rock
             return name && *name ? name : "<unnamed>";
         }
 
-        // Short source name for a ROCK call site.
         const char* shortFile(const char* path)
         {
             if (!path)
@@ -74,22 +49,19 @@ namespace rock
             const RE::NiAVObject* root = nullptr;
             std::uint32_t formID = 0;
             bool left = false;
-            // Above the root.
             const RE::NiAVObject* culledAbove = nullptr;
             int culledDepth = -1;
             const RE::NiAVObject* top = nullptr;
-            // Inside the root.
             std::uint32_t shapes = 0, drawnShapes = 0, culledInside = 0;
             const RE::NiAVObject* firstCulledInside = nullptr;
             bool walkTruncated = false;
             float worstBoundOffset = 0.0f;
             const RE::NiAVObject* worstBoundShape = nullptr;
-            // Placement.
             RE::NiPoint3 rootWorld{};
             float rootScale = 0.0f;
             float handDistance = -1.0f;
             float hmdDistance = -1.0f;
-            float viewDegrees = -1.0f; // angle off the headset's forward to the root
+            float viewDegrees = -1.0f;
             bool bridge = false;
 
             [[nodiscard]] bool badPlacement() const
@@ -99,7 +71,6 @@ namespace rock
             [[nodiscard]] bool away() const { return handDistance > kAwayFromHandGameUnits; }
             [[nodiscard]] bool staleBound() const { return worstBoundOffset > kStaleBoundGameUnits; }
 
-            // The first reason in order of how completely it hides the weapon.
             [[nodiscard]] const char* reason() const
             {
                 if (!root)
@@ -121,9 +92,6 @@ namespace rock
                 return "visible";
             }
 
-            // Fields whose change is a new state worth a line at once. Parts
-            // culled inside the weapon (muzzle flashes toggle every shot) are
-            // reported by the tick only.
             [[nodiscard]] bool sameState(const SlotState& other) const
             {
                 return root == other.root && formID == other.formID && bridge == other.bridge &&
@@ -179,8 +147,6 @@ namespace rock
                     continue;
                 }
                 ++state.drawnShapes;
-                // Skinned shapes are drawn from their bones; their bound is
-                // not comparable to their own transform.
                 if (geometry->GetRuntimeData().skinInstance)
                     continue;
                 const auto drawn = transform_math::localPointToWorld(object->world, geometry->GetRuntimeData().modelBound.center);

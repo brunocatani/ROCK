@@ -1,18 +1,3 @@
-// Equip/drop seamlessness diagnostic. For a bounded window after each weapon
-// transition it records, once per rendered frame, which model is visible in
-// each hand (equip bridge, incoming second-weapon bridge, index-0 or index-1
-// native model) and how many are visible there.
-//
-// Model roots of different sources are not registered to each other, so the
-// visible gun is measured by its geometry: the mean of its shapes' centres (C;
-// a skinned shape by its bones, others by world transform and model bound) and
-// the shape centre farthest from it (F, the tip, along the gun). Per frame it
-// logs how far C and F moved in the world and in the hand's frame, and where
-// they sit in the hand against the last frame before the transition. A gap is a
-// frame with no visible weapon; a duplicate is a count above one; a visible pop
-// is a geometry step. Every rendered frame is observed so the baseline is the
-// frame before. The observation walks weapon geometry and skin bones each frame,
-// so it runs only while debug logging is on, like the equip-readiness trace.
 #include "physics-interaction/VectorMath.h"
 #include "RockUtils.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
@@ -72,10 +57,8 @@ namespace rock
         struct SeamTrace
         {
             const char* event = nullptr;
-            std::array<SeamHand, 2> hands{}; // right, left; last rendered frame
+            std::array<SeamHand, 2> hands{};
             std::array<SeamHand, 2> baseline{};
-            // Rendered hand in its own controller's frame, last frame: a step
-            // here is an IK/claim change, not hand or player motion.
             std::array<RE::NiTransform, 2> handInWand{};
             std::array<bool, 2> handInWandValid{};
             std::uint32_t framesLeft = 0, frame = 0;
@@ -108,8 +91,6 @@ namespace rock
             return node == nullptr;
         }
 
-        // Diagnostic: the nearest culled node at or above `node`, with its
-        // depth above it; "none" when the whole path renders.
         struct CulledAt
         {
             const char* name = "none";
@@ -127,7 +108,6 @@ namespace rock
 
         using vector_math::distance;
 
-        // Rendered shapes' world bound centres, bounded walk.
         bool measureGeometry(const RE::NiAVObject* root, RE::NiPoint3& center, RE::NiPoint3& tip)
         {
             std::array<const RE::NiAVObject*, 96> pending{ root };
@@ -144,9 +124,6 @@ namespace rock
                     }
                     continue;
                 }
-                // A skinned shape is drawn from its skin's bone worlds, which
-                // can belong to another skeleton; its world bound need not
-                // follow them. Use the mean of those bones.
                 auto* geometry = const_cast<RE::NiAVObject*>(object)->IsGeometry();
                 if (!geometry)
                     geometry = const_cast<RE::NiAVObject*>(object)->IsTriShape();
@@ -174,8 +151,6 @@ namespace rock
                         centers[shapes++] = sum * (1.0f / static_cast<float>(used));
                     continue;
                 }
-                // A rigid shape is drawn at its world transform; its world
-                // bound is refreshed later in the frame and can lag.
                 if (geometry) {
                     const auto point =
                         transform_math::localPointToWorld(object->world, geometry->GetRuntimeData().modelBound.center);
@@ -240,7 +215,6 @@ namespace rock
             return hands;
         }
 
-        // Geometry point in the hand's frame.
         RE::NiPoint3 inHand(const SeamHand& hand, const RE::NiPoint3& world)
         {
             return transform_math::worldPointToLocal(hand.handWorld, world);
@@ -257,7 +231,6 @@ namespace rock
         if (!logger::isDebugEnabled())
             return;
         try {
-            // A transition inside an open window keeps its baseline.
             if (!s_seam.framesLeft) {
                 s_seam.baseline = s_seam.hands;
                 s_seam.frame = 0;
@@ -275,7 +248,6 @@ namespace rock
     void interaction_observers::sampleTransitionSeam(const PhysicsInteraction& interaction) noexcept
     {
         if (!logger::isDebugEnabled()) {
-            // Drop the window and baseline so re-enabling starts clean.
             if (s_seam.framesLeft || s_seam.hands[0].weapon || s_seam.hands[1].weapon)
                 s_seam = {};
             return;
@@ -302,9 +274,6 @@ namespace rock
                 s_seam.handInWandValid = handInWandValid;
                 return;
             }
-            // Off-hand IK twitch on a primary attach: each hand's rendered
-            // pose against its own controller, how FRIK solved it, and the
-            // grip/bridge state that could own it this frame.
             {
                 const auto& pending = transition.pendingGrip();
                 const auto& bridge = transition.bridgeForTrace();
@@ -414,9 +383,6 @@ namespace rock
                     s_seam.frame, h ? "left" : "right", seamSourceName(base.source), seamSourceName(hands[h].source),
                     bc.x, bc.y, bc.z, bt.x, bt.y, bt.z, nc.x, nc.y, nc.z, nt.x, nt.y, nt.z);
             }
-            // Who hides a weapon this frame: the first culled node above each
-            // slot's root, FRIK's Weapon node, ROCK's pending native cull,
-            // the held-transfer phase and the native hide-owner flags.
             {
                 const auto views = native_hand_equipment::equippedViews();
                 const auto c0 = firstCulled(views[0].root);

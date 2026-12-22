@@ -8,10 +8,7 @@ namespace rock::player_bumper_suppression
 {
     namespace
     {
-        // The compound last reported in the log, so each new controller is
-        // reported once.
         std::uintptr_t s_reportedCompound = 0;
-        // The compound whose bumper state on first sight is in the log.
         std::uintptr_t s_describedCompound = 0;
     }
 
@@ -23,8 +20,6 @@ namespace rock::player_bumper_suppression
                 hull->bumperInstanceIndex < 0 ? "none in the hull" : hull->bumperCollides ? "colliding" : "not colliding",
                 hull->bumperWanted ? "on" : "off");
         }
-        // The engine builds the bumper switched off and switches it on later,
-        // and may do so again at any time.
         if (!hull || hull->bumperInstanceIndex < 0 || !hull->bumperCollides) {
             return;
         }

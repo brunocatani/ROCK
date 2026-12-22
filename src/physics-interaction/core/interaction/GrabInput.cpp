@@ -1,5 +1,3 @@
-// Grab input pipeline: hand preludes, touch grab, grab intent and commit, and
-// per-frame grab input update.
 #include "api/AuthoredInteractionService.h"
 #include "api/StorageService.h"
 #include "physics-interaction/consume/ImmersiveAid.h"
@@ -157,8 +155,6 @@ namespace rock
             return;
         }
 
-        // Inventory stack scanning is transition-only; never run it every
-        // frame while a legitimate melee weapon remains drawn.
         const bool realMeleeWeaponEquipped = actorUsingMelee && isMeleeWeaponEquipped();
 
         _grabInput.bareFistGuardState = {
@@ -171,12 +167,6 @@ namespace rock
             return;
         }
 
-        /*
-         * FO4 represents an unarmed fallback as drawn melee even though no
-         * inventory weapon owns the hand. ROCK has no manual unequip action,
-         * so close that state centrally without filtering real hand-to-hand
-         * weapons such as knuckles or power fists.
-         */
         player->DrawWeaponMagicHands(false);
         _grabInput.bareFistGuardState.weaponDrawn = false;
         ROCK_LOG_SAMPLE_INFO(Weapon, g_rockConfig.rockLogSampleMilliseconds,
@@ -226,18 +216,8 @@ namespace rock
                 baseForm->GetFormID());
             return false;
         }
-        // A single round and a box of the same ammo are different objects in
-        // the hand: each variant keeps its own offset, measured against its
-        // visible branch, which is the root's rest frame (CountBasedAmmo.h).
         const auto ammoAssembly = count_based_ammo::resolve(heldRef);
         formRef.variant = std::string(count_based_ammo::variantKey(ammoAssembly.variant));
-        /*
-         * An object whose bodies move against each other (a ragdoll toy, a
-         * skinned hide, tongs) is measured against the node that owns the
-         * held body: its root sits wherever the root bone ended up, so a root
-         * offset re-applied to another bone, or to the same bone in another
-         * pose, lands the object far from the hand (bench: 15-45 gu).
-         */
         const std::uint32_t heldBodyId = hand.getSavedObjectState().bodyId.value;
         const RE::NiAVObject* heldBodyNode = nullptr;
         if (auto* cell = heldRef->GetParentCell(); cell && heldBodyId != INVALID_BODY_ID) {
@@ -253,14 +233,6 @@ namespace rock
         const RE::NiAVObject* offsetFrameNode =
             ammoAssembly.valid() ? ammoAssembly.variantNode : (bodyRelative ? heldBodyNode : rootNode);
 
-        /*
-         * Measure against the hand ROCK renders on the object, not the physics
-         * palm: the palm body lags its target, the held body trails the motor
-         * target, and with both hands on one object the shared solve moves the
-         * object away from each physical palm. Those differences are invisible
-         * (the rendered hand follows the object) but were written into the
-         * offset, and a re-grab applied them on top of the motor error again.
-         */
         RE::NiTransform proxyWorld{};
         if (!hand.tryComputePresentedHeldGrabProxyFrame(proxyWorld)) {
             ROCK_LOG_WARN(Hand, "Saved grab offset: could not resolve the presented palm frame for {} hand",
@@ -293,20 +265,8 @@ namespace rock
             }
         }
 
-        /*
-         * Finger pose is only captured from a live organic mesh-curl grab
-         * (see Hand::tryGetLiveGrabFingerPoseSnapshot). If this hold never
-         * ran the mesh solve - e.g. re-saving position only while the object
-         * is already attached via a previously-saved offset (pull-catch/
-         * force-grab) - there is no fresh finger data this frame, so any
-         * finger pose already on disk for this hand is left untouched
-         * instead of being cleared.
-         */
         Hand::GrabFingerPoseSnapshot fingerSnapshot{};
         if (hand.tryGetLiveGrabFingerPoseSnapshot(fingerSnapshot)) {
-            // A newly captured organic pose replaces any older authored exact
-            // pose. Position-only saves of an exact hold have no organic
-            // snapshot and preserve that exact pose, as before for scalar data.
             handOffset.hasExactFingerRotations = false;
             handOffset.hasFingerPose = true;
             handOffset.fingerValues[0] = fingerSnapshot.values[0];
@@ -324,16 +284,6 @@ namespace rock
 
         saved_grab_offset::save(file);
 
-        /*
-         * Ground-truth capture companion. The offset records WHERE the object
-         * ends up; this records what it was posed against - the mesh ROCK
-         * scored, the hand colliders it was posed relative to, the physics,
-         * the contacts the pose actually makes, and the seat ROCK itself
-         * committed before the user corrected it. That is what makes a saved
-         * pose replayable and scorable offline instead of only reproducible
-         * in-game. Physics and identity are filled here because this scope
-         * owns the body-mass reader and the form identity.
-         */
         saved_grab_capture::SavedGrabCaptureFile capture{};
         if (hand.tryBuildSavedGrabCapture(hknpWorld, objectProxyLocal, capture.capture)) {
             capture.object = formRef;
@@ -385,14 +335,6 @@ namespace rock
 
     void PhysicsInteraction::updateSavedGrabOffsetGesture(const PhysicsFrameContext& frame)
     {
-        /*
-         * The actual press detection (developer mode, Activate/WandAccept
-         * edge, which hand is engaged) lives in InputRemapRuntime, which
-         * already tracks per-hand held-object state and native-event
-         * dispatch; this just consumes the resulting per-hand request.
-         */
-        // One press saves every hand holding an object (both hands on one object save both
-        // offsets) and reports what this press wrote: right, left or both.
         bool rightSaved = false;
         bool leftSaved = false;
         if (input_remap_runtime::consumePendingSavedGrabOffsetRequest(false)) {
@@ -605,9 +547,6 @@ namespace rock
         };
 
         if (_equipped.shoulderGestureConsumedThisFrame[handIndex]) {
-            // The equipped-weapon shoulder transaction owns this complete
-            // physical button cycle. Never reuse any part of it for world,
-            // surface, touch, or peer-held selection.
             static_cast<void>(consumeHandGrabInput(false));
             inputSuppressionState.deferredGrabRelease = false;
             grab_input_intent_policy::reset(inputIntentState);
@@ -619,9 +558,6 @@ namespace rock
             return false;
         }
         if (_equipped.toggleGrabReleasePressConsumedThisFrame[handIndex]) {
-            // The second press belongs only to the equipped-weapon latch. Do
-            // not let the same edge start a loose-object, surface, or touch
-            // grab after the weapon state releases this hand.
             static_cast<void>(consumeHandGrabInput(false));
             inputSuppressionState.deferredGrabRelease = false;
             grab_input_intent_policy::reset(inputIntentState);
@@ -633,12 +569,6 @@ namespace rock
             return false;
         }
         if (_forceGrab.committedThisFrame[handIndex]) {
-            /*
-             * Consume, but do not apply, the physical button edges from
-             * before this programmatic attachment. Otherwise a stale
-             * release from the Pip-Boy/API frame can drop the object in
-             * the same update that reported a successful force-grab.
-             */
             static_cast<void>(consumeHandGrabInput());
             if (retainedWeaponInput) {
                 static_cast<void>(input_remap_runtime::consumeRawButtonState(isLeft,
@@ -654,8 +584,6 @@ namespace rock
         if (_forceGrab.pendingCommits[handIndex].active) {
             static_cast<void>(consumeHandGrabInput());
             if (_forceGrab.pendingCommits[handIndex].isEquippedWeaponTransfer()) {
-                // An edge from the outgoing equipped representation cannot
-                // become a fresh trigger-equip after its loose grab arrives.
                 static_cast<void>(input_remap_runtime::consumeRawButtonState(isLeft,
                     input_remap_policy::kOpenVrSteamVrTriggerButtonId));
                 _grabInput.heldWeaponTriggerEquipIntents[handIndex] = {};
@@ -703,9 +631,6 @@ namespace rock
             if (providerHoldsCurrentGrabState && !readGrabButtonHeld(isLeft, grabButton)) {
                 inputSuppressionState.deferredGrabRelease = true;
             }
-            // UI capture owns interaction input, not the held pose. Keep the
-            // normal drive, presentation and invalid-body cleanup running
-            // without entering release, equip, consume or stash handling.
             if (providerHoldsCurrentGrabState) {
                 updateHeldObjectForHand(frame, hand, isLeft);
             }
@@ -714,17 +639,11 @@ namespace rock
 
         const bool heldWeaponEquipTriggerPressedEdge =
             !providerSuppressesHeldWeaponTriggerEquip && readHeldWeaponEquipTriggerPressedEdge(isLeft);
-        // The skeleton's Weapon node/drawn flag can outlive unequip. The
-        // roster uses the same item authority as force grab, asked for each
-        // hand after any earlier hand's equip/transfer.
         const auto roster = equippedWeaponRoster();
         const bool firingHandIsLeft = roster.facts().slot0.firingHand == equipped_weapon_roster::Hand::Left;
         const bool handIsFiringHand = isLeft == firingHandIsLeft;
         const bool offhandWeaponOccupiesHand = roster.slotOneHolds(isLeft);
         {
-            // The trigger of the hand carrying a one-handed melee weapon by
-            // its firing grip toggles its reverse grip. The game gives a
-            // non-automatic melee weapon no trigger action.
             const auto& slot0 = roster.facts().slot0;
             const bool slotZeroFiringHand = slot0.holdsHand && !slot0.firingGripDetached &&
                 slot0.firingHand == equipped_weapon_roster::handFor(isLeft);
@@ -742,11 +661,6 @@ namespace rock
             cancelPeerHeldJoinRetry("normal-grab-suppressed", true);
             clearGameplayCandidatesForHand(hand, isLeft);
             if (offhandWeaponOccupiesHand) {
-                // The second weapon is carried only by its firing grip, which
-                // follows Weapon Grab Mode like the primary's: a press releases
-                // it in the toggle modes, press-and-release in hold mode.
-                // Releasing that last carrying grip applies Weapon Drop Mode,
-                // or returns it to the inventory inside the shoulder volume.
                 const auto press = consumeHandGrabInput(false);
                 const bool release =
                     _equipped.handlingSettings.weaponGrabMode == equipped_weapon_toggle_grab_policy::Mode::HoldBoth
@@ -802,18 +716,8 @@ namespace rock
                 _twoHandedGrip.isFiringHandLeft() ? "left" : "right", firingHandIsLeft ? "left" : "right");
         }
 
-        /*
-         * The equipped-weapon manual ownership path consumes the firing
-         * hand's grab edges earlier this frame. Reuse that single consumed
-         * snapshot for the same physical hand; re-reading would see
-         * cleared edges and starve free-hand world grabs of press/release
-         * input.
-         */
         GrabButtonState grabInput = consumeHandGrabInput();
-        // Edges latch across every controller sample since the last frame. A
-        // grip that is down again at read time is still held: on a slow frame
-        // its latched release and re-press arrive together, and acting on the
-        // release dropped the object with no regrab.
+        // Ignore latched release if grip is already held again on the same slow frame.
         if (grabInput.held) {
             grabInput.released = false;
         }
@@ -831,22 +735,12 @@ namespace rock
         }
         const auto rawGrabInput = grabInput;
         if (retainedWeaponInput && hand.isHolding()) {
-            // Keep raw input for other gestures. Only loose-grab release is
-            // latched, and its second press cannot leak into acquisition.
             const bool release = retainedWeapon.inputState == transferred_weapon_grab_policy::State::ReleaseRequested;
             grabInput.held = !release;
             grabInput.pressed = false;
             grabInput.released = release;
         }
 
-        /*
-         * Provider-registered touch targets consume the same physical
-         * grip edge as ordinary grabs, but live in a separate runtime so
-         * ROCK's loose-object selection policy continues to reject static
-         * and keyframed bodies. An explicit body registration always wins
-         * over a wildcard fixed-surface registration when one press has
-         * contact evidence for both.
-         */
         if (_touchGrabRuntime.isHandActive(isLeft)) {
             TouchGrabRuntime::HandReport touchReport{};
             (void)_touchGrabRuntime.getHandReport(isLeft, touchReport);
@@ -896,22 +790,8 @@ namespace rock
         const bool touchGrabStateAvailable = handState == HandState::Idle || handState == HandState::SelectedClose ||
             handState == HandState::SelectedFar;
         const bool touchGrabPhysicsWritesAllowed = physicsWritesAllowedForWorld(frame.hknpWorld);
-        /*
-         * One grip edge has a strict candidate order: explicit provider touch
-         * targets, a nearby native PA point, an eligible close-selected object,
-         * then provider wildcard or built-in world surfaces. The close selection was classified as
-         * grabbable by the selection path; a far selection does not suppress an
-         * intentional surface grab at the hand.
-         */
         const bool closeObjectCandidate =
             handState == HandState::SelectedClose && hand.hasSelection() && !hand.getSelection().isFarSelection;
-        /*
-         * A grip already held takes a surface only for a provider target that
-         * asked for it (AcquireWhileGripHeld, used by climbing to catch a wall
-         * in the air and to forgive a press made just before the hand lands).
-         * It tries wildcard targets alone, so explicit targets, power armor
-         * and ROCK's built-in surface grab still need the press.
-         */
         const bool heldGripLatch = !rawGrabInput.pressed && rawGrabInput.held && touchGrabStateAvailable &&
             !hand.isHolding() &&
             provider::hasHeldGripTouchGrabTarget(isLeft ? api::Hand::Left : api::Hand::Right, worldGeneration,
@@ -931,11 +811,6 @@ namespace rock
         }
         if (canTryTouchGrab) {
             _touchGrabRuntime.beginAttemptDiagnostics();
-            /*
-             * Elapsed-time contact freshness for touch-grab candidacy:
-             * the historical 4-frame window at the 90 Hz tuning baseline,
-             * now identical at every game frame rate.
-             */
             constexpr float kTouchGrabContactFreshnessSeconds = 4.0f / 90.0f;
             const auto contacts = hand.collectFreshSemanticContactsWithinSeconds(kTouchGrabContactFreshnessSeconds);
             const auto surfaceContacts =
@@ -953,8 +828,6 @@ namespace rock
                     }
                     return false;
                 };
-                // The dynamic hand is what touches the surface; the
-                // keyframed contacts only cover what it does not.
                 if (tryContacts(surfaceContacts, TouchGrabRuntime::ContactSource::DynamicSurface)) {
                     return true;
                 }
@@ -988,7 +861,6 @@ namespace rock
                 hand.cancelGrabVisualReturn("touch-grab-acquired");
                 return false;
             }
-            // A held grip retries every frame; only a press is worth a line.
             if (heldGripLatch) {
                 return true;
             }
@@ -1089,19 +961,12 @@ namespace rock
         }
 
         bool equipIsLeft = isLeft;
-        // A loose weapon held only at its authored support seat equips
-        // as a support carry, by trigger or by Auto Equip's settle.
         const bool supportEquipRequested = !request.peerHoldingSameObject && hand.isHoldingAuthoredSupportGrip();
-        // Several weapons may be equipped at once. A gun or melee
-        // weapon equipped from this hand while the primary is in use
-        // and index 1 is free becomes the second weapon in this hand;
-        // the primary stays equipped, held where it is.
         const auto* heldBase = request.heldRefForGameplay ? request.heldRefForGameplay->GetObjectReference() : nullptr;
         const bool heldHandWeapon = heldBase && heldBase->IsWeapon() &&
             weapon_type_policy::occupiesHandSlot(
                 static_cast<const RE::TESObjectWEAP*>(heldBase)->weaponData.type.get());
         if (heldHandWeapon) {
-            // The other hand may have equipped slot 1 earlier this frame.
             sampleEquippedSlotOne();
         }
         const auto slotRoster = equippedWeaponRoster();
@@ -1115,8 +980,6 @@ namespace rock
                 { .worn = slotOne.equipped, .firingHand = slotOne.hand },
             } });
         if (supportEquipRequested && slotDecision.slot == 1) {
-            // The second weapon is presented only by its firing grip; a
-            // support carry here would evict the weapon in the other hand.
             ROCK_LOG_SAMPLE_INFO(Hand, 2000,
                 "{} hand support equip as second weapon unavailable: stays loose ref={:08X}", hand.handName(),
                 request.heldRefForGameplay ? request.heldRefForGameplay->GetFormID() : 0u);
@@ -1130,9 +993,6 @@ namespace rock
                 return HeldWeaponEquipOutcome::ContinueHeldUpdate;
             const std::uint32_t heldFormID = heldRef->GetFormID();
             const std::uint32_t bodyId = hand.getSavedObjectState().bodyId.value;
-            // The hand and fingers the loose grab presents now, in its
-            // model, before release clears them: the incoming bridge
-            // keeps both until the equipped model is placed.
             weapon_grip_transfer::HandGrip incomingGrip{};
             RE::NiTransform incomingHandWorld{};
             auto* incomingModel = heldRef->Get3D();
@@ -1289,8 +1149,6 @@ namespace rock
             }
             return false;
         };
-        // Equip bypasses the normal held-update branch below. Advance
-        // the outgoing presentation before pickup or bridge-local capture.
         if (request.peerHoldingSameObject) {
             const bool leftFirst = held_scene_presentation::leftOwnsSharedAssembly();
             const bool firstReady = refreshTransferHand(leftFirst);
@@ -1302,9 +1160,6 @@ namespace rock
         }
         heldRef = equipHand.getHeldRef();
         if (pairedGrips.valid()) {
-            // The final held update can change both the model and its
-            // authored wrist targets. Transfer that single presentation
-            // sample to both owners, not the earlier constraint sample.
             const auto capturePresentedGrip = [&](Hand& source, bool left,
                                                   weapon_grip_transfer::HandGrip& grip) {
                 RE::NiTransform handWorld{};
@@ -1320,7 +1175,7 @@ namespace rock
                 !capturePresentedGrip(supportHand, !equipIsLeft, pairedGrips.support)) {
                 ROCK_LOG_SAMPLE_WARN(Hand, 1000,
                     "Paired held equip deferred: current presented wrists unavailable");
-                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate; // Both held objects were already updated this frame.
+                return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
             }
             pendingGripStart.pairedGrips = pairedGrips;
             pendingGripStart.firingHandWeaponLocal = pairedGrips.primary.handWeaponLocal;
@@ -1363,8 +1218,6 @@ namespace rock
                     .pressed = rawGrabInput.pressed,
                     .released = rawGrabInput.released });
         } else if (!pairedGrips.valid() && equipHand.captureWeaponGripTransfer(singleGrip)) {
-            // Preserve the wrist actually presented by the loose grab,
-            // including a saved/altered hold, before release clears its tag.
             if (heldRef && heldRef->Get3D() &&
                 frik_hand_world_authority::tryGetPublishedHandWorld(equipIsLeft, looseHandWorld)) {
                 singleGrip.handWeaponLocal = transform_math::composeTransforms(
@@ -1412,8 +1265,6 @@ namespace rock
                 "Weapon transfer seq={} waiting for native readiness hand={} state={} heldUpdate=current",
                 transition.heldTransfer().sequence, equipIsLeft ? "left" : "right",
                 f4vr::getNativeWeaponState(player));
-            // refreshTransferHand already advanced this exact held item
-            // once; do not integrate it a second time below.
             return HeldWeaponEquipOutcome::DeferredAfterHeldUpdate;
         }
         equipHand.stopSelectionHighlight();
@@ -1438,8 +1289,6 @@ namespace rock
             input_remap_runtime::setHandHeldWeapon(!equipIsLeft, false);
             clearGameplayCandidatesForHand(supportHand, !equipIsLeft);
         }
-        // A shared hold must release its constraint and pose before
-        // selection cleanup or native inventory transfer can retire it.
         if (heldRef && supportHand.hasSelection() && supportHand.getSelection().refr == heldRef) {
             supportHand.clearSelectionState(false);
         }
@@ -1533,9 +1382,6 @@ namespace rock
             pendingGripStart.remainingSeconds = 10.0f;
             pendingGripStart.source =
                 equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::HeldWeaponEquip;
-            // A solo left carry reacquires its canonical seat. A paired
-            // transfer retains both visual seats; its weapon aim
-            // remains separately owned by the equipped carry solver.
             if (equipIsLeft && !pairedGrips.valid() && !supportEquipRequested) {
                 pendingGripStart.hasFiringHandWeaponLocal = false;
                 pendingGripStart.hasFiringGripWeaponLocal = false;
@@ -1625,15 +1471,6 @@ namespace rock
                 triggerEquipIntent = {};
             }
         }
-        /*
-         * Input and grab commit are sampled in the same frame but the
-         * held-weapon equip block runs before the selected-object commit.
-         * Retain a same-hand trigger edge only for the selected weapon and
-         * replay it after that exact ref becomes held. Without this, a
-         * quick grip+trigger gesture lost the left trigger edge forever;
-         * the right hand appeared more reliable only because its legacy
-         * settle auto-equip could mask the loss.
-         */
         if (heldWeaponEquipTriggerPressedEdge && !heldWeaponAtFrameStart && rawGrabInput.held && hand.hasSelection()) {
             auto* selectedRef = hand.getSelection().refr;
             auto* selectedBase = selectedRef ? selectedRef->GetObjectReference() : nullptr;
@@ -1747,7 +1584,6 @@ namespace rock
             if (!peer.isHolding() || !peer.getHeldRef()) {
                 return setRefusal("peer-not-holding");
             }
-            // Any object the peer hand holds can be joined by this hand.
             if (!peer.getSavedObjectState().isValid()) {
                 return setRefusal("peer-state-invalid");
             }
@@ -1922,23 +1758,12 @@ namespace rock
             return grabbed;
         };
 
-        /*
-         * Native idle-grip harvesting is acquisition preparation, not a
-         * hover-haptic side effect. Offer the retained held loose weapon or
-         * open-hand selection before grab input is committed below. The
-         * retained reference crosses native asynchronous progress safely;
-         * the visual equip bridge alone owns only a scene model. A null
-         * candidate still advances an in-flight load, so pull travel can
-         * hide the load without blocking the frame thread.
-         */
         RE::NiPointer<RE::TESObjectREFR> nativeIdleGripCandidate{};
         if (hand.isHoldingLooseWeapon()) {
             nativeIdleGripCandidate = hand.getSavedObjectState().retainedRef;
         } else if (!hand.isHolding() && hand.hasSelection() && !input_remap_runtime::isMenuInputActive()) {
             nativeIdleGripCandidate = hand.getSelection().retainedRef;
         }
-        // Evaluate both physical hands independently, including a support-only
-        // first grab. Cold native sampling is already driven by this candidate.
         loose_weapon_grip_zone::updateNearGrabCandidate(isLeft,
             input_remap_runtime::isMenuInputActive() ? nullptr : nativeIdleGripCandidate.get(),
             nativeIdleGripCandidate && (isLeft ? _rightHand : _leftHand).isHolding() &&
@@ -1953,11 +1778,6 @@ namespace rock
                     .handIsLeft = isLeft,
                     .holdingLooseWeapon = hand.isHoldingLooseWeapon(),
                 });
-        /*
-         * The canonical firing-grip frame serves two independent consumers:
-         * optional grip-zone settle detection and hand-preserving trigger
-         * equip. Keep producing it whenever either consumer can use it.
-         */
         loose_weapon_grip_zone::updateHeldLooseWeapon(isLeft,
             equipped_weapon_manual_ownership_policy::shouldTrackHeldWeaponGripFrame(hand.isHoldingLooseWeapon(),
                 gripZoneSettleEquipEnabled, heldWeaponEquipOwnershipEligible),
@@ -1965,16 +1785,6 @@ namespace rock
             _equipped.handlingSettings.gripZoneEquipRadiusGameUnits, !hand.isHoldingAuthoredSupportGrip(),
             hand.isHoldingAuthoredSupportGrip());
 
-        /*
-         * Grip-zone hover probe: while either OPEN hand's selection
-         * candidate is a loose weapon, feel out whether grabbing right now
-         * would land the palm inside the firing-grip zone (and therefore
-         * equip after the settle into that same physical hand while the
-         * addon authority is active). Both hands
-         * use the same projected FRIK firing-grip radius; grenades never
-         * reach the equip path so they never hum. Vibration stops on grab
-         * because the hover candidate goes null while holding.
-         */
         RE::TESObjectREFR* gripZoneHoverCandidate = nullptr;
         if (_equipped.handlingSettings.gripZoneHoverHapticsEnabled && gripZoneSettleEquipEnabled && !hand.isHolding() &&
             hand.hasSelection() && !input_remap_runtime::isMenuInputActive()) {
@@ -1998,9 +1808,6 @@ namespace rock
             const bool heldLooseGrenade = loose_grenade_runtime::isThrowableRef(heldRefForGameplay);
             const bool peerHoldingSameObject =
                 heldRefForGameplay && peer.isHolding() && peer.getHeldRef() == heldRefForGameplay;
-            // A catch can commit earlier in this function, after the prelude's
-            // held-at-frame-start snapshot. Retain its trigger for this exact
-            // grab instead of consuming it before the equip guard can admit it.
             if (heldWeaponEquipTriggerPressedEdge && !heldLooseGrenade && hand.isHoldingLooseWeapon() &&
                 heldRefForGameplay && !heldWeaponAtFrameStart) {
                 triggerEquipIntent = HeldWeaponTriggerEquipIntent{
@@ -2016,8 +1823,6 @@ namespace rock
                 heldRefForGameplay ? heldRefForGameplay->GetFormID() : 0u, hand.heldGrabIdentity());
             const bool heldWeaponEquipTriggerPressed =
                 heldWeaponEquipTriggerPressedEdge || replayedSameHandTrigger || acceptedTransfer;
-            // Auto Equip replaces trigger equip for weapons. Grenades still arm
-            // on the trigger, and an accepted hand-to-hand transfer still equips.
             const bool weaponTriggerEquipPressed = acceptedTransfer ||
                 (!g_rockConfig.rockAutoEquip &&
                     (heldWeaponEquipTriggerPressedEdge || replayedSameHandTrigger));
@@ -2074,13 +1879,6 @@ namespace rock
                 }
             }
 
-            /*
-             * The trigger of the hand holding a holotape plays it: the tape
-             * goes to the inventory through the shoulder stash's transfer
-             * (same eligibility, without the shoulder gesture or its setting),
-             * then starts like a wand-activated world holotape. A refused
-             * transfer drops the tape as an honest release.
-             */
             if (heldWeaponEquipTriggerPressedEdge && !heldLooseGrenade && !hand.isHoldingLooseWeapon() &&
                 heldRefForGameplay && native_holotape_playback::isHolotape(heldRefForGameplay->GetObjectReference())) {
                 const auto playEligibility = shoulder_stash::evaluateEligibility(shoulder_stash::EligibilityInput{
@@ -2271,12 +2069,6 @@ namespace rock
                 std::uint32_t heldFormID = heldRef ? heldRef->GetFormID() : 0u;
                 if (consumeEligibility.eligible && consumeDecision.confirmedForCommit &&
                     hand.getState() == HandState::ConsumeCandidate) {
-                    /*
-                     * Mouth release and automatic injection share the two-phase transfer:
-                     * detach the grab without throw velocity first, then let the
-                     * native consume/activation path take ownership. Only failures
-                     * that leave a world ref behind get the captured throw velocity.
-                     */
                     auto releaseContext = makeGrabReleaseContext(hand, isLeft);
                     releaseContext.disposition = GrabReleaseDisposition::PendingConsumeTransfer;
                     releaseContext.reason =
@@ -2321,14 +2113,6 @@ namespace rock
                 }
                 if (stashEligibility.eligible && stashDecision.confirmedForCommit &&
                     hand.getState() == HandState::StashCandidate) {
-                    /*
-                     * Shoulder stash uses a two-phase release because native
-                     * pickup can still refuse the reference. ROCK detaches the
-                     * grab as a pending transfer, captures the physical release
-                     * velocity, then applies that velocity only when transfer
-                     * fails so successful stash stays quiet and failed stash is
-                     * an honest drop.
-                     */
                     auto releaseContext = makeGrabReleaseContext(hand, isLeft);
                     releaseContext.disposition = GrabReleaseDisposition::PendingInventoryTransfer;
                     releaseContext.reason = "shoulder-stash-pending-transfer";
@@ -2396,8 +2180,6 @@ namespace rock
                 cancelLockedFarSelection(hand, isLeft, "release-or-invalid-target");
                 return;
             }
-            // Velocity is withheld on hitch frames; the lock waits for the next
-            // measured frame instead of dropping the selection.
             if (!handInput.hasGestureVelocity)
                 return;
             const float speed = far_pull_gesture::speedAwayFromTarget(handInput.gestureVelocityMetersPerSecond,
@@ -2421,12 +2203,6 @@ namespace rock
             auto* pullCatchRef = pullCatchCommitPending ? hand.getPullCatchIntentRef() : nullptr;
             bool extractedItemHandoffReady = false;
             if (pullCatchCommitPending) {
-                /*
-                 * Catch window: an object that arrived without grab held falls
-                 * free, and grab held while its pulled point is within reach of
-                 * the palm catches it (seated like any pull catch). The window
-                 * runs from arrival whatever the button does.
-                 */
                 const bool windowOpen =
                     hand.advancePullCatchWindow(frame.deltaSeconds, pull_motion_math::kCatchWindowSeconds);
                 float catchDistance = 0.0f;
@@ -2495,9 +2271,6 @@ namespace rock
                     return;
                 }
 
-                // An extracted item has already left its actor: the press was
-                // accepted on the actor, and re-checking the dropped item
-                // against the cone left it on the floor with no pull.
                 if (hand.getSelection().isFarSelection && !gesturePullConfirmed && !extractedItemHandoffReady) {
                     float hmdConeDot = -1.0f;
                     if (!selectedObjectPassesFarHmdCone(hknp, hand.getSelection(), farHmdConeGate, &hmdConeDot)) {
@@ -2523,15 +2296,12 @@ namespace rock
                         dispatchSimpleGrabEvent(GrabEventType::SelectionLocked, isLeft, hand.getSelection().refr,
                             hand.getSelection().bodyId.value);
                     }
-                    // Never authorize physics or equipment removal on the lock frame.
                     return;
                 }
 
                 if (!pullCatchCommitPending && hand.getSelection().isFarSelection &&
                     hand.getSelection().targetKind == grab_target::Kind::ExtractableItem) {
                     auto actorSelection = hand.getSelection();
-                    // The owner revalidates its opaque selection ticket before
-                    // changing inventory. Core only owns the new loose-reference handoff.
                     api::native_interaction::ExtractedReference dropResult{};
                     const auto dropStatus = native_interaction_service::extract(
                         extensionSelectionQuery(hknp, actorSelection), actorSelection.extensionSelection, dropResult);
@@ -2600,13 +2370,6 @@ namespace rock
                     auto* selectedRef = hand.getSelection().refr;
                     const auto selectedBodyId = hand.getSelection().bodyId.value;
                     const auto& transform = handInput.rawHandWorld;
-                    /*
-                     * Far-pull startup publishes the lock before dynamic body conversion because
-                     * startDynamicPull owns failure cleanup and may clear selection internally.
-                     * Deferring SelectionLocked fixed haptic overwrite but exposed impossible
-                     * lock/unlock ordering to API consumers, so the event stays ordered and only
-                     * the selection haptic is suppressed on this pull-start path.
-                     */
                     const bool alreadyLocked = hand.getState() == HandState::SelectionLocked;
                     const bool lockedSelection = alreadyLocked || hand.lockFarSelection();
                     if (lockedSelection && !alreadyLocked) {
@@ -2655,10 +2418,7 @@ namespace rock
                 }
             }
         } else if (hand.getState() == HandState::Pulled) {
-            // Keep the reference alive across selection cleanup and callbacks.
             const auto pulledRef = hand.getSelection().retainedRef;
-            // A flight continues when grab is let go: the object still comes
-            // to the hand and the catch window takes the next press (HIGGS).
             if (grabInput.released) {
                 ROCK_LOG_DEBUG(Hand, "{} hand let go of grab during the pull; flight continues to the catch window",
                     hand.handName());
@@ -2731,8 +2491,6 @@ namespace rock
             const bool releaseSuppressed = provider::hasHandInputSuppressionFlag(
                 provider::currentHandInputSuppressionFlags(isLeft ? api::Hand::Left : api::Hand::Right),
                 ::rock::api::input::HandInputSuppressionFlag::SuppressGrabRelease);
-            // A frame without controller velocity (hitch) or hand input only
-            // delays the pull gesture; it is not a reason to drop the lock.
             if (!runtime_state::isLocalSkeletonReady() || !frame.worldReady || frame.menuBlocked ||
                 !physicsWritesAllowedForWorld(frame.hknpWorld) ||
                 (!releaseSuppressed && !readGrabButtonHeld(isLeft, input_remap_policy::kGrabButtonId))) {
@@ -2740,12 +2498,6 @@ namespace rock
             }
         }
 
-        /*
-         * Loose-hold solves mirror from the physical right hand. Publish the
-         * weapon-authority frame before any hand can commit a grab this frame
-         * so a support lock or part carry on RArm_Hand never leaks ROCK's
-         * presented bone into a loose weapon placement.
-         */
         {
             loose_weapon_grip_zone::CanonicalPrimaryHandFrame canonicalPrimaryHand{};
             canonicalPrimaryHand.valid = _twoHandedGrip.tryGetPhysicalHandWorld(false, canonicalPrimaryHand.handWorld);
@@ -2849,8 +2601,6 @@ namespace rock
         publishHandInputOwnership(_rightHand, false);
         publishHandInputOwnership(_leftHand, true);
 
-        // A shared hold presents the entire assembly on the first grab's
-        // clock. Its update must precede the peer's visual-hand readback.
         if (held_scene_presentation::leftOwnsSharedAssembly()) {
             processGrabInputHand(frame, _leftHand, true, handContext);
             publishHandInputOwnership(_leftHand, true);

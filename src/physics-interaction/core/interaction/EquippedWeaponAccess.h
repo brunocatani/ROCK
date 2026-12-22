@@ -1,7 +1,3 @@
-// What the frame stages ask about the weapon in the player's hand: its form,
-// instance data, native weapon data and interaction node, the reset of the
-// firing-grip input state, and the records the equipped-weapon frame passes
-// between its preparation and its result.
 #pragma once
 
 #include "physics-interaction/core/PhysicsInteraction.h"
@@ -76,12 +72,6 @@ namespace rock
 
         inline RE::NiNode* resolveEquippedWeaponInteractionNode()
         {
-            /*
-             * Weapon interaction uses the same first-person weapon root for all
-             * equipped weapons. Generated collision scans every known package
-             * candidate internally, so this handoff should not branch by weapon
-             * type or create a separate melee-owned update path.
-             */
             if (!runtime_state::currentFrame().weaponDrawn || !currentEquippedWeaponOccupiesHand()) {
                 return nullptr;
             }
@@ -92,7 +82,6 @@ namespace rock
 
     struct PhysicsInteraction::EquippedWeaponFramePreparation
     {
-        // The equipped weapon's interaction node, valid for this frame only.
         RE::NiNode* weaponNode = nullptr;
         bool secondaryEquipped = false;
         bool secondaryLeft = false;
@@ -101,7 +90,6 @@ namespace rock
         bool rightHandAvailableForAcquisition = false;
         bool rightHandWeaponEquipped = false;
         bool retainedWeaponCollisionActive = false;
-        // Leases taken before the collider update.
         bool rightHandWeaponAuthorityActive = false;
         bool leftSupportGripActive = false;
         bool rightPartGripActive = false;

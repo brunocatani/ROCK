@@ -7,10 +7,7 @@
 
 namespace rock::native_player_collision
 {
-    // FO4VR proxy ctor 1E4B268/1E4B28C, dtor 1E4B3E3/1E4B4C0,
-    // and processConstraintsCallback 1E4B83E use this same base adjustment.
-    // The actor stores the controller interface; the callback receives the
-    // preceding listener base. A direct pointer comparison never identifies it.
+    // FO4VR proxy ctor/callback adjusts listener pointer by +0x10 to reach controller interface.
     inline constexpr std::uintptr_t kProxyListenerControllerOffset = 0x10;
 
     inline constexpr bool proxyListenerMatchesPlayer(std::uintptr_t listener, std::uintptr_t playerController)
@@ -41,9 +38,6 @@ namespace rock::native_player_collision
         return matchesLiveBody(expected, live) && collision_layer_policy::isWorldSurfaceLayer(otherLayer);
     }
 
-    // These are duplicate physical obstacles for the native player skeleton.
-    // ROCK's generated bodies and the native controller own world response.
-    // Weapon, projectile, spell, actor and query layers deliberately stay native.
     inline constexpr bool isDuplicatePhysicalContactLayer(std::uint32_t layer)
     {
         using namespace collision_layer_policy;
@@ -65,18 +59,6 @@ namespace rock::native_player_collision
                     (playerB && layerA == collision_layer_policy::FO4_LAYER_WEAPON)));
     }
 
-    /*
-     * Pairs of a native prop-row body (isProxyPropRowLayer) with one of ROCK's
-     * generated rows. The dynamic hand and weapon proxies have real mass: they
-     * stop against fixed props, meaning an explodable car or a keyframed or
-     * static world object such as a retired weapon or a placed decoration, and
-     * pass through moving props, which the keyframed hand and weapon hulls
-     * push natively. Those keyframed rows (hands, weapon hulls, body colliders)
-     * have infinite mass and would shove a car, so they pass through cars. A
-     * body a hand holds (an object, or a car such as power armor) is an
-     * ordinary held object: the proxies pass through it and the keyframed rows
-     * keep their native pairs.
-     */
     enum class PropRowPairKind : std::uint8_t
     {
         None,
@@ -102,7 +84,6 @@ namespace rock::native_player_collision
         return PropRowPairKind::None;
     }
 
-    // Which ROCK row meets the prop-row body, and which side the prop is.
     inline constexpr PropRowPair classifyPropRowPair(std::uint32_t layerA, std::uint32_t layerB)
     {
         using namespace collision_layer_policy;
@@ -115,8 +96,6 @@ namespace rock::native_player_collision
         return {};
     }
 
-    // Anchoring keeps native static parts beside the keyframed bodies, and
-    // grab or pull preparation converts a fixed body back to dynamic.
     inline constexpr bool isFixedPropMotion(physics_body_classifier::BodyMotionType motion)
     {
         using physics_body_classifier::BodyMotionType;
@@ -136,28 +115,12 @@ namespace rock::native_player_collision
         }
     }
 
-    /*
-     * A held object must not solve against the arm holding it. Each body
-     * carries a hand mask (bit 0 right, bit 1 left): as a body collider, the
-     * hands whose held object it must not touch; as a held body, the hands
-     * holding it. A pair is removed when either side's collider mask meets
-     * the other side's held mask.
-     */
     inline constexpr bool suppressHeldExclusionContact(std::uint8_t colliderMaskA, std::uint8_t heldMaskA,
         std::uint8_t colliderMaskB, std::uint8_t heldMaskB)
     {
         return (colliderMaskA & heldMaskB) != 0 || (colliderMaskB & heldMaskA) != 0;
     }
 
-    /*
-     * A hand that owns an equipped weapon (firing hand, part or support grip,
-     * just after it dropped the weapon, or the second weapon it holds) must
-     * not become a second physical owner of that weapon. Only its pairs with
-     * that weapon's bodies are removed: the first weapon's hulls and dynamic
-     * proxy, or the second weapon's, plus native-layer weapons right after a
-     * drop, when the dropped weapon is a native world body. The other weapon,
-     * props, world and body contacts are kept.
-     */
     inline constexpr bool suppressWeaponHandContact(std::uint32_t otherLayer, bool firstWeapon, bool secondWeapon,
         bool includeLooseWeapons)
     {
@@ -176,9 +139,6 @@ namespace rock::native_player_collision
             (layerB == FO4_LAYER_WEAPON && isRockGeneratedColliderLayer(layerA));
     }
 
-    // Native equipped-weapon contacts against generated player geometry duplicate
-    // ROCK's physical response. Positive player ownership is required; NPC attacks,
-    // dropped weapons, world/NPC targets and unknown owners retain native admission.
     inline constexpr bool suppressNativeWeaponSelfContact(std::uint32_t layerA, std::uint32_t layerB,
         bool weaponOwnedByPlayer)
     {
@@ -193,17 +153,12 @@ namespace rock::native_player_collision
 
     static_assert(sizeof(BodyPair) == 8);
 
-    // One controlled equipped tool may exclude one exact target. The extension
-    // chooses the target; identity and layer checks prevent recycled admission.
     struct ToolContactExclusion
     {
         std::uintptr_t world{ 0 };
         BodyIdentity weapon{};
         BodyIdentity target{};
         std::uint32_t targetLayer{ 0xFFFF'FFFFu };
-        // While the pair above stands, the weapon also passes every body on
-        // these layers (a bit per layer): a blade inside the target is not
-        // stopped by the bodies around it.
         std::uint64_t layers{ 0 };
 
         bool valid() const
@@ -235,7 +190,6 @@ namespace rock::native_player_collision
             return pair.bodyA == weapon.bodyId || pair.bodyB == weapon.bodyId;
         }
 
-        // The weapon against any body on one of `layers`.
         bool suppressesLayer(std::uintptr_t liveWorld, const BodyIdentity& bodyA, const BodyIdentity& bodyB,
             std::uint32_t layerA, std::uint32_t layerB) const
         {
@@ -250,8 +204,6 @@ namespace rock::native_player_collision
         }
     };
 
-    // Only the engine's admitted simulation-pair prefix is compacted. Query
-    // filters never call this function and no body's filter bits are changed.
     template <class ShouldSuppress>
     int filterPhysicalPairs(BodyPair* pairs, int count, ShouldSuppress&& suppress)
     {

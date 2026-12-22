@@ -1,4 +1,3 @@
-// Provider force-grab commits, fuse service, and held-grenade arming.
 #include "api/LooseItemModelService.h"
 #include "api/StorageService.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
@@ -85,8 +84,6 @@ namespace rock
         const auto state = hand.getState();
         const bool openInteractionState =
             state == HandState::Idle || state == HandState::SelectedClose || state == HandState::SelectedFar;
-        // Equip data remains authoritative while menus temporarily hide or
-        // detach the weapon's 3D node.
         const auto roster = equippedWeaponRoster();
 
         return force_grab_policy::blockerMask(force_grab_policy::HandAvailabilityInput{
@@ -201,7 +198,6 @@ namespace rock
             ROCK_LOG_INFO(Input, "Workshop hold refused: physics world not ready");
             return;
         }
-        // The game's own hold also requires free play with movement controls.
         const auto gate = setup_wizard::auto_open_gate::read();
         if (!gate.ready()) {
             ROCK_LOG_INFO(Input, "Workshop hold refused: {}", setup_wizard::auto_open_gate::describe(gate));
@@ -222,7 +218,6 @@ namespace rock
         if (!grenade)
             return true;
 
-        // Still on its way to the hand: the drop goes straight back.
         for (auto& commit : _forceGrab.pendingCommits) {
             if (!commit.active || !commit.grenadeQuickDraw || commit.targetHandle.get().get() != grenade)
                 continue;
@@ -239,7 +234,6 @@ namespace rock
                 continue;
             for (const auto& fuse : _forceGrab.grenadeFuses) {
                 if (fuse.active && fuse.handle.get().get() == grenade) {
-                    // A live grenade is never pocketed, and Workshop mode would leave it in the hand.
                     f4vr::showNotification("ROCK: Throw the armed grenade first.");
                     ROCK_LOG_INFO(Hand, "Workshop hold refused: drawn grenade {:08X} is armed", grenade->GetFormID());
                     return false;
@@ -259,7 +253,6 @@ namespace rock
             const bool returned =
                 loose_grenade_runtime::returnDroppedReferenceToInventory(retained ? retained.get() : grenade);
             if (!returned) {
-                // As the shoulder stash does: a refused pickup is an honest drop.
                 hand.applyReleaseVelocitySnapshot(frame.hknpWorld, outcome.velocity);
             }
             ROCK_LOG_INFO(Hand, "Workshop hold: {} hand drawn grenade {:08X} returned to inventory: {}", hand.handName(),
@@ -362,8 +355,6 @@ namespace rock
                 continue;
             }
 
-            // Auto Drop shares the placement/failure transaction, but leaves the
-            // native loose weapon in the world without acquiring or retaining it.
             if (commit.equippedWeaponDropMode == equipped_weapon_drop_policy::Mode::AutoDrop) {
                 ROCK_LOG_INFO(Weapon, "Equipped weapon auto drop completed without force grab: hand={} ref={:08X}",
                     commit.isLeft ? "left" : "right", targetRef->GetFormID());
@@ -393,8 +384,6 @@ namespace rock
 
             if (commit.isEquippedWeaponTransfer())
                 _drop.visuals[commit.isLeft ? 1u : 0u].prepareGrab();
-            // A dropped item may come back as a recycled reference whose 3D still
-            // shows the part model of what it held before.
             if (commit.inventoryTransfer)
                 loose_item_model::refresh(targetRef);
             if (hand.hasSelection()) {
@@ -436,12 +425,6 @@ namespace rock
                 continue;
             }
 
-            /*
-             * Acquire and commit the exact handle target in one update. Never
-             * persist a ready phase that organic selection can replace before
-             * the retry. Saved/calibrated offsets remain applied by the normal
-             * grabSelectedObject commit path through forcedArrival.
-             */
             commit.phase = PendingForceGrabCommitPhase::AcquireAndCommitExactTarget;
 
             const auto sharedContext = makeGrabSharedObjectContext(hand, commit.isLeft);
@@ -472,8 +455,6 @@ namespace rock
             }
 
             if (commit.isEquippedWeaponTransfer()) {
-                // Input edges remain suppressed for this acquisition frame, but
-                // the new owner must drive and present now before the bridge exits.
                 hand.updateHeldObject(frame.hknpWorld, handInput.rawHandWorld, frame.deltaSeconds,
                     g_rockConfig.rockGrabForceFadeInTime, g_rockConfig.rockGrabTauMin,
                     makeGrabReleaseContext(hand, commit.isLeft), commit.isLeft ? &_rightHand : &_leftHand,
@@ -489,11 +470,6 @@ namespace rock
             commit.providerResultTemplate.state = api::grab::InteractionCommandState::Succeeded;
             commit.providerResultTemplate.failure = api::grab::InteractionFailure::None;
             if (!commit.internallyOwned() && !provider::completeInteractionCommand(commit.providerResultTemplate)) {
-                /*
-                 * Owner/provider loss can race the final main-thread
-                 * commit. Do not publish or retain a grab whose command
-                 * reservation was cancelled before the terminal result.
-                 */
                 hand.releaseGrabbedObject(frame.hknpWorld, GrabReleaseCollisionRestoreMode::Immediate,
                     makeGrabReleaseContext(hand, commit.isLeft));
                 ROCK_LOG_INFO(Hand,
@@ -507,9 +483,6 @@ namespace rock
             if (commit.isEquippedWeaponTransfer()) {
                 _drop.visuals[commit.isLeft ? 1u : 0u].release("exact-loose-grab-committed");
             }
-            // A force-grab success must remain held even when its UI/holster
-            // initiating button is already up. Preserve an equipped transfer's
-            // pending gesture, but start every other arrival with a fresh latch.
             auto& retained = _forceGrab.retainedWeaponGrabs[commit.isLeft ? 1u : 0u];
             if (!commit.isEquippedWeaponTransfer())
                 retained = {};
@@ -654,8 +627,6 @@ namespace rock
             releaseHandIfHolding(_rightHand, false, ref);
             releaseHandIfHolding(_leftHand, true, ref);
 
-            // The detonation attempt ends this armed state even if creation
-            // fails. Retire its visual before the source 3D can be deleted.
             if (fuse.visual)
                 fuse.visual->release("detonation");
             const bool explosionCreated =

@@ -1,4 +1,3 @@
-// Provider interaction commands and provider weapon-part drives.
 #include "api/StorageService.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/native/scene/SceneRelation.h"
@@ -56,11 +55,6 @@ namespace rock
     {
         using namespace provider;
 
-        /*
-         * Unregister/provider-loss clears API reservations immediately. Prune
-         * their deferred runtime slots before admitting a replacement command
-         * so a cancelled owner cannot cause a one-frame false HandBusy.
-         */
         pruneInactiveProviderForceGrabCommits();
 
         QueuedInteractionCommand command{};
@@ -197,8 +191,6 @@ namespace rock
                 continue;
             }
 
-            // ROCK picks the hand for requestInventoryGrab; requestInventoryItemGrab
-            // names it and the exact stack.
             const bool inventoryAnyHand =
                 isForceGrabCommand && (command.forceGrab.flags & provider::kForceGrabFromPlayerInventory) != 0;
             const bool inventoryItem =
@@ -311,10 +303,6 @@ namespace rock
                 }
 
                 if (releaseToInventory) {
-                    // The shoulder stash's eligibility and two-phase transfer:
-                    // the hand lets go as a pending transfer, then native
-                    // pickup (or a Storage stash converter) takes the item; a
-                    // refused pickup leaves it in the world at the hand.
                     const auto eligibility = shoulder_stash::evaluateEligibility(shoulder_stash::EligibilityInput{
                         .enabled = true,
                         .peerHoldingSameObject = peerHoldingSameObject,
@@ -518,7 +506,6 @@ namespace rock
                 if (!drop.success) {
                     ROCK_LOG_WARN(Hand, "Inventory handoff rejected: item={:08X} uniqueID={} reason={}",
                         command.forceGrab.targetFormId, command.inventoryUniqueId, drop.reason);
-                    // The item consumer presents its own outcome.
                     if (inventoryAnyHand)
                         f4vr::showNotification("ROCK: This inventory item could not be taken.");
                     complete(api::grab::InteractionCommandState::Rejected,
@@ -537,8 +524,6 @@ namespace rock
                     .maxDistanceGame = 96.0f,
                     .providerResultTemplate = result,
                 };
-                // Keep the pending transfer even if cancellation won the race:
-                // the normal prune path owns rollback of this exact handle.
                 complete(api::grab::InteractionCommandState::Queued, api::grab::InteractionFailure::None);
                 ROCK_LOG_INFO(Hand, "Inventory handoff queued: item={:08X} command={} hand={}",
                     command.forceGrab.targetFormId, command.commandId, isLeft ? "left" : "right");
@@ -694,8 +679,6 @@ namespace rock
                         drives[i].driveSpace == api::weaponparts::DriveSpace::WeaponRootLocal, drives[i].priority))
                     *slot = node;
             }
-        // The writer restores expired/revoked nodes after active drives. Their
-        // old driven locals may still be present if native animation left them alone.
         if (_providerDrives.generationKey == generation)
             for (const auto& state : _providerDrives.nodeStates)
                 if (state.node && !result.contains(state.node) &&
@@ -779,9 +762,6 @@ namespace rock
             }
             for (auto& state : _providerDrives.nodeStates) {
                 if (state.node == node) {
-                    // A bone its graph wrote again since the last drive has a
-                    // newer baseline: restoring an older one would show that
-                    // stale pose for the frame the drive ends.
                     if (std::memcmp(&node->local, &state.drivenLocal, sizeof(RE::NiTransform)) != 0)
                         state.baselineLocal = node->local;
                     state.activeThisFrame = true;

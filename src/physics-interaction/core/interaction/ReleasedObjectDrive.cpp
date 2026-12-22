@@ -1,8 +1,3 @@
-// Released object drive (Grab API driveReleasedObject): a client glides a
-// loose reference no hand holds onto a pose by setting its bodies' velocities
-// for one physics step per call. The object stays dynamic and collidable; a
-// client that stops calling simply lets it go. Used to settle a set-down
-// object onto the spot it belongs (ROCK Interactive Objects' pre-war props).
 #include "RE/Bethesda/TESObjectREFRs.h"
 #include "RE/Havok/hknpBody.h"
 #include "api/ProviderRuntimeServices.h"
@@ -45,7 +40,6 @@ namespace rock
             return out;
         }
 
-        // Bodies of the reference's scene, bounded; duplicates removed.
         void collectBodies(RE::NiAVObject* node, int depth, std::array<std::uint32_t, kMaxDriveBodies>& ids,
             std::size_t& count)
         {
@@ -73,8 +67,6 @@ namespace rock
                     collectBodies(child.get(), depth - 1, ids, count);
         }
 
-        // Only dynamic bodies are driven: a keyframed or static body would be
-        // moved against its owner's own placement.
         bool dynamicBody(const RE::hknpBody& body)
         {
             auto type = physics_body_classifier::motionTypeFromBodyFlags(body.flags);
@@ -84,8 +76,7 @@ namespace rock
             return type == physics_body_classifier::BodyMotionType::Dynamic;
         }
 
-        // Axis * angle of a rotation matrix in the column-vector convention
-        // (world = m * v); ROCK's stored Ni rows are its transpose.
+        // Axis * angle of column-vector rotation matrix; NiMatrix3 stores rows (transpose before passing).
         RE::NiPoint3 rotationVector(const RE::NiMatrix3& m, float& angle)
         {
             const float trace = m.entry[0][0] + m.entry[1][1] + m.entry[2][2];
@@ -94,7 +85,6 @@ namespace rock
             const float length = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
             if (angle < 1.0e-5f || length < 1.0e-6f)
                 return {};
-            // Near a half turn the skew part vanishes; any axis turns there.
             const float k = angle / length;
             return { axis.x * k, axis.y * k, axis.z * k };
         }
@@ -115,7 +105,6 @@ namespace rock
             request.reference.providerGeneration != sample.providerGeneration)
             return api::Status::GenerationMismatch;
         auto* ref = RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.reference.referenceFormId);
-        // Loose objects only: actors (the player included) keep their own bodies.
         if (ref && ref->GetFormType() != RE::ENUM_FORM_ID::kREFR)
             return api::Status::TargetInvalid;
         auto* root = ref && !ref->IsDeleted() && !ref->IsDisabled() ? ref->Get3D() : nullptr;
@@ -132,7 +121,6 @@ namespace rock
 
         const auto target = unpack(request.rootWorld);
         const auto& current = root->world;
-        // delta maps the root's current pose onto the target (world space).
         const auto delta = transform_math::composeTransforms(target, transform_math::invertTransform(current));
         float angle = 0.0f;
         const auto spin = rotationVector(transform_math::transposeRotation(delta.rotate), angle);
@@ -160,7 +148,6 @@ namespace rock
             if (!motion)
                 continue;
             motions[motionCount++] = body->motionIndex;
-            // The centre of mass moves where delta takes it.
             const RE::NiPoint3 com{ motion->position.x * toGame, motion->position.y * toGame, motion->position.z * toGame };
             const auto moved = transform_math::localPointToWorld(delta, com);
             const RE::hkVector4f linear{ (moved.x - com.x) * inverseTau * toHavok, (moved.y - com.y) * inverseTau * toHavok,

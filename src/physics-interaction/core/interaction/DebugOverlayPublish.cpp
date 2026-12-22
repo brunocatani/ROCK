@@ -1,6 +1,3 @@
-// Debug collider overlay: gathers the colliders, grab frames, grip zones and
-// skeleton bones selected by the debug settings and publishes one overlay frame
-// for drawing. Diagnostic only; nothing here changes interaction state.
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObserverAccess.h"
@@ -274,10 +271,6 @@ namespace rock
                 addTextLineSized(worldAnchor, 3.0f, color, format, std::forward<decltype(args)>(args)...);
             }
 
-            // Multi-line diagnostic panels sit beside the object they describe;
-            // pixelY stacks each line below the anchor's projected position. A
-            // panel with no object to stand beside is not drawn (no head-locked or
-            // screen-corner placement in VR).
             void addPanelLine(const RE::NiPoint3& anchor, float pixelY, const float color[4], const char* text)
             {
                 if (!frame.drawText || !text || frame.textCount >= frame.textEntries.size()) {
@@ -401,10 +394,7 @@ namespace rock
                 drawAuthoredSupportGripDebug = drawAuthoredGripActivationZones;
                 drawNativeScopeActivation = visualization.nativeScopeActivation;
                 drawGrabFingerProbes = g_rockConfig.rockDebugDrawGrabFingerProbes;
-                // Both views measure against the tracked controllers: draw them.
                 debug::controller_model::update(drawGunstock || drawControllerAim);
-                // The grab's probe check uses the selected object's mesh copy with the
-                // view off too, so the copy is freed by use, never by this setting.
                 _rightHand.trimGrabFingerProbePreview(context.deltaSeconds);
                 _leftHand.trimGrabFingerProbePreview(context.deltaSeconds);
 
@@ -1118,13 +1108,6 @@ namespace rock
             }
 
             if (drawGrabFingerProbes) {
-                /*
-                 * The grab's capsule finger solve, run live against the object the
-                 * hand has selected (or the drawn fingers while holding). Spheres
-                 * are the solve's own spheres at its chosen curl; solid bright ones
-                 * are within reach of the mesh. Lines trace each fingertip over the
-                 * whole sweep, from the open cap down to the minimum curl.
-                 */
                 namespace probes = grab_finger_probe_preview;
                 struct ProbeStyle
                 {
@@ -1548,8 +1531,6 @@ namespace rock
             }
 
             if (drawHandBoneContacts) {
-                // Every hand part with a contact in the last few frames (the
-                // historical 5-frame window at the 90 Hz tuning baseline).
                 constexpr float kSemanticContactDebugSeconds = 5.0f / 90.0f;
                 auto addSemanticContactDebug = [&](const Hand& hand) {
                     const auto contacts = hand.collectFreshSemanticContactsWithinSeconds(kSemanticContactDebugSeconds);
@@ -1581,10 +1562,6 @@ namespace rock
                     break;
                 AuthoredSupportGripDebugSnapshot snapshot{};
                 if (_twoHandedGrip.getAuthoredSupportGripDebugSnapshot(isLeft, snapshot) && !snapshot.sharedFiringZone) {
-                    // YELLOW cross: the final authored palm seat and center of the
-                    // touch-substitution radius. BLUE cross: the live palm touch
-                    // probe expressed in that same current Weapon frame. Wrist/
-                    // hand-bone origins no longer participate in eligibility.
                     addMarkerPoint(debug::MarkerOverlayRole::AuthoredSupportGripPalmSeat, snapshot.authoredPalmSeatWorld,
                         3.0f);
                     addMarkerPoint(debug::MarkerOverlayRole::AuthoredSupportGripLiveSample, snapshot.liveTouchProbeWorld,
@@ -1812,8 +1789,6 @@ namespace rock
                 FiringGripReattachZoneDebugSnapshot snapshot{};
                 if (_twoHandedGrip.getFiringGripReattachZoneDebugSnapshot(snapshot)) {
                     namespace reattach_zone = firing_grip_reattach_zone_policy;
-                    // YELLOW cross: the captured firing grip point both reattach
-                    // regions start from. BLUE crosses: each evaluated palm.
                     addMarkerPoint(debug::MarkerOverlayRole::AuthoredSupportGripPalmSeat, snapshot.gripWorld, 3.0f);
 
                     const float drawReachGameUnits = (std::min)(snapshot.reachGameUnits, 12.0f);
@@ -1854,7 +1829,6 @@ namespace rock
                     RE::NiPoint3 tangentA{};
                     RE::NiPoint3 tangentB{};
                     if (snapshot.shape == reattach_zone::Shape::Sector) {
-                        // Rebuild the policy's frame: forward = left x down.
                         const auto left = weaponSolverNormalize(snapshot.weaponLeftAxisWorld);
                         const auto unitDown = weaponSolverNormalize(snapshot.weaponDownAxisWorld);
                         const auto unitForward = weaponSolverNormalize(weaponSolverCross(left, unitDown));
@@ -1864,10 +1838,6 @@ namespace rock
                         const float rise = drawRadiusGameUnits;
                         const float reach = drawReachGameUnits;
                         constexpr std::size_t ArcSegmentCount = 8;
-                        // One quarter sector per side: top edge, short straight
-                        // drop to the grip point's height, quarter arc down the
-                        // grip, then the shared inner edge back up. Drawn on both
-                        // front/back faces with joining lines at each corner.
                         const auto drawSector = [&](const float sideSign) {
                             std::array<RE::NiPoint3, ArcSegmentCount + 3> outline{};
                             outline[0] = RE::NiPoint3{ 0.0f, -rise, 0.0f };
@@ -1927,8 +1897,6 @@ namespace rock
                                 previous = point;
                             }
                         };
-                        // One cylinder per side of the weapon, starting on the
-                        // grip point: axis line, far ring, and four spokes.
                         const auto drawWireCylinder = [&](const float axisSign) {
                             addMarkerLine(debug::MarkerOverlayRole::AuthoredGripActivationSupportSideAxis,
                                 snapshot.gripWorld, cylinderPoint(axisSign * drawReachGameUnits, 0.0f, 0.0f));
@@ -1950,8 +1918,6 @@ namespace rock
                     constexpr float kSeatColor[4]{ 1.0f, 0.78f, 0.05f, 0.98f };
                     constexpr float kPassColor[4]{ 0.25f, 1.0f, 0.12f, 0.98f };
                     constexpr float kFailColor[4]{ 1.0f, 0.18f, 0.08f, 0.98f };
-                    // Stack upward from the grip so the readout clears the
-                    // authored support seat labels below it.
                     const RE::NiPoint3 labelAnchor = snapshot.gripWorld + RE::NiPoint3{ 0.0f, 0.0f, 6.0f };
                     addTextLineSized(labelAnchor, 2.1f, kSeatColor, "FIRING REATTACH ZONE %s reach=%.2f radius=%.2f x2",
                         reattach_zone::shapeName(snapshot.shape), snapshot.reachGameUnits,
@@ -2129,10 +2095,6 @@ namespace rock
                             addPanelLine(gunstockPanelAnchor, 60.0f, gold, line);
                         }
                     }
-                    // Centering: the palms the weapon is held at (white), the
-                    // fixed hand point Hand centering uses (red) and the weapon's
-                    // centerline at grip height (green), against the controller
-                    // tracking points and their line (cyan) drawn above.
                     const float red[4]{ 1.0f, 0.15f, 0.1f, 1.0f };
                     const float green[4]{ 0.2f, 1.0f, 0.2f, 1.0f };
                     if (sample.has(PrimaryPalm) && sample.has(SupportPalm)) {
@@ -2161,8 +2123,6 @@ namespace rock
                             addMarkerLine(debug::MarkerOverlayRole::GunstockWeapon, centerline - forward * 10.0f,
                                 centerline + forward * length);
                             addTextLine(centerline + forward * length, green, "CENTERLINE");
-                            // Side distances, along the weapon's side axis, from the
-                            // centerline to the hand point and to the controller line.
                             const float toHand = weaponSolverDot(handPoint - centerline, side);
                             float toControllers = 0.0f;
                             const bool controllers = sample.has(LeftController) && sample.has(RightController);
@@ -2234,8 +2194,6 @@ namespace rock
             }
 
             if (drawAuthoredGripActivationZones) {
-                // Each physical hand owns a separate loose support cone. Both
-                // remain available before either hand has acquired the weapon.
                 for (const bool isLeft : { false, true }) {
                     loose_weapon_grip_zone::AuthoredSupportDebug seat{};
                     if (!loose_weapon_grip_zone::tryGetAuthoredSupportDebug(isLeft, seat)) {
@@ -2252,8 +2210,6 @@ namespace rock
                                                     : debug::MarkerOverlayRole::AuthoredGripActivationFail;
                     addMarkerPoint(role, seat.seatWorld, 2.0f);
                     addMarkerLine(role, seat.seatWorld, seat.probeWorld);
-                    // Rifle activation is the same side-to-down swept cone as the
-                    // equipped gate. Draw its endpoints and bisector for readback.
                     const int coneCount = seat.family == activation::WeaponFamily::TwoHandGun ? 3 : 1;
                     for (int cone = 0; cone < coneCount; ++cone) {
                         const float angle = static_cast<float>(cone) * std::numbers::pi_v<float> / 4.0f;
@@ -2281,13 +2237,6 @@ namespace rock
             }
 
             if (drawLooseWeaponGripZones) {
-                /*
-                 * Loose-weapon grip zone: the FRIK-offset-projected firing grip on
-                 * a loosely held weapon, plus the palm-to-grip line the equip gate
-                 * measures. Marker grows while the palm is inside the equip
-                 * radius. Reuses the two-handed grip marker roles; the hand gate
-                 * keeps stale snapshots from drawing after release.
-                 */
                 for (const bool zoneHandIsLeft : { false, true }) {
                     const Hand& zoneHand = zoneHandIsLeft ? _leftHand : _rightHand;
                     if (!zoneHand.isHoldingLooseWeapon()) {
@@ -2416,12 +2365,6 @@ namespace rock
                     addPalmBody(_leftHand, debug::BodyOverlayRole::LeftHand);
                 }
 
-                /*
-                 * The dynamic hand/forearm twins are not part of any collider set,
-                 * so the overlay enumerates them explicitly behind the collider
-                 * master and their dedicated child switch. This view shows only
-                 * the arm-authority set, not the keyframed collider set.
-                 */
                 if (drawDynamicHandColliders) {
                     for (std::size_t twinIndex = 0; twinIndex < DynamicHandCollisionRuntime::kBodiesPerHand; ++twinIndex) {
                         addBody(_dynamicHandCollision.proxyBodyIdForDebug(false, twinIndex),
@@ -2596,7 +2539,6 @@ namespace rock
                         }
                         addBody(RE::hknpBodyId{ weaponSnapshot.bodyIds[i] }, debug::BodyOverlayRole::Weapon);
                     }
-                    // The second equipped weapon's layer-53 hulls, same role.
                     const auto secondarySnapshot = _secondaryWeaponCollision.getWeaponBodySnapshotAtomic();
                     for (std::uint32_t i = 0; i < secondarySnapshot.count && i < maximumWeaponBodies; ++i) {
                         addBody(RE::hknpBodyId{ secondarySnapshot.bodyIds[i] }, debug::BodyOverlayRole::Weapon);

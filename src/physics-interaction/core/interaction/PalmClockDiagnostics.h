@@ -1,6 +1,3 @@
-// The PALM_CLOCK diagnostic row: how far the raw hand, the queued palm target
-// and the live palm body are from each other at one authority boundary.
-// Logs only, and only with verbose logging on.
 #pragma once
 
 #include "RockConfig.h"
@@ -55,11 +52,6 @@ namespace rock
             return "unknown";
         }
 
-        /*
-         * Palm clock diagnostics compare the game-frame queued skeleton target to
-         * the live palm body at each authority boundary. This keeps rate-mismatch
-         * evidence in one log row without changing grab authority.
-         */
         inline void logPalmClockSampleForHand(const char* stage, const Hand& hand, RE::hknpWorld* world,
             const RE::NiTransform* rawHandWorld, std::uint64_t gameFrameIndex, float gameDeltaSeconds,
             const havok_physics_timing::PhysicsTimingSample* timing)

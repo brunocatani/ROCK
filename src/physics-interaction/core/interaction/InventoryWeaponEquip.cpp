@@ -1,7 +1,3 @@
-// Provider inventory equips (Weapon API): a client captures an inventory weapon,
-// asks ROCK to equip it into a hand, then polls or cancels the request.
-// processProviderInventoryEquip advances the pending requests each frame. Also
-// unequip by slot and the client's list of weapons to pre-warm.
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
@@ -69,8 +65,6 @@ namespace rock
         static_assert(equip_api::kMaxWarmInventoryWeapons == native_idle_grip_preharvest::kConsumerWarmCapacity);
         if (count > equip_api::kMaxWarmInventoryWeapons || (count && !items))
             return api::Status::InvalidArgument;
-        // Resolve every item before changing anything; the selections keep
-        // the instances alive until the preharvest retains them.
         std::array<weapon_equip_transfer::InventorySelection, equip_api::kMaxWarmInventoryWeapons> selections{};
         std::array<native_idle_grip_preharvest::ConsumerWarmRequest, equip_api::kMaxWarmInventoryWeapons> requests{};
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -122,8 +116,6 @@ namespace rock
         command = pending.nextCommandId++;
         if (!command)
             command = pending.nextCommandId++;
-        // Firearms only: melee seats on the physical wrist, with no aim pose
-        // for the consumer to show.
         auto* incoming = RE::TESForm::GetFormByID<RE::TESObjectWEAP>(current.baseFormId);
         if (presentedAtFiringAim && incoming && incoming->weaponData.type == RE::WEAPON_TYPE::kGun) {
             _twoHandedGrip.armDrawPresentationBlend(current.baseFormId, request.hand == api::Hand::Left, owner,
@@ -191,7 +183,6 @@ namespace rock
         if (!isProviderReady() || !runtime_state::isLocalSkeletonReady() || runtime_state::isPhysicsMenuBlocked() ||
             runtime_state::isCompatibilityConfigBlocked())
             return api::Status::NotReady;
-        // A switch owns both native indices until its terminal result.
         if (_inventoryEquip.active() || _equipped.transition.heldTransfer().active())
             return api::Status::Busy;
         const auto view = native_hand_equipment::equippedViews()[weaponSlot];
@@ -199,16 +190,7 @@ namespace rock
             return api::Status::TargetUnavailable;
         if (view.weapon->GetFormID() != expectedFormId)
             return api::Status::TargetInvalid;
-        /*
-         * The same exact-index unequip as a second-weapon promotion: the
-         * stack's own hand leaf, so the other index keeps its weapon. Slot 0
-         * emptied this way is followed by the next frame's promotion of a
-         * slot-1 weapon in its own hand, as after a Pip-Boy unequip.
-         */
         const auto instance = reinterpret_cast<std::uintptr_t>(view.instance);
-        // As the shoulder stash and the second weapon's drop: the second
-        // graph retires with its model, so its actions stop first, and the
-        // equipment change completes the survivor's visibility handoff.
         if (weaponSlot == 1)
             native_secondary_actions::suspend();
         const bool unequipped = weapon_equip_transfer::unequipEquippedIndex(weaponSlot, expectedFormId, instance);
@@ -310,18 +292,9 @@ namespace rock
             } else
                 finish(State::Failed, failure);
         };
-        // The destination hand's own weapon is replaced below, so it does not
-        // make the hand busy; anything else the hand holds or does does.
         constexpr auto ownWeapon = static_cast<std::uint32_t>(force_grab_policy::HandBlocker::EquippedWeapon) |
             static_cast<std::uint32_t>(force_grab_policy::HandBlocker::OffhandWeapon);
         const auto blockers = forceGrabHandBlockerMask(hand, left, handFrame.disabled, true) & ~ownWeapon;
-        // The hand's own auto drop (its released weapon, left in the world)
-        // never takes the hand; it holds the hand's commit slot only until the
-        // native placement solve, bounded by its commit limit. It finishes
-        // first and the command stays queued, as for another weapon transfer:
-        // a holster draw on the let-go that dropped a support-carried weapon
-        // failed HandBusy 10 ms before that drop completed
-        // (observed at runtime).
         const auto& handCommit = _forceGrab.pendingCommits[left ? 1u : 0u];
         if (blockers == static_cast<std::uint32_t>(force_grab_policy::HandBlocker::PendingForceGrab) &&
             handCommit.active && handCommit.equippedWeaponDropMode == equipped_weapon_drop_policy::Mode::AutoDrop) {
@@ -344,21 +317,11 @@ namespace rock
             return;
         }
         if (!started) {
-            // Another weapon transfer into a hand finishes first (it is short and
-            // bounded by its own recovery); the command stays queued. An equip
-            // transition that is only presenting the current weapon (menu exit,
-            // observed equip) is superseded: beginHeldTransition replaces it,
-            // as a native equip during it would.
             if (transfer.active()) {
                 ROCK_LOG_SAMPLE_INFO(Weapon, 500, "Inventory equip command={} waiting for weapon transfer seq={}",
                     result.commandId, transfer.sequence);
                 return;
             }
-            // The weapon lands in the slot the shared equip rule picks: the
-            // slot whose weapon the destination hand fires or carries is
-            // replaced, and a weapon the other hand holds stays equipped.
-            // Captured stacks are never equipped, so the rule's same-item
-            // cases (cross-hand move, support toggle) cannot arise here.
             const auto roster = equippedWeaponRoster();
             const auto& slotZero = roster.facts().slot0;
             const auto& slotOne = roster.facts().slot1;
@@ -376,11 +339,6 @@ namespace rock
                     { .worn = slotOne.equipped, .firingHand = slotOne.hand },
                 } });
             if (decision.slot == 1) {
-                // Slot 1 is ROCK's private graph; its presentation takes the
-                // weapon into this hand once the native model exists. Native
-                // conflict resolution returns a replaced slot-1 weapon to the
-                // inventory, as a Pip-Boy equip into that hand does; a slot-1
-                // weapon in the other hand is never evicted.
                 if (slotOne.equipped && slotOne.hand != acting) {
                     finish(State::Failed, Failure::HandBusy);
                     return;
@@ -426,8 +384,6 @@ namespace rock
             reject(Failure::InventoryChanged, "inventory-selection-changed");
             return;
         }
-        // equipInventoryWeapon resolves the retained exact stack again and
-        // never substitutes another instance.
         const auto equipped = weapon_equip_transfer::equipInventoryWeapon(pending.selection);
         if (equipped.instantTransition.managerAccepted) {
             coordinator.recordInventoryCommit(equipped.weapon ? equipped.weapon->GetFormID() : 0,

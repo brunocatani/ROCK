@@ -1,6 +1,3 @@
-// The devbench tool's state of hands and weapons: plain values copied on the
-// frame thread, which the tool formats later on devbench's listener thread;
-// and its hand action, one hand in detail, read and formatted at FrameEnd.
 #include "devbench/RockDevBenchState.h"
 #include "physics-interaction/core/PhysicsInteractionInternal.h"
 #include "physics-interaction/core/interaction/PhysicsInteractionObservers.h"
@@ -23,9 +20,6 @@ namespace rock
 
         json pointJson(const RE::NiPoint3& point) { return json::array({ point.x, point.y, point.z }); }
 
-        /**
-         * A world transform: translation in game units, the rotation matrix by rows, and scale.
-         */
         json transformJson(const RE::NiTransform& transform)
         {
             json rows = json::array();
@@ -102,9 +96,6 @@ namespace rock
             return name ? std::string(name) : std::string();
         }
 
-        /**
-         * The weapon in a native equipment index, or none.
-         */
         void captureWeapon(std::uint32_t index, devbench::WeaponState& out)
         {
             const auto* item = f4vr::getEquippedWeaponItem(index);
@@ -117,11 +108,6 @@ namespace rock
         }
     }
 
-    /**
-     * Fills the interaction part of the devbench state: what each hand does and holds, and which equipped weapon
-     * each hand fires. The held kinds follow the test-bench telemetry's: ROCK's own grab wins over the equipped
-     * weapon's grips.
-     */
     void interaction_observers::captureDevBenchState(const PhysicsInteraction& interaction, devbench::RockState& state)
     {
         const auto& runtime = runtime_state::currentFrame();
@@ -173,11 +159,6 @@ namespace rock
         }
     }
 
-    /**
-     * One hand for the devbench hand action, read at FrameEnd after the frame's grab work: its poses from the same
-     * frame context the debug overlay draws from, its selection, and while it holds, the held object, constraint,
-     * pivot and force solve, palm authority, finger curls and grab clock. Positions are world, in game units.
-     */
     json interaction_observers::describeHandForDevBench(PhysicsInteraction& interaction, bool isLeft)
     {
         const Hand& hand =
@@ -247,7 +228,6 @@ namespace rock
             { "bodyId", saved.bodyId.value },
             { "heldBodyIds", std::move(heldBodies) },
             { "inverseMass", saved.inverseMass },
-            // The trace= of this grab's lines in ROCK.log.
             { "trace", hand.heldGrabIdentity() },
         };
 
@@ -325,12 +305,6 @@ namespace rock
         return out;
     }
 
-    /**
-     * The equipped weapons for the devbench weapon action, read at FrameEnd: the native weapon state, the roster's
-     * per-slot facts (which hand fires, which part grips hold, pending grip reservations), each weapon with its
-     * generated collision and scope eligibility, the two-handed grip session, and the equip transition's hand-pose
-     * handoff.
-     */
     json interaction_observers::describeWeaponsForDevBench(const PhysicsInteraction& interaction)
     {
         const auto& runtime = runtime_state::currentFrame();
@@ -422,15 +396,6 @@ namespace rock
         };
     }
 
-    /**
-     * The devbench tool's weaponModel action: everything under the first-person Weapon bone as the frame leaves it,
-     * in tree order. Each object carries its parent's index, its local and world transforms, whether it is hidden,
-     * and worldError, the distance between its world position and its parent's world composed with its local: zero
-     * for an object placed through its parent, the size of the gap for one whose world was written from elsewhere.
-     * A node named like a first-person skeleton bone also carries that bone's flattened-tree entry (local, world,
-     * parent bone, and whether the tree drives this very node), so a part posed from the wrong data shows as a
-     * local that differs from its bone's. Bounded by object count and depth; "truncated" says a bound was hit.
-     */
     json interaction_observers::describeWeaponModelForDevBench(const PhysicsInteraction&)
     {
         constexpr std::size_t kMaxObjects = 4096;
@@ -501,7 +466,6 @@ namespace rock
             objects.push_back(std::move(entry));
             if (node) {
                 const auto& children = node->GetRuntimeData().children;
-                // Reverse push, so children leave the stack in their own order.
                 for (auto i = children.size(); i > 0; --i)
                     if (children[i - 1])
                         stack.push_back({ children[i - 1].get(), index, current.depth + 1 });
