@@ -1,12 +1,4 @@
-// TwoHandedGrip: the equipped weapon's grip controller. Owns the firing grip,
-// each hand's part grips, part carry, recoil, scope hand authority and the grip
-// reports, and solves the weapon pose from the hands each frame.
-// Implementation files: grip/TwoHandedGripController.cpp (lifecycle and state
-// dispatch), FiringGrip.cpp, SupportGrip.cpp, SupportGripFingerSolve.cpp,
-// PartCarry.cpp, LeftFiringCarry.cpp, HandVisualTransitions.cpp,
-// GripReports.cpp, FrikWeaponNodeOwnership.cpp, TwoHandedGripDebug.cpp,
-// recoil/RecoilController.cpp, scope/NativeScopePresentation.cpp and
-// scope/ScopeSafeHandFrames.cpp.
+// Equipped-weapon grip controller (firing grip, support/part grips, part carry, recoil, scope).
 #pragma once
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripPose.h"
 #include "physics-interaction/weapon/grip/WeaponGripTransfer.h"
@@ -67,15 +59,6 @@ namespace rock
         struct SolvedGrabFingerPose;
     }
 
-    /*
-     * Equipped-weapon grip is modeled as two stations plus the free state:
-     * the firing grip (game/FRIK weapon ownership follows this hand) and
-     * per-hand part grips (ROCK-owned mesh grips on generated weapon parts).
-     * The weapon itself owns collision and firing authority; whichever hand
-     * occupies the firing grip carries firing input authority. PartCarry is
-     * the state where no hand occupies the firing grip and the weapon is
-     * carried entirely by one or two part grips.
-     */
     enum class TwoHandedState
     {
         Inactive,
@@ -97,8 +80,6 @@ namespace rock
     {
         bool valid{ false };
         RE::NiTransform world{};
-        // Diagnostic witnesses preserve why capture failed without changing
-        // the existing validity contract consumed by the solver.
         bool nodeAvailable{ false };
         bool worldFinite{ false };
     };
@@ -109,27 +90,18 @@ namespace rock
         bool rightGripHeld{ false };
         bool leftHandHoldingObject{ false };
         bool rightHandHoldingObject{ false };
-        // New acquisitions respect loose grabs, touch grabs, pulls, pending
-        // commands and disabled hands. Existing grips keep their release path.
         bool leftHandAvailableForAcquisition{ false };
         bool rightHandAvailableForAcquisition{ false };
         bool leftReattachEligible{ false };
         bool rightReattachEligible{ false };
-        // Menu-open state and renderer-request state are deliberately separate.
-        // FO4VR may keep WSScope presentation alive outside an active sight;
-        // the renderer request is the authority for actual scope entry/exit.
+        // FO4VR may keep ScopeMenu open outside an active sight; renderer request is the entry/exit authority.
         bool scopeMenuOpen{ false };
         bool manualScopeActivationRequested{ false };
         bool nativeScopeRequestStateValid{ false };
         bool nativeScopeRequestActive{ false };
         EquippedWeaponScopeHandDriverFrame leftHandDriverFrame{};
         EquippedWeaponScopeHandDriverFrame rightHandDriverFrame{};
-        // Grab state of the CURRENT firing hand (debounced release), read by
-        // the caller from whichever physical hand isFiringHandLeft() reports.
         EquippedWeaponPrimaryGripInput primaryGripInput{};
-        // Failure-only telemetry inputs. They never participate in grip
-        // decisions; they let an involuntary teardown distinguish physical
-        // input, toggle translation, animation boundaries, and tracking.
         EquippedWeaponPrimaryGripInput leftPhysicalGripInput{};
         EquippedWeaponPrimaryGripInput rightPhysicalGripInput{};
         RE::NiPoint3 hmdPositionWorld{};
@@ -142,7 +114,6 @@ namespace rock
     using EquippedWeaponHandGripOccupancy = equipped_weapon_toggle_grab_policy::HandGripOccupancy;
     using EquippedWeaponGripOccupancy = equipped_weapon_toggle_grab_policy::GripOccupancy;
 
-    // Hands whose release was refused by the carry or transfer policy this frame.
     struct EquippedWeaponGripReleaseRetention
     {
         bool left{ false };
@@ -158,8 +129,6 @@ namespace rock
 
     struct AuthoredSupportGripIndicatorFrame
     {
-        // Generation-bound anchor. The final presentation pass
-        // resolves it through the weapon transform that will actually render.
         RE::NiPoint3 positionWeaponLocal{};
         std::uint64_t weaponGenerationKey{ 0 };
         bool supportHandIsLeft{ true };
@@ -169,7 +138,6 @@ namespace rock
 
     struct FiringGripReattachIndicatorFrame
     {
-        // Same render-current contract as the support-seat marker above.
         RE::NiPoint3 positionWeaponLocal{};
         std::uint64_t weaponGenerationKey{ 0 };
         bool handIsLeft{ false };
@@ -177,11 +145,6 @@ namespace rock
         bool visible{ false };
     };
 
-    /*
-     * Main-thread diagnostic record of the firing-grip reattach zone for the
-     * debug overlay: the zone shape, where it starts, its axes and size, plus
-     * each evaluated free palm's verdict. Values only, never engine pointers.
-     */
     struct FiringGripReattachZoneDebugSnapshot
     {
         struct HandSample
@@ -206,7 +169,7 @@ namespace rock
         float reachGameUnits{ 0.0f };
         float cylinderRadiusGameUnits{ 0.0f };
         firing_grip_reattach_zone_policy::Shape shape{ firing_grip_reattach_zone_policy::Shape::Sector };
-        // Index 0 left hand, 1 right hand.
+        // 0 = left, 1 = right.
         std::array<HandSample, 2> hands{};
         bool valid{ false };
     };
@@ -220,9 +183,6 @@ namespace rock
         RE::NiPoint3 leftGripWorld{};
     };
 
-    // Frame-local authored support-seat diagnostics. Both palm points are
-    // expressed in the exact current Weapon frame; world values exist only
-    // for renderer visualization/readback.
     struct AuthoredSupportGripDebugSnapshot
     {
         static constexpr std::size_t kPoseLandmarkCount = 6;
@@ -299,11 +259,6 @@ namespace rock
         WeaponVisualAuthority,
     };
 
-    /*
-     * Main-thread diagnostic record for the native scope camera handoff. It
-     * deliberately stores transform values instead of engine pointers so the
-     * renderer-side overlay cannot retain a transient scene-graph reference.
-     */
     struct NativeScopeCameraDebugSnapshot
     {
         std::uint64_t applySequence{ 0 };
@@ -322,12 +277,6 @@ namespace rock
         RE::NiTransform immediateCameraWorldAfter{};
     };
 
-    /*
-     * Read-only view of the exact generation-bound camera target ROCK would
-     * publish from the current weapon transform. The debug overlay resolves
-     * this retained frame without touching the live camera, so ScopeMenu does
-     * not need to be open while tuning fallback position or rotation.
-     */
     struct NativeScopeCameraTargetPreviewSnapshot
     {
         std::uint64_t weaponGenerationKey{ 0 };
@@ -392,15 +341,11 @@ namespace rock
         std::uint64_t weaponGenerationKey{ 0 };
         RE::NiNode* weaponNodeIdentity{ nullptr };
         RE::NiNode* scopeCameraIdentity{ nullptr };
-        // Identity only; reacquire the live camera/parent before restoration.
         RE::NiNode* cameraParentIdentity{ nullptr };
         RE::NiTransform nativeCameraLocal{};
         RE::NiTransform lastAppliedCameraLocal{};
         bool hasAppliedLocal{ false };
-        // Immutable optical direction/scale with weapon-relative roll, captured
-        // at AfterWeaponPosition before fallback rotation tuning.
         RE::NiTransform nativeCameraWeaponLocal{};
-        // Resolved anchor plus any fallback-only weapon-axis correction.
         RE::NiTransform cameraWeaponLocal{};
         bool valid{ false };
     };
@@ -408,17 +353,9 @@ namespace rock
     struct NativeScopeOverlayCalibrationState
     {
         std::uint64_t weaponGenerationKey{ 0 };
-
-        /*
-         * Non-owning identity witnesses only. They are never dereferenced
-         * unless the current PlayerNodes hierarchy resolves the same nodes.
-         */
         RE::NiNode* scopeParentIdentity{ nullptr };
         RE::NiNode* scopeModelRootIdentity{ nullptr };
-        // FRIK re-parents ScopeParent for a left carry; its native local
-        // belongs to the parent it was captured under.
         RE::NiNode* scopeParentParentIdentity{ nullptr };
-
         RE::NiTransform scopeModelRootLocal{};
         RE::NiTransform scopeModelRootCalibrationInCameraLocal{};
         RE::NiTransform nativeScopeParentLocal{};
@@ -439,11 +376,6 @@ namespace rock
         RE::NiTransform weaponWorld{};
     };
 
-    /*
-     * One-shot grip transition events for controller haptics. TwoHandedGrip
-     * never talks to the VR controllers directly; PhysicsInteraction consumes
-     * these once per frame right after update() and queues the pulses.
-     */
     struct TwoHandedGripHapticEvents
     {
         bool firingGripAttached{ false };
@@ -454,14 +386,6 @@ namespace rock
         bool rightPartGripCaptured{ false };
     };
 
-    /*
-     * Value snapshot of what one physical hand currently holds on the equipped
-     * weapon, published to the provider API each frame. sourceRoot is a
-     * non-owning engine pointer valid only within the reported
-     * weaponGenerationKey; handPartLocal is the hand frame captured at grip
-     * start, in part-source-local space when handPartLocalIsSourceLocal is set
-     * and weapon-root-local space otherwise.
-     */
     struct HandGripReport
     {
         weapon_part_grip_report_policy::HandGripKind kind{ weapon_part_grip_report_policy::HandGripKind::None };
@@ -484,7 +408,6 @@ namespace rock
         bool handPartLocalIsSourceLocal{ false };
         RE::NiTransform handPartLocal{};
         std::array<char, kWeaponProviderSourceNameCapacity> sourceName{};
-        // Record-authored identity of the gripped part (0 when unpaired).
         std::uint32_t omodFormId{ 0 };
         std::uint32_t attachPointFormId{ 0 };
         std::uint32_t classificationSource{ 0 };
@@ -515,7 +438,6 @@ namespace rock
 
         [[nodiscard]] EquippedWeaponGripOccupancy getGripOccupancy() const noexcept;
         [[nodiscard]] EquippedWeaponGripOccupancy getGrabInputOccupancy() const noexcept;
-        // Publish only identity read from the actual drawn inventory item.
         void observeEquippedOwnership(std::uint64_t ownershipKey, std::uint64_t gripGenerationKey,
             bool acquisitionPending);
 
@@ -524,8 +446,6 @@ namespace rock
             return authoredSupportHand(isLeft).authoredIndicatorFrame;
         }
 
-        // Marker for the firing-grip reattach zone: visible while an open
-        // free palm hovers inside a lateral cylinder during part carry.
         [[nodiscard]] FiringGripReattachIndicatorFrame getFiringGripReattachIndicatorFrame() const noexcept
         {
             return _firing.reattachIndicatorFrame;
@@ -536,82 +456,27 @@ namespace rock
         bool tryGetFiringGripReachZone(RE::NiNode* weaponNode, std::uint64_t weaponGenerationKey,
             std::uint64_t weaponOwnershipKey, firing_grip_reattach_zone_policy::ZoneInput& outZone) const;
 
-        /*
-         * Called after hFRIK's weapon pass. FO4VR has already completed its
-         * activation update earlier in PlayerCharacter::Update; this method
-         * synchronizes the mono camera and native presentation to the current
-         * weapon before the later render pass.
-         */
         void synchronizeNativeScopePresentationAfterFrikUpdate(RE::NiNode* weaponNode,
             std::uint64_t currentWeaponGenerationKey);
-        // The scope camera and overlay on equipment index 1's presented model
-        // while its scope is held (model non-null); null hands them back.
         void synchronizeSecondaryScopePresentation(RE::NiNode* model, std::uint64_t generation,
             const RE::NiPoint3& anchorModelLocal);
 
-        /*
-         * Baseline one-hand calibration derived from Bethesda's native
-         * primary grip. This intentionally reuses the complete equipped-
-         * weapon visual path so the scope camera and later manual-grip state
-         * observe the same corrected frame. It fails closed while a ROCK
-         * conflicting weapon-transform authority or its return transition
-         * owns the node.
-         */
         bool applyAuthoredPrimaryGripWeaponAlignment(RE::NiNode* weaponNode, const RE::NiTransform& solvedWeaponWorld,
             const RE::NiTransform& solvedFiringHandWorld, std::uint64_t currentWeaponGenerationKey);
 
-        /*
-         * Position-only frame contract: the authored runtime must republish
-         * the right firing-hand world every frame it stays active. A frame
-         * that ends without a refresh releases the hand back to hFRIK.
-         */
         void beginAuthoredPrimaryFiringGripFrame();
         void finishAuthoredPrimaryFiringGripFrame();
 
-        /*
-         * Controller intent for the position-only authored solve. Resolves
-         * the physical damped-driver wrist frame; once ROCK owns the right
-         * firing-hand presentation it fails closed instead of reading the
-         * presented hand back as solver input.
-         */
         static bool tryGetRightWeaponAimWorld(float weaponScale, RE::NiTransform& outWorld);
-        // The left firing aim: ROCK's controller basis mirrored laterally,
-        // with the left aim trim, on the left equipped-weapon wand.
         static bool tryGetLeftWeaponAimWorld(float weaponScale, RE::NiTransform& outWorld);
         static bool tryGetMeleeWeaponAimWorld(bool isLeft, const RE::NiTransform& physicalHandWorld,
             const RE::NiTransform& authoredHandWeaponLocal, float weaponScale, RE::NiTransform& outWorld);
         bool tryGetAuthoredPrimaryTrackedFiringHandWorld(RE::NiTransform& outHandWorld) const;
 
-        /*
-         * Physical hand frame for consumers outside this session that must
-         * not read ROCK's presented hand back: hFRIK's damped driver composed
-         * with the natural bone relation cached while the hand was native.
-         * Unavailable until that relation exists; never falls back to the
-         * rendered bone, which is ROCK's own output while a support lock,
-         * part carry, or authored seat presents the hand.
-         */
         bool tryGetPhysicalHandWorld(bool isLeft, RE::NiTransform& outHandWorld) const;
 
-        /*
-         * Authored seat on the live weapon while a position-only carry will
-         * resume; the right-hand visual return targets it so the hand lands
-         * where the session re-seats it instead of flashing the physical
-         * wrist first.
-         */
         bool tryResolveAuthoredPositionOnlySeatWorld(RE::NiTransform& outHandWorld) const;
 
-        /*
-         * Binds Bethesda's exact RArm_Hand-in-Weapon relation to ROCK's
-         * existing firing canonical by node identity, collision generation,
-         * and equipped ownership. When a complete firing-finger pose is
-         * available, the right animation locals and hFRIK's anatomy-correct
-         * left mirror are retained only for the matching weapon identity.
-         * Generation zero is a provisional equip-only publication: it can
-         * preserve the exact firing pose before collision is ready, but the
-         * manual grip paths reject it until a nonzero generation is bound.
-         * The node pointer is comparison-only and is never dereferenced after
-         * publication.
-         */
         bool setAuthoredPrimaryFiringGripCanonical(RE::NiNode* weaponNode, const RE::NiTransform& rightHandWeaponLocal,
             std::uint64_t weaponGenerationKey, std::uint64_t weaponOwnershipKey, std::uint64_t weaponInstanceContentKey,
             std::uint64_t captureSequence,
@@ -642,17 +507,6 @@ namespace rock
         void setAuthoredPrimaryFiringGripFingerPoseSuppressed(bool suppressed);
         void setGrabbedObjectHandPoseOwnership(bool leftHandHoldingObject, bool rightHandHoldingObject);
 
-        /*
-         * Ephemeral pre-update candidate derived from Bethesda's paired
-         * support-arm pass. AuthoredPrimaryFiringGripRuntime clears it at the
-         * start of every frame and republishes one identity/generation-bound
-         * relation. During physical-left firing, that relation comes from the
-         * last topology-valid value snapshot captured before ROCK reparented
-         * Weapon. capturePartGrip latches it only during acquisition; it never
-         * changes an already-active grip.
-         */
-        // Reads this frame's identity-bound authored publication; never treats
-        // a pending or failed authored capture as dynamic-grab permission.
         [[nodiscard]] bool requiresWeaponContactQueries(RE::NiNode* weaponNode, std::uint64_t authoredGenerationKey,
             bool authoredOnlyModeEnabled, bool providerTargetsActive) const noexcept;
         void clearAuthoredSupportGripCandidate();
@@ -663,21 +517,6 @@ namespace rock
 
         void reset();
 
-        /*
-         * Consumer draw (Weapon requestInventoryDraw): until ROCK revealed
-         * the incoming firearm, the consumer showed it at the hand's firing
-         * aim. The first firing publication of that weapon in that hand (the
-         * right authored grip or the left firing carry) therefore starts from
-         * the aim pose (weapon) and the tracked hand, and both ease into the
-         * seat with one alpha over the equipped-weapon return timing, instead
-         * of snapping. Expires unused after kDrawPresentationArmFrames.
-         *
-         * A consumer whose stand-in is not at the aim yet (still on its way
-         * from a holster) reports where it shows it each frame (Weapon
-         * setInventoryDrawPose). The blend then starts from the latest fresh
-         * report, kept as an offset from the hand's aim so it travels with the
-         * hand, and lasts long enough for that distance.
-         */
         enum class DrawPoseReport : std::uint8_t
         {
             Accepted,
@@ -692,12 +531,6 @@ namespace rock
             const RE::NiTransform& aimWeaponWorld, const RE::NiTransform& trackedHandWorld,
             RE::NiTransform& inOutWeaponWorld, RE::NiTransform& inOutHandWorld);
 
-        /*
-         * Firing-grip takeover presentation (FiringHandoffBlendState). The
-         * receiving hand's carry passes its solved weapon and hand poses
-         * through here before publishing them. Returns true while the blend
-         * owns this frame's presentation, including its completing frame.
-         */
         bool resolveFiringHandoffBlend(bool isLeft, RE::NiTransform& inOutWeaponWorld, RE::NiTransform& inOutHandWorld);
 
         void setWeaponVisualIntentObserver(void* context, WeaponVisualIntentObserver observer)
@@ -711,12 +544,8 @@ namespace rock
             _surfaceSupportRuntime = runtime;
         }
 
-        // Releases last frame's collision hand tags before new claims arrive.
-        // Physical weapon intent does not depend on whether these tags existed.
         void beginWeaponCollisionPresentationFrame();
 
-        // Republishes a physics-resolved visual pose without feeding that
-        // correction back into the next dynamic-weapon drive target.
         bool applyWeaponCollisionResolvedAuthority(RE::NiNode* weaponNode, const RE::NiTransform& resolvedWeaponWorld,
             std::uint64_t authorityGenerationKey);
 
@@ -734,16 +563,12 @@ namespace rock
                 _session.state == TwoHandedState::PrimaryOnly || isHandsFreeRetained();
         }
 
-        // A live grip holds the hand and places the weapon: the right hand's
-        // authored firing alignment or a manual session.
         bool isLiveGripPresenting() const { return _firing.authoredHandWorldActive || isManualOwnershipActive(); }
 
         bool isWeaponVisualReturnActive() const;
 
         bool isPartCarryActive() const { return _session.state == TwoHandedState::PartCarry; }
 
-        // Diagnostic (support-hand twitch on firing-grip reattach):
-        // how applyPartGripLockedVisual placed a hand's part grip last time.
         struct PartGripVisualTrace
         {
             std::uint64_t frameIndex = 0;
@@ -779,26 +604,18 @@ namespace rock
             transitionToInactive(false);
         }
 
-        // A weapon leaving a native carry ends no grip session to report it.
         void recordWeaponPlacedHaptic() noexcept { recordFiringGripDetachedHaptic(); }
 
         bool isPrimaryOnlyActive() const { return _session.state == TwoHandedState::PrimaryOnly; }
 
         bool isHandPartGripping(bool isLeft) const { return partGrip(isLeft).active; }
 
-        // The support hand aims the weapon in gunstock mode: its part grip chose gunstock aim and the weapon
-        // transform is solved this frame.
         bool isGunstockAimActive() const
         {
             const WeaponPartGrip& support = partGrip(isSupportHandLeft());
             return support.active && support.gunstockAimSelected && _hasSolvedWeaponTransform;
         }
 
-        /*
-         * True only for part grips that hold weapon transform authority.
-         * AttachOnly glue grips report isHandPartGripping (the hand is
-         * occupied) but never count as a carry anchor.
-         */
         bool isHandPartCarryGripping(bool isLeft) const
         {
             const WeaponPartGrip& grip = partGrip(isLeft);
@@ -814,17 +631,8 @@ namespace rock
                 isManualOwnershipActive());
         }
 
-        /*
-         * True while an OPEN free palm hovers inside the firing-grip reattach
-         * zone during part carry: squeezing the grab right now would re-take
-         * the firing grip. Recomputed every update(); PhysicsInteraction
-         * consumes it each frame to drive continuous hover haptics on that
-         * hand.
-         */
         bool isFiringGripReattachHoverInsideZone() const { return _firing.reattachHoverInsideZone; }
 
-        // Which physical hand the hover above refers to (either free hand can
-        // hover the firing grip when ambidextrous takeover is available).
         bool isFiringGripReattachHoverHandLeft() const { return _firing.reattachHoverHandIsLeft; }
 
         bool canUseFiringGripInput() const
@@ -835,12 +643,6 @@ namespace rock
 
         bool isFiringHandLeft() const { return _session.firingHandIsLeft; }
 
-        /*
-         * The physical hand whose wand moves the weapon node this frame: the
-         * firing hand while it occupies the firing grip, the carry anchor of
-         * a part carry once it has detached. The weapon intent observer reads
-         * this hand's solver frame as the weapon's driver.
-         */
         bool weaponCarrierIsLeft() const
         {
             if (_session.state == TwoHandedState::PartCarry) {
@@ -851,25 +653,12 @@ namespace rock
 
         [[nodiscard]] std::uint64_t nativeRecoilKickSequence() const noexcept { return _recoil.nativeKickSequence; }
 
-        /*
-         * True while a manual left-firing carry has published a solved weapon
-         * pose in the latest grip update. The equip visual bridge keys its
-         * rotation carrier on this: before the first solve, the native weapon
-         * root still holds the right-hand glue or draw-animation orientation.
-         */
         [[nodiscard]] bool hasSolvedLeftFiringCarryPose() const noexcept
         {
             return _session.firingHandIsLeft && isManualOwnershipActive() && _hasSolvedWeaponTransform;
         }
 
-        /*
-         * Latest solved LEFT-carry weapon world - the pose the weapon node is
-         * actually rendered at. The equip visual bridge must use this as its
-         * rotation carrier instead of sampling the node early in the frame:
-         * FRIK re-glues the node to the RIGHT hand before ROCK runs, so an
-         * early-frame read returns the right-glue orientation (~180 degrees
-         * from the mirrored left carry) even while the carry owns the node.
-         */
+        // FRIK re-glues Weapon to the right hand before ROCK runs; use this instead of sampling the node early.
         [[nodiscard]] bool tryGetSolvedLeftFiringWeaponWorld(RE::NiTransform& outWeaponWorld) const noexcept
         {
             if (!hasSolvedLeftFiringCarryPose()) {
@@ -883,35 +672,14 @@ namespace rock
 
         bool ownsWeaponTransform() const;
 
-        /*
-         * End of ROCK's frame (FRIK's AfterArmSolve phase): hold or release
-         * FRIK's weapon-node write block for this frame's ownership.
-         * FRIK's own weapon pass runs after this callback, so the block must
-         * be current before it. equippedWeaponOwnershipKey identifies the
-         * equipped weapon; a change ends the write tails of the previous one.
-         */
         void finalizeFrikWeaponOwnershipForFrame(std::uint64_t equippedWeaponOwnershipKey);
 
-        // AfterWeaponPosition: FRIK has finished clearing grips for weapon changes.
         void syncFrikOffHandGripReport();
 
-        /*
-         * The manual-ownership state machine also tracks right-hand
-         * PrimaryOnly input ownership, but that state deliberately leaves the
-         * weapon transform with hFRIK. Authored calibration must continue to
-         * correct that native carry. Only a ROCK weapon solve or left-firing
-         * topology conflicts with the authored right-hand alignment.
-         */
         bool blocksAuthoredPrimaryGripWeaponAlignment() const;
 
         bool getSolvedWeaponTransform(RE::NiTransform& outTransform) const;
 
-        /*
-         * Returns the exact ROCK-authored right firing-hand and left support-
-         * hand targets in the final solved Weapon frame. Native cycle motion
-         * uses these as its neutral pose instead of reading hFRIK's residual
-         * IK result back from the skeleton.
-         */
         bool getManualCycleRockGripBaselines(RE::NiTransform& outRightHandInWeapon,
             RE::NiTransform& outLeftHandInWeapon) const;
 
@@ -964,13 +732,6 @@ namespace rock
             bool retainUntilPhysicalGrip = false, bool emitAttachHaptic = true,
             const char** outFailureReason = nullptr);
 
-        /*
-         * A persistent carry is a PrimaryOnly session that survives without
-         * a physical grab hold (started by beginPrimaryOnlyGrip with
-         * retainUntilPhysicalGrip, e.g. after a committed equip transfer or
-         * shoulder retrieval) until the selected stack is unequipped or the
-         * player deliberately acquires and releases the firing-hand grab.
-         */
         bool commitPersistentEquippedCarryInputAcquisition(bool handIsLeft) noexcept;
 
         void clearPersistentEquippedCarry(const char* reason);
@@ -981,33 +742,16 @@ namespace rock
             return _firing.persistentCarryInputAcquisitionPending;
         }
 
-        // Left-hand primary ownership requires ROCK's hFRIK weapon-pose and
-        // node-ownership blockers; right-hand native ownership is always
-        // eligible. Native Fallout/FRIK handedness is deliberately irrelevant.
         static bool canBeginPrimaryOnlyGripForHand(bool isLeft);
 
         bool tryBuildCurrentLeftFiringGripCapture(RE::NiNode* weaponNode, std::uint64_t currentWeaponGenerationKey,
             std::uint64_t currentEquippedWeaponOwnershipKey, RE::NiTransform& outFiringHandWeaponLocal,
             RE::NiPoint3& outFiringGripWeaponLocal, const char** outFailureReason = nullptr);
 
-        /*
-         * Captures a left-hand transfer frame before a native transition can
-         * clear manual ownership or retire the current collision generation.
-         * An active left carry is copied directly; native-right carry falls
-         * back to the canonical mirrored frame for the same equipped owner.
-         */
         bool tryCaptureLeftFiringGripTransfer(RE::NiNode* weaponNode, std::uint64_t currentWeaponGenerationKey,
             std::uint64_t currentEquippedWeaponOwnershipKey, RE::NiTransform& outFiringHandWeaponLocal,
             RE::NiPoint3& outFiringGripWeaponLocal);
 
-        /*
-         * Legacy loose-model hold resolver. It mirrors the canonical right
-         * hand relation and applies the effective left-aim trim because loose
-         * weapons have no native equipped weapon-in-wand baseline. Equipped
-         * carry uses the untrimmed authored-seat variant privately and applies
-         * aim trim to the separately mirrored native weapon orientation.
-         */
-        // Shared authored support contact; controller frames never change its fit.
         static bool tryBuildMirroredSupportHandWeaponLocal(const RE::NiTransform& leftHandWeaponLocal,
             RE::NiTransform& outRightHandWeaponLocal, holding_grip_math::MirrorPlane mirrorPlane = {});
 
@@ -1015,27 +759,8 @@ namespace rock
             const RE::NiTransform& weaponWorld, authored_weapon_grip_activation_policy::HandTopology topology,
             RE::NiPoint3& outSide, RE::NiPoint3& outDown, RE::NiPoint3& outReference);
 
-        /*
-         * Publishes the left-firing canonical carry pose (firing hand o
-         * inverse(captured hold)) onto the weapon node. The node does not keep
-         * the pose ROCK wrote across frames (observed about 180 degrees off
-         * under LArm_Hand at the next AfterArmSolve), so any world<->node-local
-         * math run before this publish mixes frames. update() calls it
-         * internally before its grip math; PhysicsInteraction MUST also call
-         * it before the frame's weapon interaction probes (ranked part
-         * selection converts the real palm point into node-local space). Safe
-         * pre-update: it reads the previous frame's scope-safe hand frame, a
-         * millimeter-scale error against the displacement it removes. No-op
-         * unless left-firing with a valid captured hold on the current weapon.
-         */
+        // Weapon node does not keep ROCK's pose across frames; republish before any weapon-relative probes.
         bool publishLeftFiringFeedForwardWeaponPose(RE::NiNode* weaponNode);
-
-        /*
-         * Part-carry counterpart: the weapon node does not keep ROCK's solved
-         * part-carry pose across frames either. Callers must republish it
-         * before reading the weapon node (probes, grip-zone checks, capture
-         * frames), or every weapon-relative computation sees a stale pose.
-         */
         bool republishPartCarryWeaponTransform(RE::NiNode* weaponNode);
 
         bool requestEquippedWeaponDrop(const char* reason, equipped_weapon_drop_policy::SourceHand sourceHand,
@@ -1047,29 +772,16 @@ namespace rock
         bool beginTransferredSupportGrip(RE::NiNode* weaponNode, std::uint64_t generation, std::uint64_t ownership,
             const weapon_grip_transfer::Support& grip, const char** failure,
             const weapon_grip_transfer::Support* second = nullptr);
-        // supportAttach: with a firing-only carry, the same carry with the other
-        // hand on its authored support grip (a Pip-Boy support attach).
         bool captureMenuCarry(weapon_grip_transfer::HandGrip& firing, weapon_grip_transfer::Pair& paired,
             weapon_grip_transfer::Support& support, weapon_grip_transfer::Support& second, bool& carrierLeft,
             const char** failure = nullptr, weapon_grip_transfer::Pair* supportAttach = nullptr) const;
         void prepareEquippedWeaponDropCommit();
         void completeEquippedWeaponDrop(const EquippedWeaponManualDropRequest& request, bool committed);
 
-        /*
-         * Per-hand grip report for the provider API. Always succeeds; an idle
-         * hand reports kind None. Main-thread only (reads live grip state).
-         */
         void getHandGripReport(bool isLeft, HandGripReport& outReport) const;
 
         TwoHandedGripHapticEvents consumeHapticEvents();
 
-        /*
-         * Shared raw palm capture for external grip-point consumers. Outside
-         * ScopeMenu this uses the same root-flattened frame and palm-pivot
-         * formula as the internal grip capture. Internal two-hand authority
-         * switches to its hFRIK-arm-driver-relative cached frame while hFRIK
-         * hides that root in ScopeMenu.
-         */
         static bool tryCaptureRootFlattenedPalmWorld(bool isLeft, RE::NiPoint3& outPalmWorld,
             RE::NiTransform& outHandWorld);
 
@@ -1090,7 +802,6 @@ namespace rock
             const weapon_recoil_policy::SampleIdentity& identity) noexcept;
         [[nodiscard]] bool consumeOwnedWeaponRecoil(RE::NiTransform& outWorldDelta) noexcept;
         [[nodiscard]] bool canUseRightOneHandRecoil() const noexcept;
-        // The right one-hand recoil pose is away from rest: a kick is live or its neutral frame is pending.
         [[nodiscard]] bool isOneHandRecoilEnvelopeActive() const noexcept;
         void clearOneHandRecoilClaim();
         bool applyRightOneHandRecoil(RE::NiNode* weaponNode);
@@ -1098,9 +809,6 @@ namespace rock
 
         struct LockedHandVisualLerpState
         {
-            // The start relation remains initialized for the grip lifetime
-            // after interpolation reaches alpha 1. This prevents the tracked
-            // hand from restarting acquisition every frame.
             bool initialized = false;
             RE::NiTransform startWorld{};
             float elapsedSeconds = 0.0f;
@@ -1108,12 +816,6 @@ namespace rock
             float lastAlpha = 1.0f;
         };
 
-        /*
-         * Value-only acquisition transaction for a normal, non-authored
-         * support grip. It owns no scene/provider pointers: generation and
-         * grip-sequence witnesses make every later use fail closed if the
-         * weapon or captured part changes.
-         */
         struct DynamicSupportAcquisitionState
         {
             bool active{ false };
@@ -1155,21 +857,10 @@ namespace rock
             bool retainPrimaryPoseBlocker{ false };
             bool followsAuthoredPrimaryGrip{ false };
             bool keepFiringHandAttached{ false };
-            // The parent the left carry left the node under. FRIK restores the
-            // game's parent hand in its next skeleton pass after the parent
-            // request clears; until then the node legitimately hangs here.
             RE::NiNode* carryParent{ nullptr };
-            // Diagnostic only: consecutive return frames still under carryParent.
             std::uint8_t framesUnderCarryParent{ 0 };
         };
 
-        /*
-         * Residual blend from the last rendered weapon pose into a replacement
-         * solve (firing-grip detach into part carry, reattach into the
-         * two-hand solve). Armed by the transition, captured by the first
-         * solved publication, value-only: the generation witness fails it
-         * closed when the weapon changes underneath.
-         */
         struct WeaponPoseHandoffBlendState
         {
             hand_visual_lerp_math::VisualReturnTransition<RE::NiTransform> residual{};
@@ -1177,19 +868,6 @@ namespace rock
             bool armed{ false };
         };
 
-        /*
-         * Firing-grip takeover: the support hand at the firing station takes
-         * the firing grip when the old firing hand lets go. Its new carry
-         * (left carry, right authored seat or right native carry) places the
-         * weapon and the receiving hand away from the pose on screen. The
-         * promotion arms this with that rendered weapon pose and the receiving
-         * hand's rendered seat on it; the carry's first presentation captures
-         * the weapon as a residual in its solved frame. The residual decays to
-         * identity while the seat slides onto the carry seat with one eased
-         * alpha, so the hand stays on the weapon and both follow the live
-         * controller. Value-only: the generation witness and the missed-frame
-         * check fail it closed when another owner presents meanwhile.
-         */
         struct FiringHandoffBlendState
         {
             RE::NiTransform startWeaponWorld{};
@@ -1228,8 +906,6 @@ namespace rock
         struct SupportInputBaselineState
         {
             RE::NiTransform inputToGripTargetLocal{};
-            // PartCarry only: direct raw-driver-to-weapon relation avoids
-            // inverting the authored wrist frame during the one-anchor solve.
             RE::NiTransform inputToWeaponLocal{};
             RE::NiTransform primaryInputToGripTargetLocal{};
             RE::NiTransform weaponWorldAtCapture{};
@@ -1241,30 +917,13 @@ namespace rock
             bool active{ false };
             bool pairedDynamicDrivers{ false };
             bool firstPublicationPending{ false };
-            /*
-             * 0 -> 1 ramp that retargets the calibrated support solver input
-             * from the captured tandem-delta target onto the true physical
-             * support hand, closing the controller-to-seat gap frozen in at
-             * capture. Stays 0 on the attach frame so the first publication
-             * cannot move the weapon. PartCarry intentionally leaves this at
-             * zero for the entire detached carry.
-             */
             float alignmentBlend{ 0.0f };
         };
 
-        /*
-         * One hand's captured part grip on the equipped weapon. Both
-         * weapon-root-local and dynamic part-source-local frames are stored so the
-         * grip survives moving mod parts. attachmentRoot is a non-owning engine
-         * pointer and must be validated against the current weapon tree
-         * (resolveCurrentSupportAttachmentRoot) before every dereference.
-         */
         struct WeaponPartGrip
         {
-            // Loose captures have root-local seats even when the pose is dynamic.
             bool transferredLooseGrip{ false };
             bool active{ false };
-            // A refused open-hand release needs a new hold before it may recur.
             bool releaseRequiresNewHold{ false };
             RE::NiPoint3 gripLocal{};
             RE::NiPoint3 grabNormalWorld{};
@@ -1285,22 +944,9 @@ namespace rock
             bool gunstockAimSelected{ false };
             loose_weapon_authored_grab_policy::Role authoredRole{ loose_weapon_authored_grab_policy::Role::None };
             WeaponInteractionAcquisitionSource acquisitionSource{ WeaponInteractionAcquisitionSource::None };
-            // Both authored support topologies keep axis aiming and the
-            // primary-anchored solve but never apply palm-normal twist.
             bool disableAuthoredSupportNormalTwist{ false };
             std::uint64_t authoredSupportCaptureSequence{ 0 };
-            /*
-             * AttachOnly glue: the hand stays visually attached to the part
-             * (source frames survive part-carry so it follows provider-driven
-             * part motion) but the grip never holds weapon pivot authority.
-             * Resolved once at capture from the provider whitelist grab mode.
-             */
             bool attachOnly{ false };
-            /*
-             * Contact identity captured at grip start for the provider API
-             * grip report. Distinct from providerPartAuthority, which only
-             * exists when a consumer whitelist matched the part.
-             */
             std::uint32_t contactBodyId{ 0x7FFF'FFFFu };
             WeaponReloadRole reloadRole{ WeaponReloadRole::None };
             WeaponSupportGripRole supportRole{ WeaponSupportGripRole::None };
@@ -1309,7 +955,6 @@ namespace rock
             std::uint64_t weaponGenerationKey{ 0 };
             std::uint64_t gripSequence{ 0 };
             std::array<char, kWeaponProviderSourceNameCapacity> sourceName{};
-            // Record-authored identity from the evidence descriptor at capture.
             std::uint32_t omodFormId{ 0 };
             std::uint32_t attachPointFormId{ 0 };
             WeaponPartClassificationSource classificationSource{ WeaponPartClassificationSource::NameToken };
@@ -1323,16 +968,11 @@ namespace rock
             LockedHandVisualLerpState visualLerp{};
             SupportInputBaselineState supportInputBaseline{};
             float surfaceSeatRotationRadians{ 0.0f };
-            // A grab point found between thumb and index: the hand holds it
-            // there with a thumb-index pinch instead of seating it in the palm.
             bool pinchHold{ false };
         };
 
         struct AuthoredSupportGripCandidate
         {
-            // Non-owning identity witness, valid only for the current ROCK
-            // pre-update/update pair. It is never dereferenced after the
-            // candidate is cleared or across a weapon-generation boundary.
             RE::NiNode* weaponNode{ nullptr };
             RE::NiTransform leftHandWeaponLocal{};
             RE::NiTransform rightHandWeaponLocal{};
@@ -1347,14 +987,6 @@ namespace rock
             bool poseAbsent{ false };
         };
 
-        /*
-         * Authored-only support acquisition cannot use the frame-scoped
-         * candidate as capability authority: the native graph intentionally
-         * invalidates and republishes that candidate around its arm passes.
-         * This identity-bound state latches positive capture and qualifies
-         * persistent absence in measured ready-state time. weaponNodeIdentity
-         * is a non-owning witness and is never dereferenced from the cache.
-         */
         struct AuthoredSupportCapabilityState
         {
             RE::NiNode* weaponNodeIdentity{ nullptr };
@@ -1379,16 +1011,6 @@ namespace rock
 
         const WeaponPartGrip& partGrip(bool isLeft) const { return _support.partGrips[isLeft ? 0u : 1u]; }
 
-        /*
-         * Role predicates. Grip math is weapon-relative and hands own roles;
-         * these name the two carry programs so call sites read as intent
-         * instead of flag algebra. usesNativeRightCarry: FRIK native carry
-         * stays authoritative and ROCK applies position-only authored
-         * alignment. usesLeftFiringCarry: ROCK owns the weapon node
-         * end-to-end (reparent, pose blockers, feed-forward publish, left
-         * recoil route). _session.firingHandIsLeft itself is written only by
-         * setFiringHand() and reset().
-         */
         [[nodiscard]] bool isFiringHand(bool isLeft) const noexcept { return isLeft == _session.firingHandIsLeft; }
 
         [[nodiscard]] bool isSupportHandLeft() const noexcept { return !_session.firingHandIsLeft; }
@@ -1425,9 +1047,6 @@ namespace rock
 
         bool providerPartAuthorityStillCurrent(WeaponPartGrip& grip, std::uint64_t currentWeaponGenerationKey);
 
-        // Upgrade twin of the check above: a grip captured without provider
-        // authority whose part now resolves to a matched provider target
-        // (consumer armed its whitelist mid-hold) releases to recapture.
         bool providerPartTargetNewlyMatchesGrip(const WeaponPartGrip& grip,
             std::uint64_t currentWeaponGenerationKey) const;
 
@@ -1461,8 +1080,6 @@ namespace rock
             const WeaponCollision& weaponCollision);
 
         void recordFiringGripDetachedHaptic() noexcept;
-        // Marks a refused last-carrier release for this update and logs the
-        // first refusal of each open-hand episode.
         void recordGripReleaseRetained(bool isLeft, const char* reason);
         bool captureDropGripPose(bool isLeft, AuthoredWeaponGripPose& out) const;
         [[nodiscard]] loose_weapon_authored_grab_policy::Arrangement authoredGripArrangement(RE::NiNode* weaponNode,
@@ -1471,29 +1088,13 @@ namespace rock
         void updatePrimaryOnlyGrip(RE::NiNode* weaponNode, std::uint64_t currentEquippedWeaponOwnershipKey,
             const EquippedWeaponPrimaryGripInput& primaryGripInput, bool primaryDetachEnabled, float dt);
 
-        // Position-only left-firing carry. The actual native right
-        // weapon-in-wand orientation is mirrored to the left wand, translated
-        // to the physical left firing point, and then the authored left wrist
-        // is published separately. Used by PrimaryOnly and VisualOnlySupport.
         bool solveLeftFiringWeaponCarry(RE::NiNode* weaponNode, float dt);
 
-        /*
-         * Support-release weapon return for the left carry: eases the last
-         * rendered two-hand pose into the wand-aimed pose in the physical
-         * firing-hand frame (see left_firing_position_only_math). Begun on
-         * "support released, primary held" under full weapon authority; a
-         * new support grip, part carry, hand switch, or inactive session
-         * cancels it. advanceSeconds=0 evaluates the current blend without
-         * advancing it (basis pre-writes).
-         */
         void beginLeftFiringSupportReleaseReturn(const char* reason);
         void clearLeftFiringSupportReleaseReturn(const char* reason);
         RE::NiTransform resolveLeftFiringSupportReleaseReturn(const RE::NiTransform& physicalHandWorld,
             const RE::NiTransform& positionOnlyWeaponWorld, float advanceSeconds);
 
-        // Left-carry owner for weapon identity changes: rebinds the damped
-        // follow frame to the new node and generation, or drops it when the
-        // equipped owner changed.
         void rebindCarryFramesToWeapon(RE::NiNode* currentWeaponNode, std::uint64_t targetWeaponGenerationKey,
             std::uint64_t currentEquippedWeaponOwnershipKey);
 
@@ -1502,12 +1103,6 @@ namespace rock
 
         void releaseFiringHandWeaponNodeOwnership(RE::NiNode* weaponNode);
 
-        /*
-         * Canonical right-hand firing seat. It retains authored wrist/position
-         * data and is mirrored only for left-hand presentation. Left weapon
-         * aim comes from the separate weapon-in-wand orientation below; the
-         * canonical wrist must never become weapon rotation authority again.
-         */
         void rememberRightFiringHandCanonicalFrame(std::uint64_t weaponInstanceContentKey);
         bool tryResolveRightWeaponAimInWand(const RE::NiNode* weaponNode, std::uint64_t weaponGenerationKey,
             std::uint64_t weaponOwnershipKey, RE::NiTransform& outWeaponInRightWand) const;
@@ -1536,10 +1131,6 @@ namespace rock
         bool tryComputeMirroredLeftFiringHandWeaponLocal(RE::NiTransform& outHandWeaponLocal,
             bool* outUsedAuthoredCanonical = nullptr, bool logDiagnostic = true) const;
 
-        // Hand frame composed from the wand and the cached natural
-        // bone-in-wand map (orientation only). Transient-free input for the
-        // equip-takeover seat conjugation; the damped weapon-offset drivers
-        // ride the draw/equip animation and must not feed it.
         bool tryResolveNaturalWandHandOrientationFrame(bool isLeft, RE::NiTransform& outHandWorld) const;
 
         void refreshAuthoredSupportRightMirror();
@@ -1570,13 +1161,6 @@ namespace rock
         [[nodiscard]] bool hasAuthoredSupportCarryPair() const noexcept;
         bool handoffAuthoredSupportCarry(bool releasingHandIsLeft);
 
-        /*
-         * Reattach validates the hand first and only then commits; a takeover
-         * by the non-firing hand flips the firing-hand role inside the commit
-         * (setFiringHand), reusing the SAME captured weapon-relative grip
-         * frames - the hands only choose who fires, the grip stays
-         * weapon-relative.
-         */
         bool tryReattachFiringGrip(bool handIsLeft, RE::NiNode* weaponNode,
             const WeaponInteractionContact& handWeaponContact, bool authoredProviderAuthorityActive,
             bool authoredAttachOnlyAuthorityActive);
@@ -1588,13 +1172,6 @@ namespace rock
             const WeaponInteractionContact& handWeaponContact, const RE::NiTransform& handTransform,
             bool handIsLeft) const;
 
-        /*
-         * Evaluates the firing-grip handoff/reattach zone for one free hand: its palm
-         * pivot against the lateral cylinders that start at the captured grip
-         * point. The lateral axis is the seated canonical right palm normal on
-         * the current weapon; without that canonical hold the zone fails
-         * closed. Records the overlay sample for that hand.
-         */
         bool tryBuildFiringGripZoneInput(RE::NiNode* weaponNode, std::uint64_t weaponGenerationKey,
             std::uint64_t weaponOwnershipKey, float reachGameUnits,
             firing_grip_reattach_zone_policy::ZoneInput& outInput) const;
@@ -1603,28 +1180,10 @@ namespace rock
         void updateFiringGripZoneIndicator(RE::NiNode* weaponNode, std::uint64_t weaponGenerationKey, bool handIsLeft,
             const firing_grip_reattach_zone_policy::ZoneResult& zone);
 
-        /*
-         * Firing-hand role transition. Clears role-tagged FRIK publications of
-         * the old hand and resets firing-hand transient state; callers own the
-         * grip-frame capture for the new hand.
-         */
         void setFiringHand(bool isLeft, const char* reason);
 
-        /*
-         * While the LEFT hand occupies the firing grip, ROCK owns the equipped
-         * weapon node end to end: FRIK's per-frame weapon glue is blocked
-         * (blockPrimaryWeaponNodeOwnership) and FRIK is asked to parent the
-         * node under LArm_Hand (setWeaponNodeParentHand, applied in its next
-         * skeleton pass) so the scene graph keeps the weapon riding the firing
-         * hand at every point in the frame (native fire/aim sampling included).
-         * Right-firing states keep today's FRIK-native ownership exactly.
-         * Idempotent; call after every state/role transition.
-         */
         void syncFiringHandWeaponNodeOwnership(RE::NiNode* weaponNode);
-        // The first weapon-node write of a frame engages the block at once, so
-        // FRIK's re-glue and weapon pass are skipped from that write on.
         void noteFrikWeaponNodeWrite();
-        // A one-hand recoil pose was written; recoil writes hold the block for a longer tail.
         void noteFrikRecoilWeaponNodeWrite();
         void engageFrikWeaponNodeWriteBlock();
         void releaseFrikWeaponNodeWriteBlock(const char* reason);
@@ -1636,10 +1195,6 @@ namespace rock
             const WeaponProviderPartAuthority& providerPartAuthority, bool firingGripProximityAuthorityEnabled,
             bool ambidextrousHandoffCaptureContext, RE::NiTransform* outCapturedHandWorld = nullptr);
 
-        // Per-finger surface solve for a freshly seated support grip: selects
-        // evidence triangles, solves the frozen-mesh finger pose, and
-        // publishes the resulting pose and full-hand local transforms into
-        // the grip.
         void solveSupportGripFingerPose(bool isLeft, RE::NiNode* weaponNode, const WeaponInteractionDecision& decision,
             const WeaponCollision& weaponCollision, const RE::NiTransform& handTransform,
             const RE::NiTransform& adjustedHandTransform, const RE::NiPoint3& gripWorldPoint, bool cachedTrianglesFound,
@@ -1671,14 +1226,7 @@ namespace rock
 
         void reconcileDeferredScopeHandAuthority(RE::NiNode* weaponNode);
 
-        /*
-         * recordRenderedWeaponWorld=false marks a basis pre-write: the
-         * left-firing feed-forward pose published so in-frame math has a
-         * real-space weapon frame. The state handler republishes the final
-         * pose afterwards, so a pre-write never counts as the rendered
-         * weapon that visual returns, the part-carry handoff, and the seat
-         * overlay start from.
-         */
+        // recordRenderedWeaponWorld=false for pre-writes so returns and handoffs ignore them.
         bool applyWeaponVisualAuthority(RE::NiNode* weaponNode, const RE::NiTransform& solvedWeaponWorld,
             std::uint64_t authorityGenerationKey = 0, bool notifyVisualIntentObserver = true,
             bool recordRenderedWeaponWorld = true,
@@ -1692,15 +1240,11 @@ namespace rock
             SupportInputBaselineKind kind) const;
         bool initializeDynamicSupportBaseline(RE::NiNode* weaponNode, bool supportHandIsLeft, const char* reason);
         void clearSupportInputBaselines(const char* site);
-        // Every clear goes through here so a dropped part-carry zero is logged with its site.
         void clearSupportInputBaseline(WeaponPartGrip& grip, const char* site);
         bool tryResolvePhysicalHandFrame(bool isLeft, RE::NiTransform& outHandWorld,
             RE::NiTransform& outDriverWorld) const;
 
         bool applyFiringHandLockedVisual(RE::NiNode* weaponNode, float dt, const RE::NiTransform* liveHandWorld);
-        // The firing seat every firing-hand placement presents: the captured
-        // seat, or its reverse one-handed melee grip (knife_reverse_grip).
-        // Returns true when reversed.
         bool presentedPrimaryHandWeaponLocal(RE::NiTransform& outSeat) const;
 
         bool applyPartGripLockedVisual(bool isLeft, RE::NiNode* weaponNode, float dt,
@@ -1754,23 +1298,9 @@ namespace rock
         void clearWeaponVisualReturn(const char* reason, bool logCancellation, bool restoreBlockers,
             bool preserveAuthoredPrimaryPose = false);
         void clearAllVisualReturns(const char* reason, bool logCancellation, bool restoreBlockers);
-        /*
-         * Weapon pose handoff blend. Arm at the grip transition; the solve
-         * that publishes next resolves its pose through the blend, which
-         * captures the residual against the last rendered pose on that first
-         * call and slerps it out over the shared equipped-weapon return
-         * timing. A residual inside the exact-handoff tolerance never blends.
-         */
         void armWeaponPoseHandoffBlend(const char* reason);
         [[nodiscard]] RE::NiTransform resolveWeaponPoseHandoffBlend(const RE::NiTransform& solvedWeaponWorld, float dt);
         void clearWeaponPoseHandoffBlend(const char* reason, bool logCancellation);
-        /*
-         * Firing-grip takeover blend (FiringHandoffBlendState). Arm after the
-         * firing role switches and before transitionToPrimaryOnly drops the
-         * support presentation it reads. A right receiving hand has no carry
-         * presenter on the promotion frame, so it holds the start pose then;
-         * native right carry is presented by ROCK until the blend completes.
-         */
         void armFiringHandoffBlend(RE::NiNode* weaponNode, bool receivingHandIsLeft);
         void holdRightFiringHandoffStart(RE::NiNode* weaponNode);
         bool presentNativeRightFiringHandoff(RE::NiNode* weaponNode);
@@ -1788,8 +1318,6 @@ namespace rock
             RE::NiNode* scopeCamera, const RE::NiTransform& nativeCameraWorld);
         bool captureNativeScopeOverlayCalibration(const RE::NiTransform& nativeCameraWorld,
             std::uint64_t currentWeaponGenerationKey);
-        // Every skeleton frame, before any scope write: see nativeRigRest
-        // and frikWidgetProvider.
         void observeNativeScopeRigRest();
         void synchronizeFrikScopeWidgetProvider();
         bool applyNativeScopeOverlayTarget(const RE::NiTransform& correctedCameraWorld,
@@ -1804,73 +1332,19 @@ namespace rock
         RE::NiTransform resolveLockedHandVisualTarget(const RE::NiTransform& targetWorld,
             const RE::NiTransform* liveHandWorld, float dt, LockedHandVisualLerpState& state);
 
-        /*
-         * ---- Partitioned member state ----
-         * Each implementation module (grip/*.cpp, scope/*.cpp,
-         * telemetry/*.cpp) owns one state struct below; GripSession is the
-         * only state every module shares. Genuinely cross-module values (the
-         * solved-weapon product, the native weapon-node baseline, outbound
-         * one-shot queues, the handling-settings snapshot) remain direct
-         * members at the end.
-         */
-
         static constexpr float TOUCH_TIMEOUT_SECONDS = 5.0f / 90.0f;
         static constexpr float ROTATION_BLEND_SPEED = 8.0f;
 
-        /*
-         * Core grip session: the manual-ownership state machine, the
-         * firing-hand role, the identity of the weapon the session is bound
-         * to, the support authority mode, and the monotonic capture
-         * sequences.
-         *
-         * Legal combinations:
-         * - Inactive: no grip authority anywhere; weaponNode and the identity
-         *   keys are stale bookkeeping and must be revalidated before use.
-         * - Touching: support hand hovers the weapon; no transform authority.
-         * - Gripping: firing grip and a support part grip are both occupied;
-         *   authorityMode selects the active two-hand solver flavor.
-         * - PartCarry: the firing grip is vacant and the weapon is carried by
-         *   one or two part grips; firingHandIsLeft still names the hand that
-         *   would re-take the firing grip.
-         * - PrimaryOnly: the firing grip alone is occupied. With the right
-         *   role the weapon transform stays native (FRIK); with the left role
-         *   ROCK owns the weapon node end to end (LeftFiringCarryState).
-         */
         struct GripSession
         {
             TwoHandedState state{ TwoHandedState::Inactive };
-
-            /*
-             * Physical hand that owns the firing grip when occupied. Seeded
-             * right (false) and reset to right whenever authority clears
-             * (weapon change, holster, drop, teardown). Flipped only through
-             * setFiringHand() from a hand-specific loose-weapon equip or the
-             * two takeover paths (free-hand firing-grip squeeze in PartCarry,
-             * support-grip promotion on firing-hand release); PhysicsInteraction
-             * and InputRemap read isFiringHandLeft() each frame to route input
-             * and ownership per role. Read only through the role predicates;
-             * written only by setFiringHand() and reset().
-             */
             bool firingHandIsLeft{ false };
-
             weapon_support_authority_policy::WeaponSupportAuthorityMode authorityMode{
                 weapon_support_authority_policy::WeaponSupportAuthorityMode::FullTwoHandedSolver
             };
-
-            // Weapon identity the session is bound to. The node is a
-            // non-owning identity witness for the currently published grip
-            // math; generation and ownership keys make later use fail closed
-            // when the weapon or equip changes.
             RE::NiNode* weaponNode{ nullptr };
             std::uint64_t weaponGenerationKey{ 0 };
             std::uint64_t equippedWeaponOwnershipKey{ 0 };
-
-            /*
-             * Monotonic capture sequences so API consumers can detect a
-             * re-grab of the same part without frame-edge callbacks. One
-             * counter for part grips (stamped per capture) and one for fresh
-             * firing-grip captures.
-             */
             std::uint64_t gripCaptureSequence{ 0 };
             std::uint64_t firingGripSequence{ 0 };
         };
@@ -1885,32 +1359,20 @@ namespace rock
         struct LeftFiringDampedFollowFrame
         {
             RE::NiTransform handInWandOrientation{};
-            // Non-owning identity witness only; compared, never dereferenced.
             RE::NiNode* weaponNodeIdentity{ nullptr };
             std::uint64_t weaponGenerationKey{ 0 };
             std::uint64_t weaponOwnershipKey{ 0 };
             bool valid{ false };
         };
 
-        // State owned by the FiringGrip module: the canonical right firing
-        // seat and its mirrors, published finger poses, authored primary
-        // presentation flags, natural hand-in-wand calibration, the captured
-        // firing-grip frames, persistent-carry bookkeeping, and the
-        // reattach-hover witness.
         struct FiringGripState
         {
             weapon_grip_transfer::HandGrip transferredPrimaryGrip{};
-            // Canonical right-hand firing hold, keyed by node identity,
-            // collision generation, and equipped ownership; see
-            // rememberRightFiringHandCanonicalFrame().
             RE::NiTransform rightCanonicalHandWeaponLocal{};
             RE::NiPoint3 rightCanonicalGripWeaponLocal{};
-            // Non-owning identity witness only; compared, never dereferenced.
             RE::NiNode* rightCanonicalWeaponNode{ nullptr };
             std::uint64_t rightCanonicalGenerationKey{ 0 };
             std::uint64_t rightCanonicalOwnershipKey{ 0 };
-            // A collision rebuild may rebind the seat only for known,
-            // unchanged instance content on the same node and ownership.
             std::uint64_t rightCanonicalInstanceContentKey{ 0 };
             std::uint64_t rightCanonicalCaptureSequence{ 0 };
             RightFiringCanonicalSource rightCanonicalSource{ RightFiringCanonicalSource::None };
@@ -1926,30 +1388,17 @@ namespace rock
             bool authoredFingerPosePublished{ false };
             bool authoredFingerPoseBlockEngaged{ false };
             bool authoredFingerPoseSuppressed{ false };
-            // Position-only authored presentation: ROCK owns the right
-            // firing-hand world (weapon-relative authored wrist) while the
-            // weapon keeps its native rotation. Cleared whenever the authored
-            // runtime skips a frame.
             bool authoredHandWorldActive{ false };
             bool authoredHandWorldRefreshed{ false };
-            // Left position-only carry owns the authored firing wrist
-            // separately from the mirrored native weapon orientation.
             bool leftHandWorldActive{ false };
             bool leftHandHoldingObjectForPose{ false };
             bool rightHandHoldingObjectForPose{ false };
 
-            /*
-             * Natural hand relations in the raw wand, used for opposite-hand
-             * grip mirroring. Refresh from the isolated physical hand while
-             * no visual authority is active. World-space weapon targets read
-             * the shared hand service directly, never a cached native offset.
-             */
             RE::NiTransform rightNaturalBoneInWand{};
             RE::NiTransform leftNaturalBoneInWand{};
             bool hasRightNaturalBoneInWand{ false };
             bool hasLeftNaturalBoneInWand{ false };
 
-            // Captured firing-grip frames on the current weapon.
             RE::NiPoint3 primaryGripLocal{};
             RE::NiTransform primaryHandWeaponLocal{};
             bool hasPrimaryHandWeaponLocal{ false };
@@ -1961,16 +1410,12 @@ namespace rock
             bool persistentCarryDetachArmed{ false };
             bool persistentCarryInputAcquisitionPending{ false };
 
-            // Per-frame hover state; only ever true in PartCarry (see getter).
             bool reattachHoverInsideZone{ false };
             bool reattachHoverHandIsLeft{ false };
-            // Per-frame indicator and overlay records; rebuilt every update().
             FiringGripReattachIndicatorFrame reattachIndicatorFrame{};
             FiringGripReattachZoneDebugSnapshot reattachDebugSnapshot{};
         };
 
-        // Activation and qualification belong to physical hands, independently
-        // of which hand currently occupies the firing grip or carries the gun.
         struct AuthoredSupportHandState
         {
             AuthoredSupportCapabilityState authoredCapability{};
@@ -1995,123 +1440,58 @@ namespace rock
             return _support.authoredHands[isLeft ? 0u : 1u];
         }
 
-        // Per-hand grips and acquisition state share one identity-bound pose pair.
         struct SupportGripState
         {
             std::array<WeaponPartGrip, 2> partGrips{};
             AuthoredSupportGripCandidate authoredCandidate{};
             std::array<AuthoredSupportHandState, 2> authoredHands{};
-
             DynamicSupportAcquisitionState dynamicAcquisition{};
-
-            // Separation between primary and support grips captured when the
-            // two-hand solve locks.
             float lockedGripSeparationWorld{ 0.0f };
-
             float rotationBlend{ 0.0f };
-
-            /*
-             * Whole frames spent in Gripping since the support grab was
-             * captured. Gates promotion/detach on a confirmed firing-grip
-             * release: a release that confirms while this is still fresh is
-             * the same gesture (or a grab-synchronized grip flicker) and is
-             * deferred.
-             */
         };
 
-        // State owned by the PartCarry module: which grip anchors the
-        // detached carry and the captured carry contracts.
         struct PartCarryState
         {
-            /*
-             * Which active part grip anchors the part-carry solve. The older
-             * grip carries the weapon (translation pivot); the newer grip
-             * aims it.
-             */
             bool pivotIsLeft{ true };
-
-            // Captured when PartCarry begins so a later provider/config
-            // snapshot cannot silently change which detach contract owns the
-            // live carry.
             immersive_weapon_policy::DetachAuthority detachAuthority{ immersive_weapon_policy::DetachAuthority::None };
-
             float gripSeparationWorld{ 0.0f };
-
-            // Diagnostic: the solve path last used, logged when it changes
-            // (a calibrated carry falling to an uncalibrated path is the reset).
             const char* lastSolveSource{ nullptr };
             bool lastSolvePivotIsLeft{ false };
-            // Diagnostic: the pivot driver in its controller wand at
-            // calibration and last frame, to see the driver move off the controller.
             RE::NiTransform driverInWandAtCalibration{};
             RE::NiTransform lastDriverInWand{};
             bool driverInWandValid{ false };
         };
 
-        /*
-         * FRIK API v2.3 weapon-node ownership. While ROCK writes the primary
-         * weapon node (two-hand authority, part carry, left carry, return
-         * blends, the authored primary alignment, the one-hand recoil) FRIK's
-         * own weapon pass, which runs after ROCK's AfterArmSolve callback,
-         * must write nothing to it; blockPrimaryWeaponNodeOwnership is a pure
-         * write block since v2.3. The left-carry parent request is separate
-         * (LeftFiringCarryState).
-         */
         struct FrikWeaponNodeOwnershipState
         {
             bool writeBlockEngaged{ false };
-            // applyWeaponVisualAuthority wrote the node this frame.
             bool writtenThisFrame{ false };
-            // Frames since the last write. The block is a state, not a
-            // per-frame flag: every engage edge runs FRIK's reposition reset
-            // and every release edge lets FRIK re-apply its offset local, so
-            // it is held for a window after the last write.
             std::uint32_t framesSinceWrite{ 0xFFFFFFFFu };
-            // The one-hand recoil pose was written this frame, and seconds since its last write.
             bool recoilWrittenThisFrame{ false };
             float secondsSinceRecoilWrite{ weapon_node_write_block_policy::kNeverWrittenSeconds };
-            // Why the block was held at the end of the last ROCK frame; a tail
-            // is logged once per episode when it holds without a predicate.
             weapon_node_write_block_policy::HoldReason lastHoldReason{
                 weapon_node_write_block_policy::HoldReason::None
             };
-            // The equipped weapon the write tails belong to; a change ends them.
             std::uint64_t ownershipKey{ 0 };
-            // The two-handed grip as last reported to FRIK (setOffHandGripping).
             bool gripReported{ false };
             bool gripReportedSupportIsLeft{ false };
             std::uint64_t gripReportedWeaponKey{ 0 };
         };
 
-        // State owned by the LeftFiringCarry module: FRIK weapon-node
-        // ownership blocking and the LArm_Hand parent request.
         struct LeftFiringCarryState
         {
-            // FRIK weapon-node write block + parent-hand request bookkeeping
-            // for left-firing carry; see syncFiringHandWeaponNodeOwnership().
-            // FRIK applies the parent request in its next skeleton pass.
             bool weaponNodeOwnershipBlockEngaged{ false };
             bool weaponNodeReparented{ false };
-            // The check that last refused the carry frames (a string literal), for the clear warning.
             const char* framesFailure{ "none" };
-
-            // Support-release weapon return: the last rendered two-hand pose
-            // in the physical firing-hand frame, eased into the wand-aimed
-            // pose over the shared equipped-weapon return timing.
             hand_visual_lerp_math::VisualReturnTransition<RE::NiTransform> supportReleaseReturn{};
         };
 
-        // The recoil controller shares TwoHandedGrip's skeleton lifetime. It
-        // retains values/identity witnesses only, never transient engine nodes.
         struct WeaponRecoilState
         {
             RE::NiTransform worldDelta{};
             RE::NiTransform carrierLocalDelta{};
             bool carrierLocalDeltaValid = false;
             weapon_recoil_policy::SampleTicket ticket{};
-            // Current equipped identity also covers native carry without a
-            // manual grip session. The callback sees the previous frame's
-            // identity; consumption compares against the current frame.
             weapon_recoil_policy::SampleIdentity equippedIdentity{};
             weapon_recoil_policy::WeaponEvidence weaponEvidence{};
             RE::NiTransform rightWeaponBase{};
@@ -2124,33 +1504,22 @@ namespace rock
             bool rightNeedsNeutralFrame{ false };
             bool controlledKickActive{ false };
             bool controllerRegistered{ false };
-            // Only actual FRIK hand kicks inhibit raw-hand calibration; owned
-            // carry incorporates its sample into the published seat instead.
             std::uint64_t nativeKickSequence{ 0 };
         };
 
-        // State owned by the HandVisualTransitions module: hand and weapon
-        // visual return transitions, published-world witnesses, and the
-        // collision-presentation frame tags.
         struct HandVisualTransitionState
         {
             std::array<ReturningHandVisualState, 2> returningHands{};
             std::array<RE::NiTransform, 2> lastPublishedHandWorld{};
             std::array<bool, 2> hasLastPublishedHandWorld{};
-            // Per physical hand (left index 0, right index 1). A collision
-            // target survives only through the render interval that follows
-            // post-solve.
+            // 0 = left, 1 = right.
             std::array<bool, 2> weaponCollisionHandAuthorityLive{};
             bool weaponFilteringHandAuthorityLive = false;
-            // Captured before those tags are cleared. Because ROCK runs after
-            // FRIK, this identifies current root/weapon poses that already
-            // include the previous render interval's collision presentation.
             std::array<bool, 2> weaponCollisionHandPresentationFromPreviousFrame{};
             ReturningWeaponVisualState returningWeapon{};
             WeaponPoseHandoffBlendState weaponHandoff{};
             FiringHandoffBlendState firingHandoff{};
             RE::NiTransform lastRenderedWeaponWorld{};
-            // Frame of that record: FRIK-native carry leaves it unrefreshed.
             std::uint64_t lastRenderedWeaponFrame{ 0 };
             bool hasLastRenderedWeaponWorld{ false };
             LockedHandVisualLerpState primaryHandLerp{};
@@ -2158,43 +1527,19 @@ namespace rock
             WeaponVisualIntentObserver weaponIntentObserver{ nullptr };
         };
 
-        // State owned by the scope modules (NativeScopePresentation and
-        // ScopeSafeHandFrames): scope-safe hand frames, ScopeMenu edges, the
-        // native scope request witness, transition traces, deferred hand
-        // authority clears, the resolved sight anchor, and the camera/overlay
-        // calibration.
         struct ScopePresentationState
         {
             std::array<ScopeSafeHandFrameState, 2> safeHandFrames{};
-            // Frame-scoped hFRIK/controller drivers captured by
-            // PhysicsInteraction before ROCK publishes any hand visuals.
             std::array<EquippedWeaponScopeHandDriverFrame, 2> currentHandDriverFrames{};
             bool menuOpenThisFrame{ false };
-            // True only for the first visible frame after ScopeMenu. Role
-            // clears on this edge use the same deferred transaction as
-            // hidden-frame clears so a same-frame handoff can publish its
-            // replacement first.
             bool menuClosedThisFrame{ false };
-            // Presentation inputs.
             bool nativeRequestStateValid{ false };
             bool nativeRequestActive{ false };
             bool manualActivationRequested{ false };
-            // Latched across a manual grip session after its first scoped
-            // frame so ScopeMenu presentation edges cannot reselect the
-            // weapon-solver basis.
             bool driverFrameAuthorityActive{ false };
-            // Per physical hand (left index 0, right index 1). Clears
-            // requested while hFRIK's root is collapsed remain role-specific
-            // so scope exit never tears down authority that the current
-            // weapon state still owns.
             std::array<scope_safe_hand_frame_math::HandAuthorityRoleMask, 2> deferredHandAuthorityClears{};
             std::array<scope_safe_hand_frame_math::HandAuthorityRoleMask, 2> handAuthorityPublishedThisFrame{};
 
-            // Generation-bound resolved anchor. Generated sight evidence
-            // remains preferred; malformed/missing optics use the current
-            // firing-grip origin plus the configured Weapon-local offset. The
-            // pointer is an identity witness only and is never dereferenced
-            // from this cache.
             RE::NiNode* anchorWeaponNode{ nullptr };
             std::uint64_t anchorGenerationKey{ 0 };
             std::uint64_t anchorOwnershipKey{ 0 };
@@ -2211,14 +1556,6 @@ namespace rock
             std::uint64_t rejectedRigidFrameGeneration{ 0 };
             NativeScopeOverlayCalibrationState overlayCalibration{};
 
-            /*
-             * The scope rig's native rest on the wand chain: ScopeParent's
-             * local under primaryUIAttachNode and the camera's local scale
-             * under primaryWeaponOffsetNOde. Observed once per rig, before
-             * ROCK writes either node, so the overlay calibrates against the
-             * live wand chain wherever FRIK hangs the rig (a left-held weapon
-             * carries it), without needing an earlier right-hand scope.
-             */
             struct
             {
                 const RE::NiNode* scopeParentIdentity{ nullptr };
@@ -2227,13 +1564,7 @@ namespace rock
                 float cameraScale{ 1.0f };
                 bool valid{ false };
             } nativeRigRest{};
-            /*
-             * ROCK's registration as a FRIK scope provider declaring
-             * PlacesScopeWidget (FRIK API v2.4), held while immersive scopes
-             * place the widget. FRIK then hangs ScopeParent under the holding
-             * hand's wand during a left-hand carry: under the first-person
-             * skeleton the widget is not drawn and the scope view is black.
-             */
+            // PlacesScopeWidget (FRIK v2.4): keeps ScopeParent on the wand in left carry so the widget renders.
             enum class FrikWidgetProvider : std::uint8_t
             {
                 Unregistered,
@@ -2241,16 +1572,13 @@ namespace rock
                 Unavailable
             };
             FrikWidgetProvider frikWidgetProvider{ FrikWidgetProvider::Unregistered };
-            // Equipment index 1's held scope owns the camera and overlay;
-            // index 0's presentation stands down meanwhile.
             NativeScopeRigidFrameState secondaryCamera{};
             bool secondaryOwnsPresentation{ false };
         };
 
-        // Value-only equipped identity, independent of the grab-session state.
         std::uint64_t _confirmedEquippedOwnershipKey{ 0 };
         std::uint64_t _confirmedEquippedGripGenerationKey{ 0 };
-        bool _equippedGripAcquisitionPending{ false }; // Frame input from the transfer coordinator.
+        bool _equippedGripAcquisitionPending{ false };
         GripSession _session{};
         FiringGripState _firing{};
         SupportGripState _support{};
@@ -2258,8 +1586,6 @@ namespace rock
         LeftFiringCarryState _leftCarry{};
         FrikWeaponNodeOwnershipState _frikWeaponNode{};
         WeaponRecoilState _recoil{};
-        // Non-owning sibling service. PhysicsInteraction declares the surface
-        // runtime first, so our recoil registration ends before it is destroyed.
         const DynamicWeaponCollisionRuntime* _surfaceSupportRuntime{ nullptr };
         RE::NiTransform _retainedWeaponWorld{};
         HandVisualTransitionState _visuals{};
@@ -2273,61 +1599,30 @@ namespace rock
             bool isLeft{ false };
             bool armed{ false };
             bool active{ false };
-            // The consumer's pending draw, and where it last showed the
-            // weapon: an offset from the hand's firing aim (scale 1).
             std::uint64_t owner{ 0 };
             std::uint64_t commandId{ 0 };
             std::uint64_t reportedFrame{ 0 };
             RE::NiTransform reportedInAim{};
             bool reported{ false };
-            // Latched when the blend starts: it starts from the report.
             bool fromReport{ false };
         };
 
         DrawPresentationBlend _drawPresentation{};
         ScopePresentationState _scope{};
-        // Numbers the one-line grip failure warnings within a session.
         std::uint64_t _gripFailureIncidentSequence{ 0 };
 
-        // ---- Shared cross-module members ----
-
-        // Reused one-shot solve storage. It owns no engine pointers and keeps
-        // bounded vector/BVH capacity across re-grabs without polluting the
-        // per-frame WeaponPartGrip state.
         std::unique_ptr<FingerPoseSolveScratch> _fingerPoseSolveScratch;
-
-        /*
-         * Elapsed time the support hand has been off the weapon while in the
-         * Touching state. An elapsed contract (the historical 5-frame window
-         * at the 90 Hz tuning baseline), rate-independent in seconds.
-         */
         float _touchAbsentSeconds{ 0.0f };
-
-        // Rate limiter shared by the support/part-carry diagnostics.
         int _gripLogCounter{ 0 };
-
-        // Solved-weapon product of the active carry program, consumed by
-        // every module and the debug snapshots.
         RE::NiTransform _lastSolvedWeaponTransform{};
         bool _hasSolvedWeaponTransform{ false };
-
-        // Native local transform of the weapon node captured before ROCK's
-        // first write, restored when manual ownership ends.
         RE::NiTransform _weaponNodeLocalBaseline{};
         bool _hasWeaponNodeLocalBaseline{ false };
-
-        // Outbound one-shot queues consumed by PhysicsInteraction each frame.
         EquippedWeaponManualDropRequest _equippedWeaponDropRequest{};
         TwoHandedGripHapticEvents _hapticEvents{};
-
-        // Refused last-carrier releases: rebuilt every update() and returned
-        // in the update result. The logged flags (index 0 right, 1 left)
-        // mark one open-hand episode and clear when that hand's logical grip
-        // closes again.
         EquippedWeaponGripReleaseRetention _gripReleaseRetained{};
+        // 0 = right, 1 = left.
         std::array<bool, 2> _gripReleaseRetainedLogged{};
-
-        // Per-update snapshot of the configured handling settings.
         EquippedWeaponHandlingSettings _handlingSettings{};
     };
 

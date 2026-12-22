@@ -1,21 +1,4 @@
-// ROCK plugin entry point and frame scheduler.
-//
-// F4SE loads ROCK through F4SEPlugin_Query and F4SEPlugin_Load (end of this
-// file). Load installs the native safety and presentation hooks. GameLoaded
-// binds FRIK's API v2, loads the configuration and registers ROCK's FRIK frame
-// callbacks. From then on ROCK runs inside FRIK's frame, one handler per phase:
-//
-//   FrameBegin           housekeeping, config reload, PhysicsInteraction creation
-//   NativeGraphOutput    authored weapon grip capture
-//   AfterArmSolve        ROCK's tick: provider callbacks around PhysicsInteraction::update
-//   AfterWeaponPosition  weapon presentation after FRIK's weapon pass
-//   AfterWorldFinal      rendered-pose capture and publication
-//   FrameEnd             a tick without physics when the skeleton phases did not run
-//
-// One PhysicsInteraction exists per FRIK skeleton. It is created after FRIK's
-// kSkeletonReady and destroyed on kSkeletonDestroying or a new game session.
-// Those messages can arrive off the frame thread; their teardown then waits
-// for the next FrameBegin so the game thread never loses it mid-frame.
+// ROCK plugin entry point and FRIK frame scheduler.
 
 #include <array>
 #include <atomic>
@@ -90,36 +73,19 @@ namespace
 {
     using namespace rock;
 
-    // -----------------------------------------------------------------------
-    // Plugin state (game thread unless noted)
-    // -----------------------------------------------------------------------
-
     const F4SE::MessagingInterface* s_messaging = nullptr;
 
     PhysicsInteraction* s_physicsInteraction = nullptr;
-    // Main-thread, same-session grip values survive PhysicsInteraction's
-    // skeleton lifetime. No scene node, body or reference handle crosses it.
     EquippedWeaponTransitionCoordinator::PendingGrip s_equippedWeaponContinuity{};
     bool s_physicsPublished = false;
 
     bool s_frikAvailable = false;
-    /*
-     * ROCK handled kSkeletonReady for FRIK's current skeleton. FRIK broadcasts
-     * it after that skeleton's first world final, so on that first frame
-     * AfterArmSolve is skipped and FrameEnd ticks without physics.
-     */
     bool s_frikSkeletonAnnounced = false;
 
     bool s_pluginLoaded = false;
     std::atomic<std::uint32_t> s_providerGeneration{ 1 };
     std::atomic<std::uint32_t> s_skeletonGeneration{ 1 };
-    // Set by FRIK's kSkeletonReady; consumed by the next frame whose skeleton,
-    // world and menu state allow creating PhysicsInteraction.
     bool s_physicsCreationRequested = false;
-
-    // -----------------------------------------------------------------------
-    // PhysicsInteraction lifecycle
-    // -----------------------------------------------------------------------
 
     struct PlayerPhysicsWorlds
     {
@@ -150,15 +116,12 @@ namespace
         };
     }
 
-    // Advances a provider or skeleton generation, skipping 0 (0 means "none").
     std::uint32_t bumpGeneration(std::atomic<std::uint32_t>& generation)
     {
         const auto next = generation.fetch_add(1, std::memory_order_acq_rel) + 1;
         return next == 0 ? generation.fetch_add(1, std::memory_order_acq_rel) + 1 : next;
     }
 
-    // Enables the physics hooks and hands the instance to the provider API once
-    // its (possibly lazy) initialization has succeeded. Runs every frame until then.
     void publishPhysicsInteractionIfReady()
     {
         if (!s_physicsInteraction || !s_physicsInteraction->isInitialized() || s_physicsPublished) {
@@ -193,8 +156,6 @@ namespace
 
     void ensurePhysicsInteractionForReadySkeleton(const runtime_state::RuntimeFrameSnapshot& runtime)
     {
-        // Creation is event-driven by FRIK's kSkeletonReady. A creation dropped
-        // for a skeleton FRIK still announces is re-requested here.
         if (!s_physicsInteraction && s_frikSkeletonAnnounced) {
             s_physicsCreationRequested = true;
         }
@@ -244,15 +205,11 @@ namespace
 
         native_secondary_presentation::reset();
 
-        // Every hand world claim belongs to an owner inside PhysicsInteraction;
-        // none may outlive it in FRIK.
         frik_hand_world_authority::clearAllClaims();
 
         logger::info("ROCK: PhysicsInteraction destroyed.");
     }
 
-    // Returns every input gate ROCK drives to "no ROCK": used whenever the
-    // plugin, FRIK or the skeleton is unavailable for this frame.
     void clearUnavailableRuntimeInputState()
     {
         weapon_transition_animation_acceleration::cancel("rock-runtime-unavailable");
@@ -276,22 +233,7 @@ namespace
         input_remap_runtime::publishWeaponTriggerRouting();
     }
 
-    // -----------------------------------------------------------------------
-    // Teardown messages that arrive off the frame thread
-    // -----------------------------------------------------------------------
-
-    /*
-     * Session and skeleton teardown arrive as F4SE messages, not always on the
-     * game thread. A session load (kPostLoadGame / kNewGame) is delivered on
-     * the thread that finished the load while the game thread keeps running
-     * frames, and FRIK's session handler broadcasts kSkeletonDestroying from
-     * that same thread (found in FRIK's Tracy captures, FRIK engineering
-     * backlog). Both tear down PhysicsInteraction, which the game thread uses
-     * mid-frame. So they run only on ROCK's frame thread, the one FRIK's
-     * FrameBegin runs on: at once when the message arrives there, otherwise at
-     * the next FrameBegin. A message handled on the frame thread first runs
-     * whatever is pending, so the teardowns keep the order they arrived in.
-     */
+    // F4SE/FRIK session and skeleton messages can arrive off the frame thread; defer to FrameBegin.
     enum class PendingLifecycleEvent : std::uint8_t
     {
         SessionReset,
@@ -299,8 +241,6 @@ namespace
         SkeletonReady,
     };
 
-    // Bounded FIFO queue of off-thread lifecycle events replayed in exact arrival
-    // order on the frame thread, preserving sequences like Destroying -> Ready -> Destroying.
     std::mutex s_pendingLifecycleMutex;
     std::vector<PendingLifecycleEvent> s_pendingLifecycleEvents;
 
@@ -355,7 +295,6 @@ namespace
                 api::core::LifecycleReason::SkeletonDestroying);
         }
         destroyPhysicsInteraction(api::core::LifecycleReason::SkeletonDestroying);
-        // FRIK runs no skeleton phase without a skeleton: drop the input state now.
         clearUnavailableRuntimeInputState();
     }
 
@@ -383,7 +322,6 @@ namespace
         }
     }
 
-    // Frame thread only. Runs deferred lifecycle events in the exact order they arrived.
     void runPendingLifecycle()
     {
         std::vector<PendingLifecycleEvent> pending;
@@ -413,15 +351,6 @@ namespace
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Per-frame work
-    // -----------------------------------------------------------------------
-
-    /*
-     * Per-frame housekeeping that runs with or without a FRIK skeleton
-     * (FRIK's FrameBegin phase): config reload, INI enforcement, runtime
-     * state, input gating and the physics creation gate.
-     */
     void prepareRuntimeFrame()
     {
         performance_profiler::ScopedTimer runtimeTimer(performance_profiler::Scope::RuntimePreparation);
@@ -483,28 +412,16 @@ namespace
         ensurePhysicsInteractionForReadySkeleton(runtime);
     }
 
-    // ROCK's interaction update proper; only meaningful with a skeleton.
     void updatePhysicsInteractionFrame()
     {
         if (!s_pluginLoaded || !s_frikAvailable || !s_physicsInteraction) {
             return;
         }
-        /*
-         * Native menu/equip animation work completed earlier in this game
-         * frame. Reconcile the exact equipped instance first so authored
-         * grip and collision never consume a stale hidden Weapon graph.
-         */
         {
             performance_profiler::ScopedTimer timer(performance_profiler::Scope::WeaponEquipTransition);
             s_physicsInteraction->updateEquippedWeaponTransition();
-            // In menus, publish the held hand where FRIK still solves it this frame.
             s_physicsInteraction->holdEquippedWeaponInMenu();
         }
-        /*
-         * Reconstruct the Bethesda-authored primary grip before ROCK's
-         * collision/probe/grip pass so every weapon-relative subsystem sees
-         * the same corrected frame that will be rendered.
-         */
         {
             performance_profiler::ScopedTimer timer(performance_profiler::Scope::AuthoredPrimaryGrip);
             s_physicsInteraction->updateAuthoredPrimaryFiringGrip();
@@ -521,7 +438,6 @@ namespace
         }
     }
 
-    // Never-zero ROCK frame sequence; zero is reserved for "no frame yet".
     std::uint64_t s_schedulerSequence = 0;
 
     [[nodiscard]] std::uint64_t nextFrameSequence(const std::uint64_t current) noexcept
@@ -530,25 +446,8 @@ namespace
         return next == 0 ? 1 : next;
     }
 
-    // -----------------------------------------------------------------------
-    // Immersive (button-held) scopes: native scope hooks
-    //
-    // With immersive scopes on, the scope opens while the firing hand holds the
-    // scope button instead of when the head enters the game's scope cone. ROCK
-    // wraps the native scope state transition at its geometry decision call
-    // site, feeds it the button level, and drives the transition itself when
-    // no native callback will come (a scope on the second weapon).
-    // -----------------------------------------------------------------------
-
     using NativeScopeStateTransitionFunc = void (*)(RE::PlayerCharacter*, bool);
     NativeScopeStateTransitionFunc s_originalNativeScopeStateTransition = nullptr;
-    /*
-     * The native scope geometry decision site is shared ground: a scope mod
-     * can gate activation there too. ROCK claims it only while immersive
-     * scopes are on, since with them off the wrapper would only pass the
-     * native verdict through. The claim waits for the config, is retried
-     * when the setting turns on, and is never handed back.
-     */
     enum class NativeScopeGeometryHook : std::uint8_t
     {
         Unclaimed,
@@ -564,9 +463,6 @@ namespace
     std::uintptr_t s_manualScopeConfiguredWorldScope = 0;
     std::uint64_t s_manualScopeConfigureFailureLoggedGeneration = 0;
 
-    // Points the native world-scope singleton (WSScope) at the held weapon's
-    // scope overlay. Verifies the configure function's entry bytes once and the
-    // singleton's vtable on every call; skips the call when nothing changed.
     bool configureNativeWorldScopeForManualTarget(const std::uint64_t weaponGenerationKey,
         const std::uint32_t overlayIndex)
     {
@@ -620,11 +516,7 @@ namespace
             return false;
         }
 
-        // The housing depends only on the singleton and the overlay. The weapon
-        // key changes mid-hold when the colliders arrive after a scope opened at
-        // equip; reconfiguring the active WSScope then would rebuild its housing
-        // under the renderer. Any hold end clears this cache (see
-        // driveManualScopeTransitionFallback), so a new weapon still configures.
+        // Skip reconfiguring an active WSScope when only the weapon key updates (colliders arriving mid-hold).
         if (s_manualScopeConfiguredWeaponGeneration != 0 && s_manualScopeConfiguredOverlayIndex == overlayIndex &&
             s_manualScopeConfiguredWorldScope == worldScope) {
             s_manualScopeConfiguredWeaponGeneration = weaponGenerationKey;
@@ -643,8 +535,6 @@ namespace
         return true;
     }
 
-    // Replaces the native scope-cone verdict with the scope button level while
-    // immersive scopes are on (and no reload or menu forces the native state).
     bool onNativeScopeGeometryDecision(RE::PlayerCharacter* player, const bool nativeGeometryDecision)
     {
         bool finalGeometryDecision = nativeGeometryDecision;
@@ -654,11 +544,6 @@ namespace
                                              rock::offsets::kPlayerCharacter_NativeScopeFlags, nativeScopeFlags) &&
             (nativeScopeFlags & rock::offsets::kPlayerCharacter_NativeScopeForceDecisionMask) != 0;
         if (g_rockConfig.rockEnableImmersiveScopes && !nativeForceDecision && s_pluginLoaded && s_frikAvailable) {
-            // The native geometry callback remains installed only as the
-            // verified transition boundary. ROCK deliberately discards its
-            // cone result and feeds the held firing-hand button level instead.
-            // Native admission also holds for a scope on index 1 alone; a
-            // held slot then opens only if it offers one itself.
             const auto slot = input_remap_runtime::manualScopeSlot();
             const bool secondaryScope = s_physicsInteraction && s_physicsInteraction->isScopeEligible(1);
             finalGeometryDecision =
@@ -669,26 +554,15 @@ namespace
         if (s_originalNativeScopeStateTransition) {
             s_originalNativeScopeStateTransition(player, finalGeometryDecision);
         }
-        /*
-         * AL feeds only ROCK's patched post-call TEST below; the original
-         * transition is void and already received finalGeometryDecision.
-         * Button-only activation must skip Bethesda's cone-derived approach
-         * fade both while held and while idle, otherwise the cone would still
-         * darken the view despite no longer owning scope activation.
-         */
+        // Patched post-call TEST AL,AL skips Bethesda's cone approach-fade when button-driven.
         return buttonDecisionApplied ? true : finalGeometryDecision;
     }
 
-    // Calls the native scope transition directly and, on each hold edge, logs
-    // whether the aiming setter it depends on is still the native one.
     void applyManualScopeTransition(RE::PlayerCharacter* player, bool requested)
     {
         if (!s_originalNativeScopeStateTransition) {
             return;
         }
-        // One observation per hold edge. The renderer can open even if the
-        // aiming setter returns early or another plugin replaces its vtable
-        // entry; distinguish these before changing native UI ownership.
         const bool trace = requested != s_manualScopeDirectTransitionActive;
         std::uint32_t gunBefore = 0;
         std::uintptr_t aimingVtable = 0;
@@ -698,15 +572,13 @@ namespace
         bool nativeEntryIntact = false;
         if (trace) {
             gunBefore = f4vr::getNativeGunState(player);
-            // Player constructor 0x140EED807 writes ActorState +0x128;
-            // scope transition 0x140EFAA8F calls its vtable slot +0x130.
+            // Player ctor 0x140EED807 writes ActorState +0x128; scope transition 0x140EFAA8F calls vtable +0x130.
             if (native_memory::tryReadField(player, 0x128, aimingVtable) && aimingVtable != 0) {
                 readStage = 1;
                 if (native_memory::tryReadField(reinterpret_cast<const void*>(aimingVtable), 0x130, aimingTarget)) {
                     readStage = 2;
                 }
             }
-            // An unchanged vtable target does not exclude an inline detour.
             constexpr std::array<std::uint8_t, 15> nativePrefix{ 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24,
                 0x18, 0x57, 0x48, 0x83, 0xEC, 0x30 };
             std::array<std::uint8_t, nativePrefix.size()> actualPrefix{};
@@ -725,9 +597,6 @@ namespace
         }
     }
 
-    // Runs after ROCK's input classification each tick. Opens or closes the
-    // scope for the held slot when the native path will not: always for slot 1,
-    // and for slot 0 when its scope target asks for a direct transition.
     void driveManualScopeTransitionFallback()
     {
         if (!s_originalNativeScopeStateTransition) {
@@ -741,7 +610,6 @@ namespace
                 nativeScopeFlags) &&
             (nativeScopeFlags & rock::offsets::kPlayerCharacter_NativeScopeForceDecisionMask) != 0;
         if (nativeForceDecision) {
-            // Reload/menu transitions temporarily own the native scope state.
             return;
         }
 
@@ -751,8 +619,6 @@ namespace
         const auto slot = input_remap_runtime::manualScopeSlot();
         float secondaryMagnification = 0.0f;
         const bool ready = s_pluginLoaded && s_frikAvailable && s_physicsInteraction;
-        // Index 1 has no native scope state of its own: ROCK always drives
-        // its transition, and the native overlay/zoom readers take its ZOOM.
         const bool targetAvailable = ready &&
             (slot == 1 ? s_physicsInteraction->tryGetSecondaryScopeTarget(targetWeaponGenerationKey, targetOverlayIndex,
                              secondaryMagnification)
@@ -765,13 +631,6 @@ namespace
         native_scope_data::setSecondaryTarget(requested && slot == 1, targetOverlayIndex, secondaryMagnification);
 
         if (requested && directTransitionRequired) {
-            /*
-             * The native scope update precedes ROCK's input classification
-             * and current sight-anchor publication. Drive its same transition
-             * after those are ready so a new hold can begin in this frame.
-             * The native admission hooks then preserve geometry and open
-             * ScopeMenu for this verified target on the normal native path.
-             */
             applyManualScopeTransition(player, true);
             if (!s_manualScopeDirectTransitionActive) {
                 ROCK_LOG_DEBUG(Input, "Manual scope direct transition engaged for explicit scope target");
@@ -786,8 +645,6 @@ namespace
         }
         s_manualScopeDirectTransitionActive = false;
         if (!requested) {
-            // Native equip/menu work can reconfigure the same singleton even
-            // when the next hold uses the same generated weapon identity.
             s_manualScopeConfiguredWeaponGeneration = 0;
             s_manualScopeConfiguredOverlayIndex = 0;
             s_manualScopeConfiguredWorldScope = 0;
@@ -796,10 +653,7 @@ namespace
 
     bool isManualScopeEligibleForNative(const void* weaponIdentity, const void* instanceIdentity) noexcept
     {
-        // HasScope describes the equipped optic even before activation. If
-        // this follows the button, Bethesda's ordinary aiming path can set
-        // gun state 6 first; the later held transition then returns early
-        // without opening ScopeMenu. The geometry decision owns the button.
+        // Must reflect optic presence, not button state; otherwise native aim sets gun state 6 and skips ScopeMenu.
         if (!g_rockConfig.rockEnableImmersiveScopes || !weaponIdentity || !s_pluginLoaded || !s_frikAvailable ||
             !s_physicsInteraction) {
             return false;
@@ -807,15 +661,12 @@ namespace
         std::uint64_t generation = 0;
         std::uint32_t overlay = 0;
         bool direct = false;
-        // Stable like index 0's: a scope on index 1 admits the native scope
-        // path whatever index 0 carries (the button decision picks the slot).
         return (s_physicsInteraction->tryGetManualScopePresentationTarget(generation, overlay, direct, weaponIdentity,
                     instanceIdentity) &&
                    direct) ||
             s_physicsInteraction->isScopeEligible(1);
     }
 
-    // Name of the loaded module containing an address, for the log; empty when none.
     std::string moduleNameAtAddress(const std::uintptr_t address)
     {
         HMODULE module = nullptr;
@@ -834,17 +685,12 @@ namespace
         return slash == std::string::npos ? full : full.substr(slash + 1);
     }
 
-    // Installed at Load; inert until reconcileNativeScopeGeometryOwnership enables it.
     bool installNativeScopeDataHooks()
     {
-        // Off until the geometry decision site is claimed: these hooks pass
-        // the native behaviour through while disabled.
         native_scope_data::setEnabled(false);
         return native_scope_data::install(&isManualScopeEligibleForNative);
     }
 
-    // Hooks the geometry decision call and repoints the fade test after it.
-    // Verifies both sites first; refuses when another mod already holds the call.
     bool claimNativeScopeGeometryDecision()
     {
         REL::Relocation<std::uintptr_t> callSite{ REL::Offset(rock::offsets::kHookSite_NativeScopeGeometryDecision) };
@@ -857,7 +703,6 @@ namespace
             return false;
         }
 
-        // The native transition, or another plugin's detour, which the hook calls through.
         const auto relativeTarget = *reinterpret_cast<const std::int32_t*>(callBytes + 1);
         const auto decodedTarget = callSiteAddress + 5u + relativeTarget;
         const auto expectedTarget = REL::Offset(rock::offsets::kFunc_NativeScopeStateTransition).address();
@@ -893,12 +738,6 @@ namespace
             return false;
         }
 
-        /*
-         * The caller uses its pre-hook BL value for the adjacent approach-fade
-         * branch. Our wrapper returns true in AL while ROCK owns the decision
-         * so native cone-derived approach fade cannot survive as a second path.
-         * Point the existing two-byte TEST at that explicit result.
-         */
         constexpr std::array<std::uint8_t, 2> kRockDecisionTest{ 0x84, 0xC0 }; // TEST AL,AL
         REL::safe_write(postDecisionTestAddress, kRockDecisionTest.data(), kRockDecisionTest.size());
 
@@ -907,12 +746,6 @@ namespace
         return true;
     }
 
-    /*
-     * Runs once the config is loaded and after every reload. Claims the
-     * geometry decision site the first time immersive scopes are on; when the
-     * claim fails, the setting is forced off for the session so every reader
-     * of it agrees with the hooks that are actually in place.
-     */
     void reconcileNativeScopeGeometryOwnership()
     {
         if (g_rockConfig.rockEnableImmersiveScopes && s_nativeScopeGeometryHook == NativeScopeGeometryHook::Unclaimed) {
@@ -939,26 +772,9 @@ namespace
         native_scope_data::setEnabled(g_rockConfig.rockEnableImmersiveScopes);
     }
 
-    // -----------------------------------------------------------------------
-    // FRIK frame phases
-    // -----------------------------------------------------------------------
-
-    // The provider tick ran or began this frame (AfterArmSolve, or FrameEnd without a skeleton).
     bool s_providerTickedThisFrame = false;
-    // AfterArmSolve ran this frame: the later skeleton phases may read ROCK's frame state.
     bool s_skeletonTickedThisFrame = false;
 
-    /*
-     * One ROCK tick: the provider V1 phases around ROCK's own update. With a
-     * skeleton it runs from AfterArmSolve, after ROCK's hand readers were
-     * refreshed; when the skeleton phases did not run it runs from FrameEnd
-     * so provider consumers keep receiving frames and leases keep expiring
-     * across loading screens and skeleton rebuilds. BeforeRock, ROCK update,
-     * AfterRock, Complete and this frame's provider publication share the one
-     * game-frame timing snapshot taken at FrameBegin. FrameUpdate measures
-     * this control tick; preparation and final presentation have separate
-     * timers, and FrameEnd closes the combined reporting interval.
-     */
     void runFrameTick(const bool withSkeletonPhysics)
     {
         s_providerTickedThisFrame = true;
@@ -972,9 +788,6 @@ namespace
 
         if (withSkeletonPhysics) {
             updatePhysicsInteractionFrame();
-            // Input classification runs inside the update. Apply the button
-            // scope level after it so an unflagged scope does not wait for a
-            // native cone callback that Bethesda will never issue.
             driveManualScopeTransitionFallback();
         }
         native_scope_data::restoreNativeHousing();
@@ -982,9 +795,6 @@ namespace
 
         rock::provider::dispatchAnimationPhaseCallbacks(::rock::api::animation::AnimationPhase::AfterRock, frameTiming);
         rock::provider::dispatchAnimationPhaseCallbacks(::rock::api::animation::AnimationPhase::Complete, frameTiming);
-        // Every claim of this frame is published; FRIK re-solves the claimed
-        // hands when the phase returns, before the read-only render snapshot.
-        // The weapon-node write block is settled here, before FRIK's weapon pass.
         if (withSkeletonPhysics && s_pluginLoaded && s_frikAvailable && s_physicsInteraction) {
             s_physicsInteraction->finalizeFrikWeaponOwnershipForFrame();
         }
@@ -993,18 +803,10 @@ namespace
         }
     }
 
-    /*
-     * FrameBegin: the top of FRIK's frame, every frame, skeleton or not, after
-     * the scope enter/exit broadcast. Housekeeping runs here, with the
-     * telemetry captures that precede FRIK's body work.
-     */
     void onFrikFrameBegin()
     {
-        // Teardown a message delivered off the frame thread, before this frame uses any of it.
         runPendingLifecycle();
-        // devbench's queued actions, before this frame's settings apply, so a set applies from this frame.
         devbench::onFrameBegin();
-        // FrameBegin precedes FRIK's scope-rig carry (WeaponPositionAdjuster::onFrameStart).
         scope_rig_parent_repair::reattachOrphanedScopeRig();
         native_quick_loot_panel::update(
             static_cast<native_quick_loot_panel::Placement>(g_rockConfig.rockQuickLootPanelPlacement));
@@ -1022,28 +824,12 @@ namespace
         s_schedulerSequence = nextFrameSequence(s_schedulerSequence);
         s_providerTickedThisFrame = false;
         s_skeletonTickedThisFrame = false;
-        // Initialization/shutdown in prepareRuntimeFrame can publish events
-        // before AfterArmSolve dispatches BeforeRock. Stamp this measured frame.
         const auto& frameTiming = runtime_state::beginFrameTiming(input_remap_runtime::isMenuInputActive());
         rock::provider::beginGameFrame(frameTiming.sequence);
         native_scope_data::beginGameFrame();
         prepareRuntimeFrame();
     }
 
-    /*
-     * FrameEnd: the end of FRIK's frame, every frame, after AfterWorldFinal
-     * when the skeleton phases ran and right after FRIK's early return when
-     * they did not (no player, loading, a skeleton released mid-frame). A frame
-     * that AfterArmSolve did not tick is ticked here, without physics. FRIK's
-     * frame runs under one catch, so a C++ exception escaping FRIK or another
-     * client's callback drops this phase for that frame; FrameBegin resets the
-     * tick flags and nothing here is held open across frames, so the tick is
-     * skipped once and resumes on the next frame.
-     */
-    /*
-     * FrameEnd, while the devbench tool is armed: this frame's state for its
-     * state action and change events.
-     */
     void publishDevBenchState()
     {
         devbench::RockState state;
@@ -1063,7 +849,6 @@ namespace
     {
         native_secondary_presentation::endFrame(s_skeletonTickedThisFrame);
         if (s_physicsInteraction) {
-            // The weapon is never left hidden, whatever cut FRIK's frame short.
             s_physicsInteraction->endFrikWeaponAdjustmentHandoff();
             s_physicsInteraction->discardUnfinishedFramePose();
         }
@@ -1079,24 +864,16 @@ namespace
         performance_profiler::endFrame();
     }
 
-    /*
-     * ROCK's frame runs inside FRIK's frame at the AfterArmSolve phase (FRIK
-     * API v2.3): both arms are solved, so every hand claim ROCK publishes
-     * here is re-solved by FRIK before finger poses, weapon position and the
-     * world final run, and the solved arm is readable through the API.
-     */
     void onFrikAfterArmSolve()
     {
         if (!s_frikSkeletonAnnounced) {
             return;
         }
-        // Claimed before anything below can throw, so FrameEnd never ticks this frame again.
         s_providerTickedThisFrame = true;
         s_skeletonTickedThisFrame = true;
         performance_profiler::ScopedTimer preludeTimer(performance_profiler::Scope::FramePrelude);
         frik_hand_world_authority::beginRockFrame(s_schedulerSequence);
 
-        // Close hand authority on every exit, including a caught exception.
         struct RockFrameEnd
         {
             ~RockFrameEnd() { frik_hand_world_authority::endRockFrame(); }
@@ -1108,19 +885,10 @@ namespace
         }
         preludeTimer.stop();
         runFrameTick(true);
-        // Last, so nothing of ROCK's frame reads the weapon hidden.
         if (s_pluginLoaded && s_frikAvailable && s_physicsInteraction)
             s_physicsInteraction->beginFrikWeaponAdjustmentHandoff();
     }
 
-    /*
-     * AfterWeaponPosition: FRIK's weapon offsets, two-handed grip and scope
-     * camera are applied (FRIK skips the weapon node while ROCK blocks it).
-     * ROCK reports its two-handed grip after FRIK's own grip invalidation,
-     * re-applies presentation scale after FRIK's pass, and its immersive scope
-     * overlay captures FRIK's camera calibration and publishes the rigid
-     * weapon-local scope frame from the final weapon.
-     */
     void onFrikAfterWeaponPosition()
     {
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::WeaponPresentation);
@@ -1137,7 +905,6 @@ namespace
             s_physicsInteraction->holdEquippedWeaponInMenu();
     }
 
-    // AfterWorldFinal: every bone world transform is final. Latch what was rendered.
     void onFrikAfterWorldFinal()
     {
         native_secondary_presentation::afterWorldFinal();
@@ -1146,7 +913,6 @@ namespace
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::FinalPresentation);
         if (s_skeletonTickedThisFrame && s_pluginLoaded && s_frikAvailable && s_physicsInteraction) {
             using performance_profiler::Scope;
-            // The second model is placed only now, after index 0's scope sync.
             s_physicsInteraction->synchronizeSecondaryScopePresentation();
             s_physicsInteraction->captureRenderedHands();
             {
@@ -1175,8 +941,6 @@ namespace
         }
     }
 
-    // Power armor state for f4vr helpers: FRIK's debounced value once its
-    // skeleton reports it, the biped otherwise.
     bool frikPowerArmorState() noexcept
     {
         return frik_visual_authority::isSkeletonReadyHint() && frik_visual_authority::canReportPowerArmor()
@@ -1195,13 +959,7 @@ namespace
         }
     }
 
-    /*
-     * FRIK's registry does not guard its callbacks and the callback is
-     * noexcept, so a C++ exception escaping a phase handler would terminate
-     * the process inside FRIK's frame. Catch those, unwinding ROCK's scoped
-     * timers and locks, log, and continue with the next frame. Hardware
-     * faults are left alone so a ROCK crash stays reportable.
-     */
+    // FRIK's callback is noexcept; catch C++ exceptions here so they do not terminate the process.
     void invokeFramePhaseGuarded(void (*handler)(), const std::uint32_t phase) noexcept
     {
         try {
@@ -1238,11 +996,6 @@ namespace
         }
     }
 
-    /*
-     * Registered once after FRIK loaded; registrations survive skeleton
-     * rebuilds. ROCK fans NativeGraphOutput out to its own provider
-     * consumers (PAPER), so it is the only registrant for that phase.
-     */
     bool registerFrikFrameCallbacks()
     {
         using FramePhase = frik::api::FRIKApiV2::FramePhase;
@@ -1263,11 +1016,6 @@ namespace
         return true;
     }
 
-    // -----------------------------------------------------------------------
-    // F4SE and FRIK messages
-    // -----------------------------------------------------------------------
-
-    // FRIK lifecycle broadcasts: skeleton ready/destroying and scope edges.
     void onFRIKMessage(F4SE::MessagingInterface::Message* msg)
     {
         if (!msg || !s_frikAvailable) {
@@ -1286,7 +1034,6 @@ namespace
             }
             if (thread.onFrameThread()) {
                 logger::info("ROCK: Received kSkeletonReady from FRIK (thread {}).", thread.caller);
-                // A teardown deferred from another thread happened before this skeleton existed.
                 runPendingLifecycle();
                 handleFrikSkeletonReady();
             } else {
@@ -1318,9 +1065,6 @@ namespace
 
         case LE::kScopeEnter:
         case LE::kScopeExit:
-            // Broadcast at the start of FRIK's frame, before any phase. The
-            // native first-person arm update rebuilds its tree on the scope
-            // edge; hold the controller-hand relation for those frames.
             frik_hand_world_authority::noteScopeEdge();
             break;
 
@@ -1331,16 +1075,12 @@ namespace
 
     void onExternalWeaponVisualChanged(F4SE::MessagingInterface::Message* msg)
     {
-        // VRVanillaFixes v1 event: 0x56564601, no payload, game thread.
-        // ROCK owns only collider invalidation; material detection/culling live
-        // entirely in the optional sender. Existing culled-node filtering applies.
+        // VRVanillaFixes v1 event (0x56564601).
         if (msg && msg->type == 0x56564601 && msg->dataLen == 0 && s_physicsInteraction) {
             s_physicsInteraction->requestWeaponCollisionRefresh();
         }
     }
 
-    // F4SE messages. GameLoaded performs ROCK's real initialization (FRIK API,
-    // config, hooks that need game data); PostLoadGame/NewGame reset the session.
     void onF4SEMessage(F4SE::MessagingInterface::Message* msg)
     {
         if (!msg) {
@@ -1349,9 +1089,7 @@ namespace
 
         if (msg->type == F4SE::MessagingInterface::kGameLoaded) {
             s_messaging->RegisterListener(onExternalWeaponVisualChanged, "VRVanillaFixes");
-            // Before FRIK's API, so health still answers when ROCK disables itself below.
             devbench::registerTool();
-            // The game's material forms exist from here on.
             rock::native_impact_audio::resolveMaterials();
             logger::info("ROCK: GameLoaded -- initializing FRIKApi and loading config...");
             const auto providerGeneration = bumpGeneration(s_providerGeneration);
@@ -1359,13 +1097,6 @@ namespace
                 s_physicsInteraction->noteProviderLifecycle(providerGeneration, api::core::LifecycleReason::GameLoaded);
             }
 
-            /*
-             * FRIK API v2 is append-only since v2.2: initialize() checks the
-             * loaded version and table size against ROCK's required version,
-             * so success proves every entry of that version exists; newer
-             * capabilities are gated on frik_visual_authority::supportsApiVersion.
-             * The error codes are the header's own contract.
-             */
             const int frikErr = frik::api::FRIKApiV2::initialize(frik_visual_authority::kRequiredApiVersion);
             if (frikErr != 0) {
                 switch (frikErr) {
@@ -1412,8 +1143,6 @@ namespace
                 frik::api::FRIKApiV2::inst->getModVersion(), frik::api::FRIKApiV2::inst->getVersion());
             frik_hand_world_authority::loadScopeDampingConfig();
             if (frik::api::FRIKApiV2::inst->getConfigValue) {
-                // FRIK smooths the first-person hands the weapon and ROCK's hand
-                // seats follow; the session log must say so when seats are read.
                 const auto* frikApi = frik::api::FRIKApiV2::inst;
                 std::array<char, 16> dampen{};
                 std::array<char, 16> translation{};
@@ -1465,8 +1194,6 @@ namespace
                 s_frikAvailable = false;
                 return;
             }
-            // FRIK debounces the game's transient power-armor state and flips
-            // it together with the skeleton generation (API v2.2).
             f4vr::setPowerArmorStateProvider(&frikPowerArmorState);
             mods_config_client::connect();
 
@@ -1479,7 +1206,6 @@ namespace
                 return nlohmann::json{ { "newGame", msg->type == F4SE::MessagingInterface::kNewGame } };
             });
             const auto thread = messageThread();
-            // Without FRIK no frame runs ROCK, so there is no frame thread to wait for.
             if (!s_frikAvailable || thread.onFrameThread()) {
                 logger::info("ROCK: New game session (thread {}) -- resetting PhysicsInteraction...", thread.caller);
                 runPendingLifecycle();
@@ -1500,11 +1226,6 @@ namespace rock
     const F4SE::MessagingInterface* getROCKMessaging() { return s_messaging; }
 }
 
-// ---------------------------------------------------------------------------
-// F4SE entry points
-// ---------------------------------------------------------------------------
-
-// Accepts only Fallout4VR.exe 1.2.72 outside the editor.
 extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Query(const F4SE::QueryInterface* a_f4se, F4SE::PluginInfo* a_info)
 {
     logger::init("ROCK");
@@ -1543,9 +1264,6 @@ extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Query(const F4SE::QueryInterface* a
     return true;
 }
 
-// Installs every hook that does not need game data. Each one verifies its own
-// call sites and fails closed, leaving that native behaviour unchanged; only a
-// missing messaging interface or scope data hook stops the load.
 extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Load(const F4SE::LoadInterface* a_f4se)
 {
     logger::info("ROCK: F4SEPlugin_Load -- initializing...");
@@ -1565,8 +1283,7 @@ extern "C" DLLEXPORT bool F4SEAPI F4SEPlugin_Load(const F4SE::LoadInterface* a_f
         logger::warn("ROCK: Save-game weapon hands unavailable; a load returns weapons to their default hands.");
     }
 
-    // 4624 for ROCK's own call patches, plus a 14-byte stub for each of its 33
-    // entry hooks that may chain behind another plugin's detour.
+    // 4624 bytes for call patches + 33 * 14-byte stubs for chaining entry hooks.
     logger::info("ROCK: Allocate trampoline (5086 bytes)...");
     F4SE::AllocTrampoline(5086);
     if (!rock::loose_weapon_state::install()) {

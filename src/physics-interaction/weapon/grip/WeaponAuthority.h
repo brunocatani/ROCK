@@ -1,9 +1,5 @@
 #pragma once
 
-/*
- * Weapon authority helpers are grouped here because lifecycle, visual authority, muzzle authority, and visual composition all decide final weapon ownership.
- */
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,39 +10,17 @@
 #include "physics-interaction/TransformMath.h"
 #include "physics-interaction/weapon/classification/WeaponTypes.h"
 
-// ---- Weapon authority lifecycle policy ----
-
 namespace rock::weapon_authority_lifecycle_policy
 {
     inline bool isWeaponContactGenerationCurrent(std::uint64_t contactGenerationKey, std::uint64_t currentGenerationKey)
     {
-        /*
-         * A contact or grip belongs to exactly one weapon generation. Zero is
-         * no weapon identity at all and is never current. A mismatch is the
-         * melee/modded-weapon failure mode: a contact from one generated source
-         * tree driving a grip solve on another weapon tree after a swap or root
-         * change.
-         */
         return contactGenerationKey != 0 && contactGenerationKey == currentGenerationKey;
     }
 
 }
 
-// ---- Weapon visual authority math ----
-
 namespace rock::weapon_visual_authority_math
 {
-    /*
-     * ROCK-owned equipped weapon authority must write the same final visual
-     * weapon frame that later drives generated weapon collision bodies. Keeping
-     * world-target to parent-local conversion as pure math avoids duplicating
-     * node write convention code across two-handed grip, one-handed mesh grip,
-     * and debug verification paths. Two-handed support also needs a locked hand
-     * frame: controllers guide the weapon solve, while visible hands are
-     * recomposed from stored weapon-local frames so the mesh contact point cannot
-     * slide along the gun.
-     */
-
     enum class TwoHandedExternalAuthorityStep
     {
         ApplyWeaponVisual,
@@ -62,12 +36,7 @@ namespace rock::weapon_visual_authority_math
 
     inline constexpr std::array<TwoHandedExternalAuthorityStep, 3> twoHandedExternalAuthorityOrder()
     {
-        /*
-         * The order is part of the cross-mod contract with FRIK. The weapon must
-         * be in its final ROCK-owned frame before hand targets are composed, and
-         * the hand pose must be published before FRIK applies/finalizes the
-         * external wrist target so right-hand fingers inherit the pivoted wrist.
-         */
+        // FRIK expects final weapon frame first, then hand pose before locked wrist target.
         return { TwoHandedExternalAuthorityStep::ApplyWeaponVisual, TwoHandedExternalAuthorityStep::PublishHandPose,
             TwoHandedExternalAuthorityStep::ApplyLockedHandVisual };
     }
@@ -97,23 +66,11 @@ namespace rock::weapon_visual_authority_math
 
     inline constexpr bool shouldPublishTwoHandedGripPose(const LockedHandRole role)
     {
-        /*
-         * The primary/right hand already has FRIK's native weapon grip pose. ROCK
-         * only needs to move that wrist with the final weapon frame. Publishing a
-         * primary mesh pose would replace the user's tuned FRIK grip pose, while
-         * the support hand still needs ROCK's mesh/contact pose.
-         */
+        // Primary hand keeps FRIK's native grip pose.
         return role == LockedHandRole::Support;
     }
 
-    /*
-     * Exact inverse of a scene world, so composeTransforms(world, inverse) is
-     * the identity. Rendered bone worlds drift ~1e-3 from orthonormal; the
-     * transpose in transform_math::invertTransform is not their inverse and
-     * folds that drift into every frame built from it, doubling it on each
-     * pass (second weapon model: 0.00083 parent drift became 0.0036). A
-     * singular basis yields a non-finite result.
-     */
+    // Exact inverse: rendered bone worlds drift ~1e-3 from orthonormal, so transpose compounds error.
     template <class Transform>
     [[nodiscard]] inline Transform invertSceneTransform(const Transform& transform)
     {
@@ -134,8 +91,7 @@ namespace rock::weapon_visual_authority_math
         for (int row = 0; row < 3; ++row) {
             for (int column = 0; column < 3; ++column) {
                 result.rotate.entry[row][column] = static_cast<float>(inverse[row][column]);
-                // compose applies a child translation through the stored
-                // basis transposed; solve world.t + B^T * x * s = 0.
+                // composeTransforms applies translation through B^T; solve world.t + B^T * x * s = 0.
                 translate[column] -= inverse[row][column] * origin[row] / scale;
             }
         }
@@ -162,12 +118,6 @@ namespace rock::weapon_visual_authority_math
     [[nodiscard]] inline Transform makePresentationWorldDelta(const Transform& oldWeaponWorld,
         const Transform& newWeaponWorld)
     {
-        /*
-         * Native animation and OMOD controllers have already evaluated the
-         * descendant's presentation world. Preserve that exact weapon-relative
-         * frame while ROCK moves the weapon root; descendant locals remain
-         * native/controller-owned and are deliberately not consulted here.
-         */
         return transform_math::composeTransforms(newWeaponWorld, invertSceneTransform(oldWeaponWorld));
     }
 
@@ -180,16 +130,8 @@ namespace rock::weapon_visual_authority_math
 
 }
 
-// ---- Native scope rotation math ----
-
 namespace rock::native_scope_rotation_math
 {
-    /*
-     * Scope tuning consistently defines pitch about X, yaw about Z, and roll
-     * about Y. The caller decides which calibrated frame owns those axes:
-     * Weapon-local for the fallback camera and model-local for overlay tuning.
-     * The stored Ni basis composes pitch, then yaw, then roll.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform makePitchYawRollLocal(const float pitchDegrees, const float yawDegrees,
         const float rollDegrees)
@@ -247,16 +189,8 @@ namespace rock::native_scope_rotation_math
     }
 }
 
-// ---- Native scope camera follow math ----
-
 namespace rock::native_scope_camera_follow_math
 {
-    /*
-     * Equipped weapon geometry uses +Y as the muzzle/forward axis. The rear
-     * plane of the assembled sight is therefore its minimum-Y face; centering
-     * the other two axes places FO4VR's native activation camera at the
-     * physical ocular end instead of at the firing controller near the cheek.
-     */
     template <class Point>
     [[nodiscard]] inline Point rearPlaneCenterFromSightBounds(const Point& sightBoundsMinWeaponLocal,
         const Point& sightBoundsMaxWeaponLocal)
@@ -268,9 +202,7 @@ namespace rock::native_scope_camera_follow_math
         return result;
     }
 
-    // FRIK's neutral camera basis maps camera X/Y/Z to weapon Y/Z/X.
-    // Its vec2Vec steering establishes only forward. Resolve the remaining
-    // twist from weapon-local +Z, never from the controller at capture time.
+    // FRIK camera basis maps X/Y/Z to weapon Y/Z/X; resolve roll from weapon +Z.
     template <class Rotation>
     [[nodiscard]] inline bool tryBuildWeaponAlignedCameraRotation(const Rotation& cameraWeaponLocal, Rotation& result)
     {
@@ -280,8 +212,6 @@ namespace rock::native_scope_camera_follow_math
         if (!std::isfinite(length) || length <= 0.000001)
             return false;
         const double x = row[0] / length, y = row[1] / length, z = row[2] / length;
-        // forward cross weapon-up. A forward parallel to weapon-up cannot
-        // define a roll; reject it rather than capture an arbitrary frame.
         const double rightLength = std::sqrt(x * x + y * y);
         if (rightLength <= 0.000001)
             return false;
@@ -298,8 +228,6 @@ namespace rock::native_scope_camera_follow_math
         return true;
     }
 
-    // Signed twist around optical forward; NaN means the frame is unusable.
-    // Used by capture and final-presentation diagnostics, not by the solve.
     template <class Rotation>
     [[nodiscard]] inline float weaponLocalCameraRollDegrees(const Rotation& cameraWeaponLocal)
     {
@@ -318,8 +246,6 @@ namespace rock::native_scope_camera_follow_math
         return static_cast<float>(std::atan2(right, up) * 57.29577951308232);
     }
 
-    // Keep the post-FRIK optical direction and scale, but establish roll in
-    // the weapon frame before retaining it across hand-role/menu changes.
     template <class Transform, class Point>
     [[nodiscard]] inline bool tryCaptureRigidAnchorFrameWeaponLocal(const Transform& weaponWorld,
         const Transform& nativeScopeCameraWorld, const Point& anchorWeaponLocal, Transform& result)
@@ -351,11 +277,7 @@ namespace rock::native_scope_camera_follow_math
         return true;
     }
 
-    /*
-     * Apply a correction around the equipped Weapon axes without rotating the
-     * firing-grip anchor itself. Stored Ni axes require base * offset here;
-     * composing whole transforms would also orbit the anchor translation.
-     */
+    // Rotate in place so the anchor translation does not orbit.
     template <class Transform>
     [[nodiscard]] inline Transform applyWeaponLocalRotationOffset(const Transform& scopeFrameWeaponLocal,
         const float pitchDegrees, const float yawDegrees, const float rollDegrees)
@@ -376,14 +298,9 @@ namespace rock::native_scope_camera_follow_math
 
 }
 
-// ---- Native scope overlay follow math ----
-
 namespace rock::native_scope_overlay_follow_math
 {
-    // FRIK 0.79 WeaponPositionAdjuster seeds this camera-local basis before
-    // aligning it to the carried weapon. ScopeParent retains its native
-    // controller frame; calibrating against the already aimed camera bakes
-    // the first two-hand/carry rotation into the overlay for the whole equip.
+    // FRIK's unsteered camera-local basis before weapon alignment.
     template <class Transform>
     [[nodiscard]] inline Transform resolveUnsteeredCameraWorld(const Transform& cameraParentWorld,
         const Transform& cameraLocal)
@@ -396,13 +313,7 @@ namespace rock::native_scope_overlay_follow_math
         return transform_math::composeTransforms(cameraParentWorld, baseline);
     }
 
-    /*
-     * FO4VR attaches world_scope.nif beneath ScopeParent, not beneath the
-     * native activation camera. Bethesda's camera-to-model translation was
-     * authored for a one-hand pose, but its rotation and scale are the native
-     * overlay calibration. Capture those components independently so ROCK can
-     * replace only the obsolete translation with the generated sight anchor.
-     */
+    // Drop Bethesda's one-hand translation; keep native overlay rotation and scale.
     template <class Transform>
     [[nodiscard]] inline Transform captureModelRootCalibrationInCameraLocal(const Transform& nativeScopeCameraWorld,
         const Transform& nativeScopeModelRootWorld)
@@ -413,12 +324,6 @@ namespace rock::native_scope_overlay_follow_math
         return calibration;
     }
 
-    /*
-     * Fine tuning is model-local after Bethesda's native calibration:
-     * X is lateral, Y is the optical/depth axis, and Z is vertical for the
-     * stock world-scope model. Pitch rotates about X, yaw about Z, and roll
-     * about Y. Euler composition is pitch, then yaw, then roll.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform makeModelRootFineTuneLocal(const float offsetXGameUnits,
         const float offsetYGameUnits, const float offsetZGameUnits, const float pitchDegrees, const float yawDegrees,
@@ -441,11 +346,6 @@ namespace rock::native_scope_overlay_follow_math
             modelRootFineTuneLocal);
     }
 
-    /*
-     * Solve ScopeParent backwards from the target model-root world transform.
-     * The live root local is retained so stock and loose replacement NIFs are
-     * both compensated without hard-coded mesh offsets.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform resolveScopeParentWorldForModelRoot(const Transform& targetScopeModelRootWorld,
         const Transform& scopeModelRootLocal)
@@ -454,8 +354,6 @@ namespace rock::native_scope_overlay_follow_math
             transform_math::invertTransform(scopeModelRootLocal));
     }
 }
-
-// ---- Left firing position only math ----
 
 namespace rock::left_firing_position_only_math
 {
@@ -468,7 +366,6 @@ namespace rock::left_firing_position_only_math
         return result;
     }
 
-    // The player's left firing aim trim in wand space: yaw, then pitch.
     template <class Transform>
     [[nodiscard]] inline Transform leftAimTrim(const float yawDegrees, const float pitchDegrees)
     {
@@ -499,13 +396,6 @@ namespace rock::left_firing_position_only_math
         return transform_math::composeTransforms(yawTrim, pitchTrim);
     }
 
-    /*
-     * Weapon geometry uses +Y as muzzle-forward and +X as its lateral axis.
-     * Conjugating the right weapon-in-wand orientation by the X reflection
-     * mirrors the lateral component while retaining a proper rotation. The
-     * authored hand relation is deliberately absent: wrist correction is a
-     * presentation input and must never become weapon aim authority.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform mirrorRightWeaponInWandOrientation(const Transform& rightWeaponInWand)
     {
@@ -515,16 +405,7 @@ namespace rock::left_firing_position_only_math
             transform_math::composeTransforms(orientationOnly(rightWeaponInWand), lateralMirror)));
     }
 
-    /*
-     * Reapply hFRIK's real hand damping without asking hFRIK to smooth an
-     * external hand target. The reference hand-in-carrier orientation is
-     * frozen when ROCK takes left-firing authority. On later frames the raw
-     * wand extrapolates that reference while the physical hand follows
-     * hFRIK's damped offset node. Their world-rotation delta is therefore the
-     * exact damping correction already selected by hFRIK. Applying it to the
-     * carrier lets the weapon and authored hand consume one shared filter.
-     * Translation remains owned by the position-only grip solve below.
-     */
+    // Extract FRIK's hand damping rotation delta and apply it to the raw carrier.
     template <class Transform>
     [[nodiscard]] inline Transform resolveDampedAimCarrierWorld(const Transform& rawCarrierWorld,
         const Transform& referenceHandInCarrierOrientation, const Transform& dampedPhysicalHandWorld)
@@ -541,11 +422,6 @@ namespace rock::left_firing_position_only_math
         return result;
     }
 
-    /*
-     * Build the left weapon from the mirrored native orientation, then move
-     * only its translation until the same weapon-local firing point reaches
-     * the physical left-hand target. Scale remains owned by the live weapon.
-     */
     template <class Transform, class Point>
     [[nodiscard]] inline Transform resolveWeaponWorldPositionOnly(const Transform& leftWandWorld,
         const Transform& leftWeaponInWandOrientation, const Transform& liveWeaponWorld,
@@ -563,16 +439,6 @@ namespace rock::left_firing_position_only_math
         return solvedWeaponWorld;
     }
 
-    /*
-     * Support release on a left-fired weapon. The two-hand solve aimed the
-     * weapon at the support hand, so the wand aim can sit tens of degrees
-     * away when that hand lets go. The right carry eases the difference out
-     * through its parent-local weapon return; the left carry has no native
-     * parent, so it eases in the physical firing-hand frame: the last
-     * rendered two-hand pose rides the hand while it blends into the
-     * wand-aimed position-only pose. Both locals share the firing hand, so
-     * the grip never leaves the controller during the blend.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform weaponWorldToPhysicalHandLocal(const Transform& physicalHandWorld,
         const Transform& weaponWorld)
@@ -590,16 +456,8 @@ namespace rock::left_firing_position_only_math
     }
 }
 
-// ---- Scope safe hand frame math ----
-
 namespace rock::scope_safe_hand_frame_math
 {
-    /*
-     * hFRIK intentionally collapses its body root while FO4VR's native
-     * ScopeMenu is open. hFRIK's damped arm-driver offset nodes remain live,
-     * so remember each authored hand frame relative to that same driver before
-     * the collapse and reconstruct it from the current driver while scoped.
-     */
     template <class Transform>
     [[nodiscard]] inline Transform captureDriverToHandLocal(const Transform& driverWorld, const Transform& handWorld)
     {
@@ -620,14 +478,6 @@ namespace rock::scope_safe_hand_frame_math
         Unavailable,
     };
 
-    /*
-     * ScopeMenu visibility is presentation state, not weapon-solver
-     * ownership. While the scope button remains requested, retain the driver
-     * basis across a transient ScopeMenu close so a presentation pulse cannot
-     * create a root/driver oscillation. A real button release is different:
-     * hFRIK has restored its visible root, and a still-active manual grip must
-     * not keep a stale hidden-scope driver authoritative for the exit frame.
-     */
     [[nodiscard]] inline constexpr bool retainDriverFrameAuthority(bool scopeMenuOpen,
         bool manualScopeActivationRequested, bool manualOwnershipActive, bool driverFrameAuthorityWasActive)
     {
@@ -635,36 +485,13 @@ namespace rock::scope_safe_hand_frame_math
             (manualScopeActivationRequested && manualOwnershipActive && driverFrameAuthorityWasActive);
     }
 
-    /*
-     * Driver-frame authority prefers the cached driver relation over the
-     * visible root while the ScopeMenu is open, so a scoped sample cannot
-     * replace a good driver-to-hand calibration. A hand that holds no
-     * relation has no calibration to protect, and the only capture that
-     * creates one runs in the root branch this refusal closes, so a
-     * provider holding the vanilla ScopeMenu open after an interruption
-     * cleared the cache pins that hand unavailable for the whole hold.
-     * Seed such a hand from the isolated controller hand, and only while
-     * that frame is a calibrated, uncontaminated source: never from ROCK's
-     * own rendered output. Refreshes still wait for the menu to close.
-     */
     [[nodiscard]] inline constexpr bool canSampleScopeRootHand(bool driverFrameAuthorityActive,
         bool hasDriverToHandLocal, bool rawHandFrameCalibrated)
     {
         return !driverFrameAuthorityActive || (!hasDriverToHandLocal && rawHandFrameCalibrated);
     }
 
-    /*
-     * The animation graph restores the first-person arms to their unplaced
-     * player-relative pose every frame and re-places them within it, on the
-     * order of 1e5 game units from the controller. A calibrated raw hand
-     * frame does not bound that: the isolation relation is measured once
-     * and kept, so a later unplaced sample still reads as calibrated. A
-     * scoped seed is the one sample that becomes a cached relation and is
-     * never re-taken while the menu is held, so an implausible one latches
-     * for the whole hold instead of failing for a frame. Bound it against
-     * the driver it will be expressed relative to: a placed hand sits about
-     * 9-11 units from its controller.
-     */
+    // Reject unplaced first-person arm samples (~1e5 units from controller).
     inline constexpr float kMaxScopeSeedHandToDriverGameUnits = 50.0f;
 
     [[nodiscard]] inline constexpr bool isPlausibleScopeSeedHand(float handToDriverGameUnits)
@@ -675,10 +502,6 @@ namespace rock::scope_safe_hand_frame_math
     [[nodiscard]] inline constexpr bool shouldStartRootRebase(bool manualScopeActivationRequested,
         bool driverFrameAuthorityStoppedThisFrame, bool reconstructedHandValid, bool recentScopedHandAvailable)
     {
-        // The scoped frame is hidden, so it is useful continuity only while
-        // the user still requests the scope. On a real button release the
-        // restored visible root is authoritative immediately; blending from
-        // the hidden frame can stretch both arms and the weapon through space.
         return manualScopeActivationRequested && driverFrameAuthorityStoppedThisFrame &&
             (reconstructedHandValid || recentScopedHandAvailable);
     }
@@ -693,14 +516,6 @@ namespace rock::scope_safe_hand_frame_math
         if (reconstructedHandValid) {
             return ResolutionMode::DriverReconstructed;
         }
-        /*
-         * Scoped callers only offer a root sample for a hand with no driver
-         * relation to reconstruct from, so there is no calibration here for
-         * it to replace. Take it ahead of the frozen last-known pose: the
-         * root branch is the only place the relation is captured, and
-         * deferring would freeze the hand for the grace window and land
-         * back here every fourth frame.
-         */
         if (rootHandValid) {
             return ResolutionMode::RootFlattened;
         }
@@ -712,13 +527,7 @@ namespace rock::scope_safe_hand_frame_math
         bool scopeDriverFrameAuthorityActive, bool rootHandValid, bool reconstructedHandValid, bool hasLastHandWorld,
         std::uint32_t consecutiveDriverMissFrames, std::uint32_t maxDriverMissGraceFrames)
     {
-        /*
-         * ROCK runs after FRIK's skeleton pass. If the previous render interval
-         * retained collision hand authority, the current root already contains
-         * that presentation result even after its tag is cleared. Reconstruct
-         * from the unaffected physical driver or fail closed; root and history
-         * would both feed collision output back into the next drive target.
-         */
+        // Previous frame's collision pose is already baked into the root; reconstruct from driver.
         if (collisionPresentationWasLive) {
             return reconstructedHandValid ? ResolutionMode::DriverReconstructed : ResolutionMode::Unavailable;
         }
@@ -728,9 +537,7 @@ namespace rock::scope_safe_hand_frame_math
 
     [[nodiscard]] inline constexpr bool shouldPublishLockedHandVisualAuthority([[maybe_unused]] bool scopeMenuOpen)
     {
-        // Since FRIK API v2.3 FRIK culls the body geometry while scoped instead
-        // of collapsing the root, so the arm IK keeps solving and hand
-        // authority keeps publishing through the scope edge.
+        // FRIK v2.3+ culls scope geometry instead of collapsing the root.
         return true;
     }
 
@@ -762,14 +569,6 @@ namespace rock::scope_safe_hand_frame_math
         bool rightPartGripActive{ false };
     };
 
-    /*
-     * ScopeMenu hides the arms but does not end ROCK ownership. On exit, the
-     * live role set is derived from the weapon state instead of treating every
-     * hFRIK tag as stale. PrimaryOnly relies on native/mirrored carry and owns
-     * no wrist tag; Gripping owns the firing wrist only in full-authority mode;
-     * every active part grip owns its physical support wrist in either firing
-     * topology or PartCarry.
-     */
     [[nodiscard]] inline constexpr HandAuthorityRoleMask desiredRolesForHand(const DesiredHandAuthorityInput& input,
         bool isLeft)
     {
@@ -790,12 +589,6 @@ namespace rock::scope_safe_hand_frame_math
         WaitForReplacementPublication,
     };
 
-    /*
-     * A stale tag may be removed only after a replacement role for the same
-     * hand has published this frame. That ordering prevents hFRIK from briefly
-     * restoring the tracked arm between two ROCK roles. Reacquiring the same
-     * role simply cancels its deferred clear and keeps the existing tag alive.
-     */
     [[nodiscard]] inline constexpr DeferredClearAction resolveDeferredClearAction(HandAuthorityRole pendingRole,
         HandAuthorityRoleMask desiredRoles, HandAuthorityRoleMask publishedRolesThisFrame)
     {
@@ -808,22 +601,12 @@ namespace rock::scope_safe_hand_frame_math
         return DeferredClearAction::WaitForReplacementPublication;
     }
 
-    /*
-     * ScopeMenu and the short exit rebase use reconstructed hand frames whose
-     * update ownership differs from the visible weapon node. Neither is a
-     * valid source for replacing the native, visible right-hand calibration.
-     */
     [[nodiscard]] inline constexpr bool canRefreshRightFiringCanonicalFrame(bool scopeMenuOpen,
         bool rightHandRootRebaseActive)
     {
         return !scopeMenuOpen && !rightHandRootRebaseActive;
     }
 
-    /*
-     * A support grip acquired while ScopeMenu is open must not recapture the
-     * firing hold from hFRIK's hidden/reconstructed hand. Reuse only the exact
-     * pre-scope right-hand grip from the same generated weapon.
-     */
     [[nodiscard]] inline constexpr bool shouldReuseRightFiringCanonicalGrip(bool scopeMenuOpen, bool firingHandIsLeft,
         bool canonicalValid, std::uint64_t canonicalWeaponGenerationKey, std::uint64_t currentWeaponGenerationKey)
     {
@@ -879,17 +662,8 @@ namespace rock::scope_safe_hand_frame_math
     }
 }
 
-// ---- Weapon muzzle authority math ----
-
 namespace rock::weapon_muzzle_authority_math
 {
-    /*
-     * ROCK writes the final equipped weapon transform after FRIK's normal weapon
-     * update has already run. FRIK's proven muzzle fix copies the projectile node
-     * world transform into the fire node so flashes/projectiles originate at the
-     * current barrel tip. Keeping the transform rule here gives ROCK the same
-     * final-owner behavior without depending on FRIK's weapon adjuster pass.
-     */
     template <class Transform>
     [[nodiscard]] Transform fireNodeLocalFromProjectileWorld(const Transform& projectileWorld)
     {
@@ -897,16 +671,8 @@ namespace rock::weapon_muzzle_authority_math
     }
 }
 
-// ---- Weapon visual composition policy ----
-
 namespace rock::weapon_visual_composition_policy
 {
-    /*
-     * Weapon mod swaps can expose the weapon node before the edited part's
-     * renderer data has settled. ROCK therefore separates runtime visual
-     * composition from transforms: geometry/visibility identity participates in
-     * rebuild decisions, while ordinary animation and weapon motion do not.
-     */
     inline constexpr std::uint64_t kWeaponVisualCompositionOffset = 1469598103934665603ull;
     inline constexpr std::uint64_t kWeaponVisualCompositionPrime = 1099511628211ull;
 
@@ -966,19 +732,8 @@ namespace rock::weapon_visual_composition_policy
 
 }
 
-// ---- Weapon generated source completeness policy ----
-
 namespace rock::weapon_generated_source_completeness_policy
 {
-    /*
-     * FO4VR weapon attachments can become extractable after the first visible
-     * weapon root has already stabilized. A spawned modded firearm may therefore
-     * produce a partial generated source set, then gain a stock or attachment
-     * only after an unrelated mod swap forces a rebuild. ROCK tracks source-set
-     * completeness separately from visual identity so firearms can self-enrich
-     * when late parts appear while existing bodies remain live until a better
-     * replacement set is ready.
-     */
     struct GeneratedSourceCompleteness
     {
         std::uint64_t signature{ 0 };
@@ -1044,12 +799,6 @@ namespace rock::weapon_generated_source_completeness_policy
 
     inline bool isFirearmLikeSourcePackage(const GeneratedSourceCompleteness& completeness)
     {
-        /*
-         * This is retained as telemetry for logs and debug visualizers only.
-         * CommonLib/WEAP classification can be unavailable or Unknown while the
-         * visible source package clearly has receiver/action/magazine evidence,
-         * but the result no longer gates collision publication.
-         */
         if (completeness.sourceCount == 0 || !hasPart(completeness, WeaponPartKind::Receiver)) {
             return false;
         }
@@ -1065,11 +814,6 @@ namespace rock::weapon_generated_source_completeness_policy
 
     inline bool hasLongGunPackageEvidence(const GeneratedSourceCompleteness& completeness)
     {
-        /*
-         * Retained as package telemetry. It used to drive front/rear coherence
-         * blocking, but modded weapons can expose valid visible parts without
-         * those names. Collision generation now consumes the visible mesh set.
-         */
         return hasPart(completeness, WeaponPartKind::Stock) || hasPart(completeness, WeaponPartKind::Handguard) ||
             hasPart(completeness, WeaponPartKind::Foregrip) || hasPart(completeness, WeaponPartKind::Pump) ||
             hasPart(completeness, WeaponPartKind::Bolt) || hasPart(completeness, WeaponPartKind::ChargingHandle) ||
@@ -1084,15 +828,7 @@ namespace rock::weapon_generated_source_completeness_policy
 
     inline std::uint32_t missingRequiredPackageCoverageMask(const GeneratedSourceCompleteness& completeness)
     {
-        /*
-         * Collision generation is visibility-driven: if a mesh is present,
-         * buildable, and survives geometry dedupe, it gets collision. The old
-         * front/rear firearm package gate guessed that a stable source package
-         * was incomplete when names like stock/barrel were absent; modded FO4VR
-         * weapons routinely violate those lexical assumptions, so the gate
-         * blocked exactly the last-applied parts we were trying to recover.
-         * Keep the package evidence fields as telemetry only.
-         */
+        // Visibility drives collision generation; package coverage fields are telemetry only.
         (void)completeness;
         return 0;
     }
@@ -1108,12 +844,6 @@ namespace rock::weapon_generated_source_completeness_policy
 
     inline std::uint32_t permanentGameplayCriticalPartMask()
     {
-        /*
-         * Reload ammo displays are intentionally excluded from this permanence
-         * mask. They can appear/disappear during action animation, while stock,
-         * receiver, barrel/support, magazine/socket, and action components are
-         * persistent weapon structure for collision and support-grip routing.
-         */
         return partMask(WeaponPartKind::Receiver) | partMask(WeaponPartKind::Barrel) |
             partMask(WeaponPartKind::MuzzleDevice) | partMask(WeaponPartKind::Bipod) |
             partMask(WeaponPartKind::Handguard) | partMask(WeaponPartKind::Foregrip) | partMask(WeaponPartKind::Pump) |
@@ -1162,17 +892,8 @@ namespace rock::weapon_generated_source_completeness_policy
     }
 }
 
-// ---- Weapon generation identity policy ----
-
 namespace rock::weapon_generation_identity_policy
 {
-    /*
-     * Generated collision rebuild authority comes from stable equipped weapon
-     * content, not from reload-time visual tree churn or transient runtime
-     * wrapper addresses. Visual composition is still collected when a rebuild is
-     * already allowed, but it must not make a stable equipped weapon look like a
-     * new collider lifecycle.
-     */
     struct EquippedWeaponGenerationIdentity
     {
         std::uint32_t formID{ 0 };
@@ -1185,9 +906,6 @@ namespace rock::weapon_generation_identity_policy
         std::uint32_t objectIndexDataCount{ 0 };
         std::uint32_t activeModCount{ 0 };
         std::uint32_t disabledModCount{ 0 };
-        // BGSEquipType behavior identity. The effective value is read through
-        // TESObjectWEAP's equip-slot virtual using the currently equipped
-        // instance data; baseEquipSlotFormID remains diagnostic provenance.
         std::uint32_t effectiveEquipSlotFormID{ 0 };
         std::uint32_t baseEquipSlotFormID{ 0 };
         std::uintptr_t equippedDataAddress{ 0 };
@@ -1222,15 +940,7 @@ namespace rock::weapon_generation_identity_policy
         return key;
     }
 
-    /*
-     * Manual ownership is instance-bound, unlike generated collision, which is
-     * intentionally content-bound. Use the strongest available witness and do
-     * not mix weaker equip-wrapper addresses into it: FO4VR can rebuild those
-     * wrappers while the same instanceData remains equipped. The ordered
-     * fallbacks preserve fail-closed ownership for weapons without instanceData.
-     * Witnesses are opaque main-thread values; retained addresses are never
-     * dereferenced.
-     */
+    // Prefer instanceData; FO4VR can rebuild equip wrappers while the same weapon stays equipped.
     inline std::uint64_t makeEquippedWeaponOwnershipKey(const EquippedWeaponGenerationIdentity& identity)
     {
         if (!identity.hasEquippedWeapon) {

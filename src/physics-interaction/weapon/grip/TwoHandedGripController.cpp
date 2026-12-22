@@ -1,6 +1,3 @@
-// TwoHandedGrip lifecycle and per-frame state dispatch: construction, update(),
-// reset(), core state transitions, firing-hand role switch, and the small
-// shared part-grip coordinate resolvers.
 #include "physics-interaction/native/scene/SceneRelation.h"
 #include "physics-interaction/timing/GameFrameTimingPolicy.h"
 #include "physics-interaction/weapon/classification/WeaponTypePolicy.h"
@@ -21,9 +18,7 @@ namespace rock
 
     TwoHandedGrip::~TwoHandedGrip()
     {
-        // FRIK keeps blocks, grip reports and parent requests until the
-        // skeleton is released; a ROCK-side destroy (session reset, deferred
-        // recreation) must hand them back itself.
+        // FRIK retains blocks, grip reports and parent requests until skeleton teardown.
         resetFrikWeaponOwnership();
         releaseFiringHandWeaponNodeOwnership(nullptr);
         clearOneHandRecoilClaim();
@@ -184,8 +179,6 @@ namespace rock
         const bool authoredOnlyModeChanged =
             _handlingSettings.authoredOnlySupportGrabsEnabled != handlingSettings.authoredOnlySupportGrabsEnabled;
         if (authoredOnlyModeChanged) {
-            // The mode is acquisition-only: invalidate qualification so the
-            // next grab uses the new contract, but never tear down a live grip.
             resetAuthoredSupportCapabilities("authored-only-mode-changed");
         }
         _handlingSettings = handlingSettings;
@@ -229,15 +222,6 @@ namespace rock
 
         EquippedWeaponGripFrameInput stableFrameInput = frameInput;
         if (_firing.persistentCarryActive && isManualOwnershipActive()) {
-            /*
-             * A persistent carry may begin without a current logical hold.
-             * Keep the firing grip virtually closed until acquisition is
-             * committed by this physical hold or by post-update toggle
-             * reconciliation. Only the armed hand's later release is allowed
-             * through the normal debounce/drop machinery. This avoids an
-             * immediate phantom drop while preserving two-hand, detach,
-             * stash, and handoff gestures.
-             */
             if (frameInput.primaryGripInput.held || frameInput.primaryGripInput.pressed) {
                 (void)commitPersistentEquippedCarryInputAcquisition(isFiringHandLeft());
             }
@@ -247,8 +231,6 @@ namespace rock
                 stableFrameInput.primaryGripInput.released = false;
             }
         }
-        // A closed logical grip ends that hand's refused-release episode so
-        // the next refusal logs again.
         if (stableFrameInput.primaryGripInput.held) {
             _gripReleaseRetainedLogged[isFiringHandLeft() ? 1u : 0u] = false;
         }
@@ -269,47 +251,15 @@ namespace rock
             return finishUpdate();
         }
 
-        /*
-         * Left-firing feed-forward pre-write: while ROCK owns the weapon node
-         * (left-firing topology), FRIK's earlier skeleton pass has already
-         * rewritten the node to its OFFHAND GLUE pose, so at this point
-         * weaponNode->world is glue space, not the real carried pose. Every
-         * world<->weapon-local conversion below (part-grip captures, mesh
-         * grab points, promotion distances, the two-hand solver base) would
-         * silently mix real-space palm/contact points with that glue frame -
-         * the round-4 corrupted captures. Publishing the canonical
-         * feed-forward pose FIRST makes the node a real-space basis for all
-         * existing math with no per-call-site special cases; the state
-         * handlers below re-publish their final solved pose as before.
-         * Right-firing reads FRIK's authored carry and is untouched.
-         * (PhysicsInteraction additionally publishes this before the frame's
-         * weapon interaction probes - see the header note.) The pre-write is
-         * a basis, not the rendered frame: it never updates the rendered
-         * weapon record that visual returns, the part-carry handoff, and the
-         * seat overlay read.
-         */
+        // Overwrite FRIK's offhand-glue pose on Weapon before weapon-local math runs.
         (void)publishLeftFiringFeedForwardWeaponPose(weaponNode);
 
-        /*
-         * Support-side routing follows the CURRENT firing hand: the support
-         * hand is whichever physical hand does not own the firing grip. All
-         * grip math below is weapon-relative; the hands only choose roles.
-         */
         const bool supportHandIsLeft = isSupportHandLeft();
         const WeaponInteractionContact& supportWeaponContact =
             supportHandIsLeft ? leftWeaponContact : rightWeaponContact;
         const WeaponInteractionRuntimeState& supportRuntimeState =
             supportHandIsLeft ? leftRuntimeState : rightRuntimeState;
         WeaponInteractionDecision decision = routeWeaponInteraction(supportWeaponContact, supportRuntimeState);
-        /*
-         * FRAME STAGE: the native graph-output and UpdateFirstPersonArm
-         * captures occurred earlier, FRIK has completed its presentation pass,
-         * BeforeRock providers have run, and AuthoredPrimaryFiringGripRuntime
-         * has republished the current canonical/candidate. Qualification here
-         * is therefore post-FRIK, inside ROCK's interaction update, before the
-         * AfterRock/Complete provider phases. Authored capability comes only
-         * from the current captured pose; generated collision is diagnostic.
-         */
         for (const bool isLeft : { true, false }) {
             auto& hand = authoredSupportHand(isLeft);
             const auto& runtime = isLeft ? leftRuntimeState : rightRuntimeState;
@@ -352,16 +302,11 @@ namespace rock
         };
         const auto arrangement = authoredGripArrangement(weaponNode, currentWeaponGenerationKey);
         const bool sharedFiringZone = loose_weapon_authored_grab_policy::sharedFiringZone(arrangement);
-        // WeaponCollisionAndSupport.DebugWeaponSupportDynamicOnly: authored zones never acquire, so only mesh contact routes a support grip.
         const bool authoredSeatAcquisitionAvailable = supportHandAvailableForAcquisition &&
             !g_rockConfig.rockDebugWeaponSupportDynamicOnly &&
             authoredSupportSeatAvailable(supportHandIsLeft, currentWeaponGenerationKey, supportRuntimeState);
         firing_grip_reattach_zone_policy::ZoneInput handoffInput{};
         firing_grip_reattach_zone_policy::ZoneResult handoffZone{};
-        // Evaluate the same cylinders as detached firing-grip reattachment,
-        // even without a contact/probe or authored support seat. Keep the
-        // debug boundary available while the firing grip is occupied.
-        // Native hand animation does not revoke authored grab/handoff access.
         const auto& handoffRuntime = runtime_state::currentFrame();
         const bool handoffZoneEvaluated = !isFiringGripDetached() && handoffRuntime.weaponDrawn &&
             f4vr::isNodeVisible(weaponNode) && !handoffRuntime.localMenuBlocking &&
@@ -372,8 +317,6 @@ namespace rock
             tryBuildFiringGripZoneInput(weaponNode, currentWeaponGenerationKey, currentEquippedWeaponOwnershipKey,
                 _handlingSettings.firingGripReattachRadiusGameUnits, handoffInput) &&
             tryEvaluateFiringGripZoneForHand(supportHandIsLeft, handoffInput, handoffZone);
-        // A station without a collision contact must still obey a provider's
-        // exclusive part whitelist for this weapon generation.
         weapon_part_runtime::Resolution handoffPartResolution{};
         if (handoffZoneEvaluated && handoffZone.inside) {
             provider::PartQuery handoffPartQuery{};
@@ -465,8 +408,6 @@ namespace rock
                 freeSupportIndicator);
         }
         if (releaseIntent.blockedBySupportHover) {
-            // Reconcile the toggle latch as retained. The rejected gesture
-            // cannot turn into a delayed detach when the offhand leaves.
             if (isFiringHandLeft())
                 _gripReleaseRetained.left = true;
             else
@@ -477,9 +418,6 @@ namespace rock
             isFiringHandLeft() && !isFiringGripDetached() ? !releaseIntent.retained : !stableFrameInput.leftGripHeld;
         const bool rightRelease =
             !isFiringHandLeft() && !isFiringGripDetached() ? !releaseIntent.retained : !stableFrameInput.rightGripHeld;
-        // Both carriers opening at once drop the weapon. While one of them is
-        // the firing hand, that hand must be free to let go; otherwise only
-        // the support hand releases, through its own branch below.
         const bool surfaceRetentionAvailable = canRetainOnSurface();
         const bool simultaneousReleaseEnabled = isFiringGripOccupied()
             ? equipped_weapon_manual_ownership_policy::firingHandMayReleaseLastGrip(
@@ -491,8 +429,6 @@ namespace rock
             releaseOccupancy.right.carriesWeapon(), leftRelease, rightRelease, isFiringGripOccupied(),
             isFiringHandLeft(), _partCarry.pivotIsLeft);
         if (simultaneousSource != equipped_weapon_drop_policy::SourceHand::None) {
-            // Capture once while both pre-release authorities still exist.
-            // Per-hand release processing must not retain a synthetic last carrier.
             if (_session.state == TwoHandedState::Gripping)
                 updateGripping(_session.weaponNode, dt);
             (void)requestEquippedWeaponDrop("simultaneous-carrier-release", simultaneousSource,
@@ -512,10 +448,6 @@ namespace rock
             if (result == weapon_support_authority_policy::FiringGripPromotionResult::Promoted)
                 return true;
             if (result == weapon_support_authority_policy::FiringGripPromotionResult::Blocked) {
-                // This gesture selected the firing station. Missing pose data
-                // must not reinterpret it as a drop or replay it after the
-                // support hand leaves. Retain ownership and require a fresh
-                // release, reconciling both hold and toggle input modes.
                 _firing.primaryReleaseIntent.pending = false;
                 _firing.primaryReleaseDebounce = {};
                 (isFiringHandLeft() ? _gripReleaseRetained.left : _gripReleaseRetained.right) = true;
@@ -550,11 +482,8 @@ namespace rock
             if (supportTouchingSupport) {
                 _touchAbsentSeconds = 0.0f;
             } else {
-                // Measured elapsed time only: an unmeasurable frame holds the
-                // timeout instead of advancing it by fabricated time.
                 _touchAbsentSeconds += std::isfinite(dt) && dt > 0.0f ? dt : 0.0f;
-                // Five missed frames at 90 Hz; at low frame rates one missed
-                // contact frame alone outlasts that time.
+                // Scale the 90 Hz timeout by frame motion scale so low FPS does not drop on one missed frame.
                 if (_touchAbsentSeconds > TOUCH_TIMEOUT_SECONDS * game_frame_timing_policy::frameMotionScale(dt)) {
                     _session.state = TwoHandedState::Inactive;
                     break;
@@ -584,11 +513,7 @@ namespace rock
                     providerPartTargetNewlyMatchesGrip(partGrip(supportHandIsLeft), currentWeaponGenerationKey);
                 providerAuthorityLost || providerTargetChanged || !supportRuntimeState.supportGripAllowed ||
                 !weapon_two_handed_grip_math::shouldContinueSupportGrip(supportGripHeld, supportHandHoldingObject)) {
-                // Provider invalidation releases only the support grip. Clearing
-                // the session here also resets a left firing owner to right,
-                // letting the support hand's next press drop the whole weapon.
-                // PrimaryOnly permits a still-held support hand to recapture
-                // under the current provider resolution on the next frame.
+                // Release only the support grip so left-firing ownership is not reset to right.
                 ROCK_LOG_INFO(Weapon,
                     "TwoHandedGrip: support release predicate firingHand={} supportHand={} gripHeld={} "
                     "holdingObject={} scopeMenu={} providerAuthorityLost={} providerTargetChanged={} supportAllowed={}",
@@ -613,9 +538,6 @@ namespace rock
                         }
                     }
                     if (usesLeftFiringCarry() && ownsWeaponTransform()) {
-                        // Left-carry counterpart of beginWeaponVisualReturn:
-                        // ease from the two-hand pose to the wand aim instead
-                        // of jumping there this frame.
                         beginLeftFiringSupportReleaseReturn("support-released-primary-held");
                     }
                     const bool primaryOnlyActive = transitionToPrimaryOnly(_session.weaponNode,
@@ -632,8 +554,7 @@ namespace rock
                     transitionToInactive(ownsWeaponTransform());
                 }
             } else if (tryReleasedPrimaryHandoff()) {
-                // A firing-station handoff owns this release even if its
-                // preparation failed. Distant support reaches detach below.
+                // Handled by handoff attempt above.
             } else if (handlingSettings.primaryDetachEnabled && !primaryGripInput.held) {
                 if (weapon_support_authority_policy::canCarryAfterFiringGripDetach(_session.authorityMode)) {
                     if (transitionToPartCarry()) {
@@ -642,9 +563,6 @@ namespace rock
                             currentEquippedWeaponOwnershipKey, leftRuntimeState, rightRuntimeState, decision);
                     }
                 } else {
-                    // Visual-only support cannot carry, so the firing grip is
-                    // the weapon's only carrier: the open firing hand keeps
-                    // the two-hand hold instead of dropping the weapon.
                     if (partGrip(supportHandIsLeft).attachOnly && retainOnSurface(false))
                         break;
                     recordGripReleaseRetained(isFiringHandLeft(), "two-hand-noncarry-support");
@@ -691,9 +609,6 @@ namespace rock
                         firingGripProximityAuthorityEnabled, currentEquippedWeaponOwnershipKey,
                         supportRuntimeState.providerPartAuthority);
                 }
-                // Contact can start an acquisition that the authored zone rejects.
-                // Until it commits, keep publishing the firing-hand carry and
-                // processing its release input, including on repeated attempts.
                 if (_session.state == TwoHandedState::PrimaryOnly) {
                     updatePrimaryOnlyGrip(_session.weaponNode, currentEquippedWeaponOwnershipKey, primaryGripInput,
                         handlingSettings.primaryDetachEnabled, dt);
@@ -702,14 +617,8 @@ namespace rock
             break;
         }
 
-        // Enforce the left-firing weapon-node ownership contract after every
-        // state/role transition this frame (idempotent; also the parent
-        // watchdog for engine-side re-attach).
         syncFiringHandWeaponNodeOwnership(weaponNode);
         updateHandVisualReturns(dt);
-        // State transitions and their replacement publications must finish
-        // before stale scoped roles are removed. This keeps hFRIK under one
-        // continuous ROCK authority selection across scope and role edges.
         reconcileDeferredScopeHandAuthority(weaponNode);
         applyRightOneHandRecoil(weaponNode);
         return finishUpdate();
@@ -814,15 +723,7 @@ namespace rock
 
     bool TwoHandedGrip::blocksAuthoredPrimaryGripWeaponAlignment() const
     {
-        /*
-         * Right-firing PrimaryOnly is lifecycle/input ownership only: hFRIK
-         * still publishes the native Weapon transform every frame. Treating
-         * that state as a competing transform owner made the authored
-         * calibration disappear immediately after a support-hand return.
-         * Left-firing carry always remains ROCK-owned even in PrimaryOnly or
-         * visual-only support mode, and the topology blocker is included as a
-         * fail-closed witness if state and bridge cleanup ever diverge.
-         */
+        // Right PrimaryOnly leaves the weapon transform with FRIK; only ROCK-owned carries conflict.
         return usesLeftFiringCarry() || _leftCarry.weaponNodeOwnershipBlockEngaged || ownsWeaponTransform();
     }
 
@@ -892,9 +793,6 @@ namespace rock
         clearWeaponPoseHandoffBlend("transition-to-inactive", true);
         clearFiringHandoffBlend("transition-to-inactive", true);
         const bool weaponReturnActive = _visuals.returningWeapon.localTransition.active;
-        // Weapon-node topology always returns to native immediately. A visual
-        // return owns only ROCK's later transform publication, never hFRIK's
-        // external-left-carry topology switch.
         releaseFiringHandWeaponNodeOwnership(_session.weaponNode);
         clearPrimaryGripFingerPose(isFiringHandLeft(),
             weaponReturnActive && _visuals.returningWeapon.followsAuthoredPrimaryGrip);
@@ -959,8 +857,6 @@ namespace rock
         if (!weaponReturnActive) {
             _visuals.hasLastRenderedWeaponWorld = false;
         }
-        // The firing-hand role is grip-session state: outside manual
-        // ownership the weapon is FRIK/native-carried by the right hand.
         _session.firingHandIsLeft = false;
         _firing.leftDampedFollowFrame = {};
         clearLeftFiringSupportReleaseReturn("grip-released");
@@ -988,8 +884,6 @@ namespace rock
         }
 
         _firing.transferredPrimaryGrip = {};
-        // Drop the old hand's role-tagged FRIK publications; the new hand's
-        // grip-frame capture and pose publication are owned by the caller.
         clearPrimaryGripFingerPose(isFiringHandLeft());
         clearPrimaryGripWorldAuthority(isFiringHandLeft());
         clearPrimaryDetachVisualAuthority(isFiringHandLeft());
@@ -1003,8 +897,6 @@ namespace rock
         clearLeftFiringSupportReleaseReturn("firing-hand-changed");
         clearFiringHandoffBlend("firing-hand-changed", true);
         _session.firingHandIsLeft = isLeft;
-        // Each physical hand retains its own identity-bound support verdict;
-        // changing the firing role does not change either handguard seat.
         ROCK_LOG_INFO(Weapon, "TwoHandedGrip: firing hand switched to {} reason={}", isLeft ? "left" : "right",
             reason ? reason : "unknown");
     }

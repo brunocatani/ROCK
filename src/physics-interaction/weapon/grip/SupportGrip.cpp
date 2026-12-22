@@ -1,11 +1,4 @@
-// Support-hand grip: authored capability qualification and selection, dynamic
-// acquisition, the capture transaction (capturePartGrip, whose finger solve
-// lives in SupportGripFingerSolve.cpp), grip formation (transitionToGripping),
-// release, and rebind across collision generations.
-//
-// updateFullWeaponAuthorityGrip also lives here deliberately: the full two-hand
-// solve only runs while a support grip holds the weapon, so its state and
-// lifetime are owned by this module.
+// Support-hand grip acquisition, capture, rebind, and full two-handed weapon solve.
 #include "physics-interaction/hand/HandFingerMirrorMath.h"
 #include "physics-interaction/weapon/authored/VanillaWeaponGripFrame.h"
 #include "physics-interaction/weapon/collision/DynamicWeaponCollision.h"
@@ -86,8 +79,6 @@ namespace rock
         if (!blockFrikPrimaryWeaponPose())
             return reject("support-pose-blocker-unavailable");
 
-        // Only the support station crosses the inventory boundary. Starting a
-        // primary-only session here would invent a firing grip on the free hand.
         setFiringHand(!captured.isLeft, "support-equip-transfer");
         _session.weaponNode = weaponNode;
         _session.weaponGenerationKey = generation;
@@ -151,7 +142,7 @@ namespace rock
         if (supportAttach)
             *supportAttach = {};
         if (isHandsFreeRetained())
-            return reject("hands-free-retained"); // There is no hand carry to restore after a menu.
+            return reject("hands-free-retained");
         auto* node = isManualOwnershipActive() ? _session.weaponNode : _firing.rightCanonicalWeaponNode;
         if (!node)
             return reject("weapon-node-unavailable");
@@ -363,14 +354,6 @@ namespace rock
             return std::isfinite(output.x) && std::isfinite(output.y) && std::isfinite(output.z);
         };
 
-        /*
-         * The native authored frame defines the RIGHT-fire/LEFT-support
-         * activation axes. The LEFT-fire/RIGHT-support topology must not reuse
-         * that left-facing cone. Reflect both axes through weapon-local X, the
-         * same bilateral plane used by the mirrored right support seat. This
-         * keeps LEFT and RIGHT topology independent while preserving DOWN and
-         * the full swept cone as an exact geometric mirror.
-         */
         const RE::NiTransform rightFiringHandWorld =
             transform_math::composeTransforms(weaponWorld, rightHandWeaponLocal);
         if (!isFiniteTransform(rightFiringHandWorld)) {
@@ -448,8 +431,6 @@ namespace rock
         }
 
         const bool supportHandIsLeft = isLeft;
-        // These topologies describe the authored seat's handedness even when
-        // the firing grip is vacant and both support seats are occupied.
         const auto handTopology =
             authored_weapon_grip_activation_policy::resolveHandTopology(!isLeft, supportHandIsLeft);
         if (authoredHand.lastStableDirectionGenerationKey != candidate.weaponGenerationKey ||
@@ -476,13 +457,6 @@ namespace rock
             return;
         }
 
-        /*
-         * While both hands hold a left-fired weapon under full authority,
-         * weaponNode->world is the wand-aimed basis pre-write that the
-         * two-hand solve overrides later this frame. The seat, its cone, and
-         * the touch gate belong on the weapon the player sees, so use the
-         * rendered record there; every other state renders the node pose.
-         */
         const bool nodeHoldsBasisPreWrite = _session.state == TwoHandedState::Gripping && usesLeftFiringCarry() &&
             ownsWeaponTransform() && _visuals.hasLastRenderedWeaponWorld &&
             isFiniteTransform(_visuals.lastRenderedWeaponWorld);
@@ -654,8 +628,6 @@ namespace rock
         if (!seatAvailable)
             return false;
 
-        // Authored cones can admit a hand without a collision contact. Such
-        // admission must still respect a provider's exclusive part whitelist.
         provider::PartQuery query{};
         query.weaponGenerationKey = generation;
         query.bodyId = weapon_part_runtime::kInvalidBodyId;
@@ -728,9 +700,6 @@ namespace rock
             return;
         }
         if (!ready) {
-            // Absence becomes fallback authority only after continuously ready
-            // elapsed time. Reload/equip gaps therefore cannot spend the
-            // qualification budget while authored capture is unavailable.
             if (state.capability == authored_support_grab_policy::Capability::Pending) {
                 state.readySeconds = 0.0f;
             }
@@ -841,14 +810,9 @@ namespace rock
                     candidate.weaponGenerationKey == currentWeaponGenerationKey,
             });
 
-        // A proven usable pose stays authoritative across the short frame-local
-        // capture gaps bridged by advanceAuthoredSupportCapabilityQualification.
-        // Positive captured data always recovers immediately, including after
-        // an unavailable verdict.
         if (state.capability == Capability::Usable && !candidate.poseAbsent &&
             observation.capability != Capability::Usable && !candidateResolved) {
-            // The timed candidate-loss path owns the transition back to
-            // Pending. A single missing frame never revokes authored authority.
+            // Timed candidate-loss path handles transition back to Pending.
         } else {
             setAuthoredSupportCapability(isLeft, observation.capability, observation.reason);
         }
@@ -972,14 +936,7 @@ namespace rock
 
     void TwoHandedGrip::lockPartGripToWeaponRoot(bool isLeft)
     {
-        /*
-         * Part-carry feeds its own solved weapon transform back as the next
-         * frame's base, so grips must resolve exclusively through the captured
-         * weapon-root frames while it is active. Following live part-node
-         * chains lets any per-frame part animation integrate into a steady
-         * carry drift and pulls the locked hand visuals apart (verified by
-         * telemetry: rigid-weapon grip separation grew frame over frame).
-         */
+        // Part-carry feeds its solved weapon back each frame; live part chains would integrate drift.
         WeaponPartGrip& grip = partGrip(isLeft);
         grip.hasSourceFrames = false;
         grip.hasAttachmentWeaponLocal = false;
@@ -1029,13 +986,6 @@ namespace rock
             return;
         }
 
-        /*
-         * Position-only authored mode must also reuse the canonical: the
-         * solver hand deliberately reports the physical (natural) wrist while
-         * ROCK presents the authored seat, so recapturing the relation from
-         * it would rebase the whole two-hand hold - presented seat and
-         * PAPER's manual-cycle baseline - onto the un-authored wrist frame.
-         */
         const bool reuseRightFiringCanonicalGrip =
             scope_safe_hand_frame_math::shouldReuseRightFiringCanonicalGrip(_scope.menuOpenThisFrame,
                 isFiringHandLeft(),
@@ -1058,10 +1008,6 @@ namespace rock
         RE::NiTransform nativeWeaponLocalBaseline = weaponNode->local;
         if (_hasWeaponNodeLocalBaseline && _session.weaponNode == weaponNode &&
             _session.equippedWeaponOwnershipKey == currentEquippedWeaponOwnershipKey) {
-            // A support re-grab can occur during left carry, a bipod detach,
-            // or a driven two-hand pose. That presented parent-local transform
-            // is not the native return pose. Preserve it for this exact item
-            // and root, even when its collider generation was rebuilt.
             nativeWeaponLocalBaseline = _weaponNodeLocalBaseline;
             ROCK_LOG_DEBUG(Weapon,
                 "TwoHandedGrip: retained native return baseline ownership={:016X} firing={} "
@@ -1075,18 +1021,6 @@ namespace rock
             nativeWeaponLocalBaseline = _visuals.returningWeapon.nativeBaselineLocal;
         }
 
-        /*
-         * A LEFT firing hand entering a two-handed grip KEEPS its captured
-         * authored hand seat and grip point; native weapon aim remains in its
-         * separate generation-bound frame. Recapturing from the live hand both
-         * replaced that authored hold with the momentary squeeze orientation
-         * (round-2 arm break) and rebased the promotion grip point onto
-         * whatever pose the node carried at grab time (round-4 role theft).
-         * The right hand recaptures as before - its frames deliberately ride
-         * FRIK's authored carry and feed the canonical snapshot.
-         */
-        // A direct handoff must capture against the same firing seat used by
-        // its admission cylinder, without rebasing it onto the live wrist.
         const bool keepFiringHold = _firing.hasPrimaryHandWeaponLocal &&
             (usesLeftFiringCarry() ||
                 (decision.acquisitionSource == WeaponInteractionAcquisitionSource::FiringGripZone &&
@@ -1155,14 +1089,6 @@ namespace rock
             _firing.hasPrimaryHandWeaponLocal = true;
         }
 
-        /*
-         * At capture the firing grip point is the primary palm, so the support
-         * palm distance selects visual-only attachment near the firing grip or
-         * full two-handed manipulation farther out. This applies uniformly to
-         * equipped weapons and is bypassed by explicit provider grab modes.
-         * If the distance cannot be measured, retain full authority rather
-         * than assuming the hand is inside the proximity radius.
-         */
         if (firingGripProximityAuthorityEnabled) {
             RE::NiTransform supportTransform{};
             if (tryGetSolverHandTransform(supportHandIsLeft, supportTransform)) {
@@ -1235,25 +1161,12 @@ namespace rock
         }
         clearDynamicSupportAcquisition("new-two-hand-acquisition", true);
         resetLockedHandVisualLerp();
-        // The firing hand already occupies its seat. Only the arriving
-        // support hand acquires a pose; the firing hand rides the weapon's
-        // blend directly, without a second interpolation away from its grip.
         _visuals.primaryHandLerp.initialized = true;
         clearPrimaryGripFingerPose(primaryHandIsLeft);
         clearPrimaryGripWorldAuthority(primaryHandIsLeft);
-        /*
-         * capturePartGrip has already committed the new support finger data
-         * into this hand's WeaponPartGrip. Do not run the support-pose release
-         * helper here: it erases the captured scalar and exact local
-         * transforms before the alpha-zero publication below. The existing
-         * role tag is replaced by publishGripHandPoses in the same update, and
-         * applyPartGripLockedVisual replaces its world authority.
-         */
+        // Do not call clearSupportGripPose here: capturePartGrip already committed the new support finger pose.
         if (!keepFiringHold) {
             _session.firingGripSequence = ++_session.gripCaptureSequence;
-            // A right-hand capture here rides hFRIK's authored carry. Commit
-            // the canonical snapshot only after every support baseline is
-            // valid, so a failed acquisition cannot replace the prior carry.
             rememberRightFiringHandCanonicalFrame(weaponCollision.getCurrentEquippedWeaponInstanceContentKey());
         }
 
@@ -1290,25 +1203,13 @@ namespace rock
         if (useDynamicSupportAcquisition) {
             beginDynamicSupportAcquisition(supportHandIsLeft, supportGrip, dynamicPrimaryStartWorld,
                 dynamicSupportStartWorld);
-            /*
-             * Capture and first publication are one transaction. dt=0 keeps
-             * alpha exactly zero while publishing the frozen finger pose, the
-             * pivot-preserving one-hand weapon frame, the seated firing hand,
-             * and the live support hand root
-             * before this update returns to PhysicsInteraction.
-             */
             updateFullWeaponAuthorityGrip(weaponNode, 0.0f);
         } else if (_session.authorityMode ==
                 weapon_support_authority_policy::WeaponSupportAuthorityMode::FullTwoHandedSolver &&
             supportGrip.authoredSupportGrip && !supportGrip.providerPartAuthority.active && !supportGrip.attachOnly) {
-            // Retain the pose already published by carry or its return. A
-            // re-grab may interrupt either return before it reaches aim.
             armWeaponPoseHandoffBlend("authored-support-acquired");
             updateFullWeaponAuthorityGrip(weaponNode, 0.0f);
         } else {
-            // Publish the initial frame for VisualOnlySupport and provider-part
-            // grips in the same tick so primary finger/world authority and
-            // left-firing carry never drop out for a frame after line 1240.
             updateGripping(weaponNode, 0.0f);
         }
     }
@@ -1349,19 +1250,6 @@ namespace rock
     bool TwoHandedGrip::providerPartTargetNewlyMatchesGrip(const WeaponPartGrip& grip,
         std::uint64_t currentWeaponGenerationKey) const
     {
-        /*
-         * Upgrade twin of providerPartAuthorityStillCurrent: a support grip
-         * captured WITHOUT provider authority whose own part NOW resolves to
-         * a matched provider target — a consumer armed its whitelist while
-         * the hand was already holding the part (for example a consumer
-         * that switches an authority grab to attach-only mid-hold). The
-         * caller releases the grip; the still-held grab recaptures within a
-         * couple of frames under the new resolution, through the same
-         * re-resolve path the downgrade direction uses when a target
-         * disappears mid-grip. The query is built from the grip's own
-         * captured contact identity, not the live contact, so a flickering
-         * contact cannot convert against the wrong part.
-         */
         if (!grip.active || grip.providerPartAuthority.active) {
             return false;
         }
@@ -1393,12 +1281,6 @@ namespace rock
         }
 
         if (grip.authoredSupportGrip || grip.transferredLooseGrip) {
-            // Authored and transferred grips are weapon-root-local data. A generated-body
-            // rebuild changes only the collision generation; it cannot revoke
-            // or relocate the seat that is already being held. The carry calibration
-            // stays too: without it the weapon snaps from where the hand holds it to
-            // the authored seat's relation, as it did when the colliders arrived
-            // under a hand that had taken the weapon before them.
             const bool carryBaseline = grip.supportInputBaseline.active &&
                 grip.supportInputBaseline.kind == SupportInputBaselineKind::PartCarry;
             const bool carryBaselineLive = carryBaseline && grip.attachmentRoot == _session.weaponNode &&
@@ -1417,8 +1299,6 @@ namespace rock
         }
 
         if (grip.attachOnly && grip.contactBodyId == weapon_part_runtime::kInvalidBodyId) {
-            // A grab point held with no collider, in its source node's frame. The key
-            // changing leaves it be, as long as that node is still in the weapon.
             if (!scene_relation::nodeContainsNode(_session.weaponNode, grip.attachmentRoot, 64)) {
                 ROCK_LOG_WARN(Weapon,
                     "TwoHandedGrip: grab point grip rebind failed closed hand={} generation={:016X} source='{}'",
@@ -1507,9 +1387,6 @@ namespace rock
         }
 
         grip.weaponGenerationKey = currentWeaponGenerationKey;
-        // The support input-to-target relation belongs to the old collision
-        // generation. The game-thread reconciliation step recaptures it from
-        // current transforms only after the new generation is eligible.
         clearSupportInputBaseline(grip, "rebind-generated-generation");
         grip.contactBodyId = bestDescriptor->bodyId;
         grip.attachmentRoot =
@@ -1551,8 +1428,6 @@ namespace rock
             return false;
         }
         if (currentWeaponGenerationKey == 0) {
-            // PrimaryOnly rides the native firing-hand attach and can retain
-            // ownership while the complete collider set is still building.
             if (!_hasWeaponNodeLocalBaseline || _session.weaponNode != currentWeaponNode) {
                 _weaponNodeLocalBaseline = currentWeaponNode->local;
                 _hasWeaponNodeLocalBaseline = true;
@@ -1598,10 +1473,6 @@ namespace rock
             }
         }
         if (preserveFiringCanonical) {
-            // The seat and exact finger poses are weapon-local, independent
-            // of generated bodies. Rebind their generation after the carry
-            // survives the rebuild; recapturing a detached hand would replace
-            // the firing seat with the free hand's current pose.
             ROCK_LOG_INFO(Weapon,
                 "TwoHandedGrip: firing canonical rebound across collision rebuild oldGeneration={:016X} "
                 "newGeneration={:016X} ownership={:016X} content={:016X}",
@@ -1651,9 +1522,6 @@ namespace rock
         RE::NiTransform supportTransform{};
         RE::NiTransform primaryDriverWorld{};
         RE::NiTransform supportDriverWorld{};
-        // Authored hands are presentation targets during a native cycle.
-        // Use the same controller-derived physical frames as one-hand carry;
-        // animated wrists must not become inputs to the two-hand weapon solve.
         const bool primaryTransformAvailable =
             gunstockAim || primaryHandIsLeft || supportGrip.authoredSupportGrip || supportGrip.transferredLooseGrip
             ? tryResolvePhysicalHandFrame(primaryHandIsLeft, primaryTransform, primaryDriverWorld)
@@ -1669,9 +1537,6 @@ namespace rock
                 "primaryHand={} primaryAvailable={} supportAvailable={} authored={} transferred={}",
                 runtime_state::currentFrame().frameIndex, firingHandName(), primaryTransformAvailable,
                 supportTransformAvailable, supportGrip.authoredSupportGrip, supportGrip.transferredLooseGrip);
-            // Missing pose input is not release intent. Keep grip-local data
-            // and ownership; the controller still handles release/identity
-            // changes and retries this solve with fresh input next frame.
             return;
         }
 
@@ -1686,46 +1551,11 @@ namespace rock
                     supportGrip.supportInputBaseline.primaryInputToGripTargetLocal, supportDriver.world,
                     supportGrip.supportInputBaseline.inputToGripTargetLocal, calibratedPrimaryTransform,
                     calibratedSupportTransform);
-            /*
-             * Dynamic support grabs have TWO intended behaviors, selected by
-             * the grabbed part kind. This split is deliberate product
-             * behavior, not a workaround - keep both paths when refactoring.
-             *
-             * 1) Delta-preserving parts (Magazine, Bolt, ChargingHandle,
-             *    Slide):
-             *    the captured tandem relation is kept as-is for the whole
-             *    hold. The resolved targets start with zero solver error, so
-             *    only post-capture hand deltas move the part/weapon and the
-             *    physical controller-to-seat gap from the accept moment is
-             *    intentionally preserved. These are manipulation parts: the
-             *    player grabs them at a distance and pulls/pushes relative
-             *    to where the grab began, and snapping the seat onto the
-             *    controller would yank the manipulation stroke.
-             *
-             * 2) Every other part (foregrip, handguard, barrel, ...): the
-             *    hold should converge onto the real hand like authored
-             *    grabs, closing the accept-moment gap (alignmentBlend
-             *    below). Without this, a detached grab stayed visibly
-             *    detached for the whole hold.
-             */
+            // Operating parts keep capture delta so distant grabs move relative to where they started.
             const bool preserveCaptureDelta = supportGrip.partKind == WeaponPartKind::Magazine ||
                 supportGrip.partKind == WeaponPartKind::Bolt ||
                 supportGrip.partKind == WeaponPartKind::ChargingHandle || supportGrip.partKind == WeaponPartKind::Slide;
             if (inputBaselineResolved && !preserveCaptureDelta) {
-                /*
-                 * Behavior 2: retarget the support input onto the true
-                 * physical support hand (raw damped driver x natural-bone
-                 * relation; never the rendered hand, which is ROCK's own
-                 * output during the hold) so the seat converges onto the
-                 * real controller the way authored grips do. The primary
-                 * relation stays captured: that hand is already seated and
-                 * anchors weapon translation. The blend starts at 0 on the
-                 * attach frame (first-publication invariant: attaching must
-                 * not move the weapon) and is advanced only after being
-                 * consumed. If the physical frame is unavailable the blend
-                 * holds and the captured tandem target remains the input
-                 * (behavior 1 as the fail-closed state).
-                 */
                 auto& baseline = supportGrip.supportInputBaseline;
                 RE::NiTransform physicalSupportHandWorld{};
                 RE::NiTransform physicalSupportDriverWorld{};
@@ -1768,10 +1598,6 @@ namespace rock
         RE::NiTransform recoilDelta{};
         const bool recoilConsumed = consumeOwnedWeaponRecoil(recoilDelta);
         if (recoilConsumed) {
-            // Both solver inputs are isolated physical intent, including the
-            // dynamic driver baseline above. Add recoil once after baseline
-            // selection, then constrain it against the fixed support target.
-            // FRIK does not add recoil to either already-solved hand seat.
             const auto recoiledPrimary = transform_math::composeTransforms(recoilDelta, calibratedPrimaryTransform);
             if (isUsableHandAuthorityTransform(recoiledPrimary)) {
                 calibratedPrimaryTransform = recoiledPrimary;
@@ -1800,9 +1626,6 @@ namespace rock
             const auto* nodes = f4vr::getPlayerNodes();
             const auto* wand =
                 nodes ? (primaryHandIsLeft ? nodes->SecondaryWandNode : nodes->primaryWandNode) : nullptr;
-            // The axis-only authored solve preserves the input frame's roll.
-            // A cycling Weapon root contains graph motion at AfterArmSolve;
-            // seed from ROCK's controller basis, never that animated root.
             const bool meleeWeapon =
                 _recoil.weaponEvidence.resolved && _recoil.weaponEvidence.sizeClass == WeaponSizeClass::Melee;
             RE::NiTransform aimWand = wand ? wand->world : RE::NiTransform{};
@@ -1826,9 +1649,6 @@ namespace rock
                 return;
             }
         }
-        // Both ends of acquisition must use this solver's frame. FRIK's
-        // AfterArmSolve Weapon pose is intermediate; using its support seat
-        // here leaks graph/previous-grip rotation into the blend at alpha 0.
         const RE::NiPoint3 currentSupportWorld = controllerAimRequired
             ? makePrimaryAnchoredSupportGripTarget(solverInput.weaponWorldTransform, _firing.primaryGripLocal,
                   supportGripLocal, primaryController)
@@ -1851,34 +1671,11 @@ namespace rock
         solverInput.supportNormalTargetWorld =
             computePalmNormalFromHandBasis(calibratedSupportTransform, supportHandIsLeft);
         solverInput.useSupportNormalTwist = true;
-        /*
-         * Authored support acquisition already eases the support-point axis
-         * through _support.rotationBlend. Applying its palm-normal twist at full
-         * strength on the first solver frame bypassed that easing and snapped
-         * weapons whose native firing hold has a non-neutral orientation.
-         * Dynamic acquisition still solves the complete composite correction
-         * here and applies its own shortest-arc partial rotation below.
-         */
         solverInput.supportNormalTwistFactor = SUPPORT_NORMAL_TWIST_FACTOR *
             (supportGrip.authoredSupportGrip && !dynamicAcquisition ? _support.rotationBlend : 1.0f);
 
         if (supportGrip.disableAuthoredSupportNormalTwist) {
-            /*
-             * Authored support in either hand topology removes the palm-normal
-             * twist about the primary-support grip axis - the roll that
-             * corkscrews the weapon around its own barrel on offhand attach -
-             * not the axis-aiming rotation. Keep the proven full solve (axis
-             * aim toward the offhand plus primary-anchored translation) and
-             * drop only the roll term.
-             *
-             * Do NOT reintroduce "freeze all rotation and let the support
-             * seat own translation". Tried twice (locked-ray anchor, then
-             * real offhand-controller anchor): the native weapon rotation
-             * swings with wrist/arm IK as the firing hand translates, and
-             * the weapon-origin-to-support-seat lever converts that swing
-             * into inverted, amplified weapon motion around the static
-             * offhand seat (trace evidence).
-             */
+            // Drop palm-normal roll on authored support so offhand attach does not corkscrew the barrel.
             solverInput.useSupportNormalTwist = false;
             solverInput.supportNormalTwistFactor = 0.0f;
         }
@@ -1988,8 +1785,6 @@ namespace rock
                 acquisition.durationSeconds);
             _support.rotationBlend = acquisition.easedAlpha;
 
-            // Gunstock centring moves the pivot seat sideways; ease it with the
-            // rotation. Otherwise both seats are the firing grip.
             const auto acquisitionSolve =
                 weapon_support_acquisition_math::applyRotationAroundPrimaryPivot<RE::NiTransform, RE::NiPoint3>(
                     solverInput.weaponWorldTransform, solved.rotationDelta,
@@ -2012,17 +1807,10 @@ namespace rock
         const bool supportBaselineAttachPublication =
             supportInputBaselineActive && supportGrip.supportInputBaseline.firstPublicationPending;
         if (supportBaselineAttachPublication) {
-            /*
-             * Acquisition may move the visual support hand, but the first
-             * support publication cannot alter the primary-owned weapon
-             * transform. Starting next frame, the calibrated support input
-             * contributes only its post-capture tandem delta.
-             */
+            // Keep weapon at capture pose on first publication so attaching does not jump the gun.
             appliedWeaponWorld = supportGrip.supportInputBaseline.weaponWorldAtCapture;
         }
 
-        // Firing-grip reattach: ease the rendered part-carry pose into this
-        // two-hand solve; both locked hands ride the eased weapon.
         appliedWeaponWorld = resolveWeaponPoseHandoffBlend(appliedWeaponWorld, dt);
 
         if (!applyWeaponVisualAuthority(weaponNode, appliedWeaponWorld)) {
@@ -2042,9 +1830,6 @@ namespace rock
         if (!applyLockedHandVisualAuthority(weaponNode, applyPrimaryHandAuthority, true, dt, &primaryTransform,
                 &supportTransform)) {
             _hasSolvedWeaponTransform = false;
-            // FRIK can temporarily reject an unreachable target even after
-            // accepting the next target. Keep the logical grip and retry;
-            // failed visual publication must not manufacture release intent.
             ROCK_LOG_SAMPLE_WARN(Weapon, 2000,
                 "TwoHandedGrip: retaining support grip while locked hand authority recovers");
             return;
@@ -2158,9 +1943,6 @@ namespace rock
         bool rightRecoilApplied = false;
 
         if (usesLeftFiringCarry()) {
-            // Visual-only support never steers aim, but with a LEFT firing
-            // hand the weapon itself must still be ROCK-carried (FRIK's glue
-            // is blocked); the shooting-cup right hand stays visual-only.
             if (!solveLeftFiringWeaponCarry(weaponNode, dt)) {
                 return;
             }
@@ -2178,9 +1960,6 @@ namespace rock
                 transitionToInactive(false);
                 return;
             }
-            // Use ROCK's controller aim, as the same-frame Weapon root can
-            // contain cycling animation. Retain the acquired point and add
-            // this frame's recoil once before presenting either hand.
             transferredWeaponWorld.translate += computeGrabPalmPointWorldFromHandBasis(physicalHand, false) -
                 transform_math::localPointToWorld(transferredWeaponWorld, _firing.primaryGripLocal);
             RE::NiTransform recoilDelta{};
@@ -2192,9 +1971,6 @@ namespace rock
                 return;
             }
         } else {
-            // Publish the firing-hand recoil before deriving the support seat.
-            // Both hands then follow one recoiled weapon frame; FRIK receives
-            // no extra per-hand kick for this owned recoil sample.
             rightRecoilApplied = applyRightOneHandRecoil(weaponNode);
         }
 
@@ -2386,8 +2162,6 @@ namespace rock
         const bool rightHandTransformMirrored = tryBuildMirroredSupportHandWeaponLocal(candidate.leftHandWeaponLocal,
             mirroredRightHandWeaponLocal, _holdingMirrorPlane);
 
-        // Exact skeleton mirror of the authored left finger locals; the
-        // bone order and therefore the mask are identical on both hands.
         std::array<RE::NiTransform, 15> mirroredRightFingerLocals{};
         const bool rightFingerPoseMirrored =
             candidate.leftFingerLocalTransformMask == kCompleteFingerLocalTransformMask &&
@@ -2446,8 +2220,6 @@ namespace rock
                 candidate.rightFingerLocalTransformMask != kCompleteFingerLocalTransformMask) {
                 return false;
             }
-            // Keep the cached mirror uncalibrated. Each new grab consumes the
-            // current setting once, and active captures remain stable.
             outHandWeaponLocal = weapon_grip_calibration::shiftedHand(candidate.rightHandWeaponLocal,
                 g_rockConfig.rockRightSupportGripOffsetGameUnits, false);
             outFingerLocalTransforms = candidate.rightFingerLocalTransforms;
@@ -2553,7 +2325,6 @@ namespace rock
     {
         const auto& baseline = grip.supportInputBaseline;
         if (baseline.active && baseline.kind == SupportInputBaselineKind::PartCarry) {
-            // Once per dropped calibration: a cleared baseline is inactive afterwards.
             ROCK_LOG_INFO(Weapon,
                 "PART_CARRY_ZERO cleared site={} hand={} state={} pivot={} gripActive={} grip={}/{} "
                 "generation={:016X}/{:016X} ownership={:016X}/{:016X}",
@@ -2570,12 +2341,7 @@ namespace rock
     {
         outHandWorld = {};
         outDriverWorld = {};
-        // WeaponOffset is an animated native frame, not a rigid hand mount.
-        // FRIK 2.3 can move it independently of the neutral first-person hand
-        // (including restoring native kick after its arm solve). Reusing a
-        // captured offset-to-hand relation feeds that motion into our target.
-        // The shared hand service already isolates the current physical hand
-        // from our claims and native recoil; use that single authority here.
+        // WeaponOffset is animated by FRIK; read the isolated physical hand from frik_hand_world_authority.
         const bool calibrated = frik_hand_world_authority::hasCalibratedRawHandFrame(isLeft);
         const bool driverAvailable = frik_hand_world_authority::tryGetWeaponDriverWorld(isLeft, outDriverWorld);
         const bool rawAvailable = frik_hand_world_authority::tryGetWeaponHandWorld(isLeft, outHandWorld);
@@ -2660,9 +2426,6 @@ namespace rock
         grip.acquisitionSource = decision.acquisitionSource;
         grip.gripSequence = ++_session.gripCaptureSequence;
         {
-            // The routing decision carries no support role or authored source
-            // name; both come from the evidence descriptor keyed by the
-            // contact body, matching the provider target-query construction.
             const auto evidence = weaponCollision.getProfileEvidenceDescriptors();
             const auto* descriptor = evidence.find(decision.bodyId);
             if (descriptor && descriptor->weaponGenerationKey == decision.weaponGenerationKey) {
@@ -2694,8 +2457,6 @@ namespace rock
             handoffInput.palmWorld = { palmPos.x, palmPos.y, palmPos.z };
             supportPalmInsideHandoffZone = firing_grip_reattach_zone_policy::evaluateZone(handoffInput).inside;
         }
-        // A palm inside the firing station attaches there; anywhere else on the
-        // weapon it continues as an ordinary support grip instead of refusing.
         const bool firingStationAcquisition = !providerPartAuthority.active &&
             (sharedFiringZone || decision.acquisitionSource == WeaponInteractionAcquisitionSource::FiringGripZone) &&
             supportPalmInsideHandoffZone;
@@ -2704,9 +2465,6 @@ namespace rock
         } else if (grip.acquisitionSource == WeaponInteractionAcquisitionSource::FiringGripZone) {
             grip.acquisitionSource = WeaponInteractionAcquisitionSource::ProximityProbe;
         }
-        // A second hand at the firing station receives the same exact authored
-        // firing pose, without taking weapon authority yet. Without that pose it
-        // continues as an ordinary support grip.
         const char* source = nullptr;
         RE::NiTransform firingStationHandWeaponLocal{};
         if (firingStationAcquisition &&
@@ -2725,8 +2483,6 @@ namespace rock
                 isLeft ? _firing.leftFingerLocalTransforms : _firing.rightFingerLocalTransforms;
             grip.fingerLocalTransformMask =
                 isLeft ? _firing.leftFingerLocalTransformMask : _firing.rightFingerLocalTransformMask;
-            // FRIK publication honours the joint mask, so a partial authored pose
-            // still poses the joints it has.
             grip.hasFingerLocalTransforms = grip.fingerLocalTransformMask != 0;
             grip.active = true;
             _session.authorityMode = weapon_support_authority_policy::WeaponSupportAuthorityMode::VisualOnlySupport;
@@ -2738,25 +2494,6 @@ namespace rock
 
         const RE::NiPoint3 palmDir = computePalmNormalFromHandBasis(handTransform, isLeft);
         const RE::NiPoint3 firingGripWorld = weaponLocalToWorld(_firing.primaryGripLocal, weaponNode);
-        /*
-         * Acquisition-only grip priority. Physical contact and the proximity
-         * probe are equivalent entry sources. Exact provider authority wins
-         * first. A live palm at the firing grip may then select the bounded
-         * dynamic ambidextrous handoff station when the authored seat is not
-         * itself at that grip. Otherwise an eligible authored relation wins,
-         * but only inside the enforced family cone and radial cap. Generated
-         * collision witnesses remain optional visualization and never qualify
-         * or reject the captured authored relation. A matched provider target
-         * remains the first
-         * authority. Otherwise the authored-only policy permits the dynamic
-         * mesh solver only when the mode is disabled or this exact weapon and
-         * support topology has qualified as lacking a usable authored pose. A
-         * missed cone/radius rejects instead of silently becoming dynamic. The
-         * final authored seat also selects visual-only versus full weapon
-         * authority. Provider AttachOnly remains PAPER/consumer glue. Once
-         * selected, the exact hand/weapon relation and 15 finger locals are
-         * latched; later candidate changes cannot move it.
-         */
         const bool authoredWeaponIdentityMatches = _support.authoredCandidate.weaponNode == weaponNode;
         const bool authoredGenerationMatches =
             _support.authoredCandidate.weaponGenerationKey == decision.weaponGenerationKey;
@@ -2878,15 +2615,6 @@ namespace rock
             }
             grip.authoredSupportGrip = true;
             grip.authoredRole = loose_weapon_authored_grab_policy::Role::Support;
-            /*
-             * Palm-normal twist belongs to the retired full-rigid authored
-             * support behavior, not to either ambidextrous topology. The
-             * mirrored right-support pose uses the same authored canonical and
-             * must inherit the exact right-fire/left-support contract: retain
-             * two-point axis aiming and primary-anchored translation, but never
-             * corkscrew the weapon around that axis. Do not gate this by the
-             * current firing hand again.
-             */
             grip.disableAuthoredSupportNormalTwist =
                 _firing.rightCanonicalSource == RightFiringCanonicalSource::AuthoredAnimation;
             grip.authoredSupportCaptureSequence = _support.authoredCandidate.captureSequence;
@@ -2899,8 +2627,7 @@ namespace rock
             grip.hasSourceFrames = false;
             grip.hasAttachmentWeaponLocal = false;
 
-            // hFRIK requires the role-tagged numeric pose to exist before the
-            // exact per-joint local override can win at the same priority.
+            // FRIK requires a base hand pose before per-joint local overrides apply at the same priority.
             setSupportGripPose(isLeft, nullptr, nullptr);
             grip.fingerLocalTransforms = authoredSupportFingerLocalTransforms;
             grip.fingerLocalTransformMask = authoredSupportFingerLocalTransformMask;
@@ -2975,8 +2702,6 @@ namespace rock
         }
 
         if (selectionDecision.selection == authored_support_grab_policy::Selection::Reject) {
-            // The transaction-local grip was cleared before selection, so an
-            // intentional policy rejection leaves no partial hand authority.
             grip = {};
             return selectionDecision.selection;
         }
@@ -2994,13 +2719,6 @@ namespace rock
         }
         auto& fingerScratch = _fingerPoseSolveScratch->hands[isLeft ? 0u : 1u];
 
-        /*
-         * Pinch or palm, decided by where the fingers are, as a close grab of a
-         * loose object decides it. A point nearer the thumb-index line than the
-         * palm was found by the fingers: it is pinched where they are, so a tab
-         * on the side of a receiver is not pulled into the palm with the hand
-         * inside the weapon. A point the palm reached first seats in the palm.
-         */
         RE::NiPoint3 pinchCenterWorld{};
         if (anchoredPoint && decision.grabPoint.pinchFingersValid) {
             const auto thumb = transform_math::localPointToWorld(handTransform, decision.grabPoint.thumbTipHandLocal);
@@ -3045,17 +2763,11 @@ namespace rock
         }
 
         if (useDynamicHandoffGrip) {
-            // Only an animation with no support-arm track reaches this path.
-            // The shared firing station supplies placement; mesh contacts
-            // supply the support fingers without taking weapon authority.
             supportAttachmentRoot = weaponNode;
             grip.attachmentRoot = weaponNode;
             grip.gripLocal = _firing.primaryGripLocal;
             grip.grabNormalWorld = palmDir;
             if (firingGripZoneAcquisition) {
-                // The cylinder admits a distant palm, but the captured station
-                // is the firing grip itself. Coincident seats use visual-only
-                // support, never a full two-hand solver selected by approach distance.
                 _session.authorityMode = weapon_support_authority_policy::WeaponSupportAuthorityMode::VisualOnlySupport;
             }
         } else if (anchoredPoint) {
@@ -3078,9 +2790,6 @@ namespace rock
         const auto surfaceSeat =
             weapon_support_acquisition_math::alignHandFrameToGripSurface<RE::NiTransform, RE::NiPoint3>(handTransform,
                 palmPos, palmDir, gripWorldPoint, grip.grabNormalWorld, surfaceSeatMaxRadians);
-        // A pinch brings the middle of thumb and index onto the point and
-        // keeps the hand's rotation; that is at most the distance the fingers
-        // were from it, never the palm's.
         const RE::NiTransform adjustedHandTransform = grip.pinchHold
             ? weapon_two_handed_grip_math::alignHandFrameToGripPoint(handTransform, pinchCenterWorld, gripWorldPoint)
             : surfaceSeat.valid
@@ -3124,9 +2833,6 @@ namespace rock
             _hapticEvents.rightPartGripCaptured = true;
         }
 
-        // The authored-rejection WARN above already reports the full authored
-        // gate diagnostics when selection falls through; the capture line
-        // records only what identifies the resulting grip.
         ROCK_LOG_INFO(Weapon,
             "TwoHandedGrip: part grip captured hand={} weapon='{}' meshGrab={} fingerTriangles={} "
             "surfaceSeat={:.2f}deg acquisition={} authority={} provider={} attachOnly={} generation={:016X}",

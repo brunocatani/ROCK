@@ -1,5 +1,4 @@
-// Equipped-weapon frame: transitions, the per-frame equipped weapon update,
-// authored primary grip runtime, handling settings, and the shoulder stash.
+// Equipped-weapon frame stages, menu weapon hold, authored primary grip, and shoulder stash.
 #include "api/AuthoredInteractionService.h"
 #include "api/ProviderRuntimeServices.h"
 #include "mods-config/ModsConfigClient.h"
@@ -34,13 +33,6 @@ namespace rock
 {
     namespace
     {
-        /*
-         * Equipped-weapon stash reuses the loose-object back volume so the
-         * player learns one gesture. Body-zone collider/contact evidence is
-         * disabled for this variant: the equipped weapon has no held-body
-         * contact identity, so the HMD-relative back volume (forced on) is the
-         * gesture authority for hand-carried weapons.
-         */
         inline shoulder_stash::DetectorConfig makeEquippedWeaponStashDetectorConfig(bool enabled)
         {
             shoulder_stash::DetectorConfig config = makeShoulderStashDetectorConfig();
@@ -75,12 +67,6 @@ namespace rock
 
         inline f4vr::MuzzleFlash* getEquippedMuzzleFlashNodes()
         {
-            /*
-             * ROCK is the final weapon visual owner during mesh/hand authority.
-             * Any ROCK weapon write after the normal first-person weapon update
-             * must re-own the fire node from the current projectile node so the
-             * muzzle origin remains at the barrel tip.
-             */
             const auto equipWeaponData = getValidatedEquippedWeaponData();
             if (!equipWeaponData) {
                 return nullptr;
@@ -201,12 +187,9 @@ namespace rock
                 { .grabHeld = button.held, .grabPressed = button.pressed, .grabReleased = button.released }, press,
                 release, holding);
             button = { .held = filtered.grabHeld, .pressed = filtered.grabPressed, .released = filtered.grabReleased };
-            // The UI reads raw levels. Drain gameplay edges so opening the
-            // wheel cannot become a delayed detach after its lease is cleared.
             static_cast<void>(input_remap_runtime::consumeRawButtonState(isLeft, input_remap_policy::kGrabButtonId));
         }
 
-        // The nodes below `object` with their locals, bounded for a modded model.
         template <class Parts>
         void captureMenuHoldParts(RE::NiAVObject* object, Parts& parts, std::uint32_t depth = 0)
         {
@@ -237,8 +220,6 @@ namespace rock
         }
         const auto snapshot = _weaponCollision.getNativeScopeSightAnchorSnapshot();
         if (!snapshot.scopeEligible) {
-            // Native classification also runs while idle. Ordinary sights
-            // are an expected negative result, not a failed scope anchor.
             return false;
         }
         if (expectedWeapon &&
@@ -257,8 +238,6 @@ namespace rock
             .equippedWeaponOwnershipKey = snapshot.equippedWeaponOwnershipKey,
             .weaponFormID = snapshot.weaponFormID,
         };
-        // The interaction key: the ownership key from the draw, then the body
-        // set's generation, matching the scope target published before geometry.
         const native_scope_sight_anchor_policy::PublicationIdentity currentIdentity{
             .weaponGenerationKey = _weaponCollision.getCurrentWeaponInteractionKey(),
             .equippedWeaponOwnershipKey = _weaponCollision.getCurrentEquippedWeaponOwnershipKey(),
@@ -303,8 +282,6 @@ namespace rock
         const auto view = native_hand_equipment::equippedViews()[1];
         if (!view.weapon)
             return false;
-        // The index-1 collision generates from the presented model, so its
-        // sight anchor is local to that model.
         const auto snapshot = _secondaryWeaponCollision.getNativeScopeSightAnchorSnapshot();
         if (!snapshot.valid || !snapshot.scopeEligible || !snapshot.nativeScopeOverlayValid ||
             snapshot.weaponGenerationKey == 0 ||
@@ -314,7 +291,6 @@ namespace rock
                 reinterpret_cast<std::uintptr_t>(view.instance))) {
             return false;
         }
-        // The same ZOOM the mono renderer reads: instance first, then base.
         const auto* instance =
             view.instance ? static_cast<const RE::TESObjectWEAP::InstanceData*>(view.instance) : nullptr;
         const RE::BGSZoomData* zoom = instance ? instance->zoomData : nullptr;
@@ -371,7 +347,6 @@ namespace rock
 
     void PhysicsInteraction::applyPipboySupportRequest()
     {
-        // Covers a promotion's re-equip and draw after the menu closes.
         constexpr float kDeferredAttachSeconds = 5.0f;
         const auto request = native_hand_equipment::pendingSupportRequest();
         if (!request.sequence)
@@ -388,14 +363,10 @@ namespace rock
         const char* refused = nullptr;
         const char* applied = menu ? "applied-on-menu-exit" : "applied";
         if (request.attach) {
-            // In a menu: the carry saved when it opened. After a menu that
-            // equipped the weapon: the carry ROCK started for it since.
             auto carry = _equipped.transition.selectPipboyAttachCarry(menu, manual);
             const bool settling =
                 !menu && (_equipped.transition.isGripResumePending() || _equipped.transition.pendingGrip().pending);
             if (!carry.pending || !sameItem(carry) || settling) {
-                // The weapon may still be moving: equipped in this menu, or
-                // promoted from the second slot once it closes.
                 if (_equipped.deferredSupportSequence != request.sequence) {
                     _equipped.deferredSupportSequence = request.sequence;
                     _equipped.deferredSupportSeconds = 0.0f;
@@ -417,7 +388,6 @@ namespace rock
             } else {
                 if (!carry.pairedGrips.valid())
                     carry.pairedGrips = carry.supportAttach;
-                // Outside a menu the paired resume starts its own grip session.
                 if (!menu && manual)
                     _twoHandedGrip.reset();
                 grip = carry;
@@ -426,7 +396,6 @@ namespace rock
         } else if (!menu || !grip.pending || !sameItem(grip) || !grip.pairedGrips.valid()) {
             refused = "no-support-to-detach";
         } else {
-            // The firing-only resume keeps the firing grip captured with it.
             grip.supportAttach = grip.pairedGrips;
             grip.pairedGrips = {};
         }
@@ -436,28 +405,13 @@ namespace rock
             request.form, refused ? refused : applied);
     }
 
-    /*
-     * FRIK loads a weapon's offset only when it sees that weapon drawn, and for
-     * a weapon without a saved offset it takes the Weapon node's own transform
-     * of that frame. ROCK owns the node from the frame a weapon is drawn, so
-     * FRIK's copy is of whatever the node last held while FRIK owned it:
-     * another weapon, another moment. Handed the node for its weapon
-     * adjustment, FRIK placed the weapon there, out of view, until Reset
-     * (observed at runtime: 10mm, no saved offset).
-     *
-     * So on the frame the adjustment opens, after ROCK's claims are off the
-     * node, the weapon is hidden for FRIK's weapon pass only. FRIK records the
-     * hand as empty, and on the next frame sees the weapon drawn on a node it
-     * owns: it takes that frame's transform and loads the offset from it. The
-     * node is shown again before anything is rendered.
-     */
+    // FRIK loads a weapon's offset only on draw; hide Weapon for FRIK's pass when adjustment opens so it re-loads.
     void PhysicsInteraction::beginFrikWeaponAdjustmentHandoff()
     {
         const bool open = runtime_state::currentFrame().frikWeaponAdjustmentOpen;
         const bool opened = open && !_equipped.frikAdjustmentWasOpen;
         _equipped.frikAdjustmentWasOpen = open;
         auto* node = opened ? resolveEquippedWeaponInteractionNodeDirect() : nullptr;
-        // A weapon not drawn needs nothing: FRIK owns the node when it is.
         if (!node || !equipped_weapon_visual_state::isLocallyVisible(node))
             return;
         equipped_weapon_visual_state::setLocallyVisible(node, false);
@@ -504,10 +458,6 @@ namespace rock
                 frik_visual_authority::handFromBool(_equipped.menuHoldFingerHand == 1));
             _equipped.menuHoldFingerHand = -1;
         };
-        // A menu resets ROCK's grip session and its FRIK blocks. Without them
-        // FRIK poses the hand for the previous weapon and returns the weapon
-        // node to the native glue, which turns the hand to the authored grip.
-        // The hold keeps both blocked so the hand stays on its controller.
         const auto setPoseBlocked = [this](bool blocked) {
             if (_equipped.menuHoldPoseBlocked == blocked)
                 return;
@@ -524,26 +474,11 @@ namespace rock
         };
         const auto& frame = runtime_state::currentFrame();
         const auto view = native_hand_equipment::equippedViews()[0];
-        // A firearm aims by the controller basis; a melee weapon follows the
-        // wrist, as each does in the live carry.
         const bool melee = view.weapon && !view.firearm;
-        /*
-         * After a menu the hold lets go only once the weapon is drawn and its
-         * live grip has the hand. A weapon first equipped in the menu has no
-         * grip for the first drawn frames (its capture needs the identified
-         * instance); without a claim the hand and weapon stepped 17 degrees for
-         * those frames. The hold and the live grip seat the hand identically,
-         * so the handoff shows nothing.
-         */
         constexpr float kLiveGripHandoffMaxSeconds = 0.5f;
         const bool firstHoldThisFrame = _equipped.menuHoldDecidedFrame != frame.frameIndex;
         if (firstHoldThisFrame) {
             _equipped.menuHoldDecidedFrame = frame.frameIndex;
-            /*
-             * FRIK's weapon adjustment, opened from a menu, places the weapon
-             * itself; the hold yields it every claim, and an equip while it is
-             * open claims nothing, since blocking FRIK's weapon node closes it.
-             */
             bool holding = frame.menuHoldsWeapons() && !frame.frikWeaponAdjustmentOpen;
             if (_equipped.menuHolding && frame.menuHoldsWeapons() && frame.frikWeaponAdjustmentOpen)
                 ROCK_LOG_INFO(Weapon, "MENU_WEAPON_HOLD released: FRIK's weapon adjustment places the weapon");
@@ -553,7 +488,6 @@ namespace rock
                 _equipped.menuHoldHandoffSeconds = 0.0f;
             } else if (_equipped.menuHolding && view.weapon && frame.weaponDrawn &&
                 !frame.compatibilityConfigBlocking && !_twoHandedGrip.isLiveGripPresenting() &&
-                // A native reload or an object in the hand keeps the live grip away.
                 !(provider::currentNativeAnimationAuthorityFlags() & authored_weapon_grip_capture_policy::kWeapon) &&
                 !claimedHandHolding) {
                 _equipped.menuHoldHandoffSeconds += frame.deltaSeconds;
@@ -579,24 +513,10 @@ namespace rock
             return;
         }
         setPoseBlocked(view.weapon != nullptr);
-        // The native drawn state can drop inside menus; the equipped item decides.
         auto* node = view.weapon ? resolveEquippedWeaponInteractionNodeDirect() : nullptr;
         const auto& carry = _equipped.transition.activeCarryCapture();
         const bool carried = carry.pending && view.weapon && view.weapon->formID == carry.targetWeaponFormID;
-        /*
-         * A weapon equipped inside this menu while the game runs (the wrist
-         * Pip-Boy) stays hidden until its draw has posed it. Its graph runs at
-         * once and, before the equip clip's first firearm pose, outputs the
-         * part bones at their origin; shown then, the parts assembled on
-         * screen (observed at runtime: shown 20 ms before that pose). The
-         * native equip hide covers this only when native applies it, never
-         * when one of two worn weapons changes, so the hold hides the node
-         * itself if needed. A paused game (the projected Pip-Boy) never
-         * evaluates that graph and shows the model's assembled parts at once,
-         * as does a weapon carried into the menu. A melee model has no parts
-         * to assemble. The exit's settling keeps a reveal still running; it
-         * starts none.
-         */
+        // Keep a weapon equipped in a running-game menu hidden until its draw poses parts.
         bool awaitingPose = false;
         const bool revealApplies =
             frame.localMenuBlocking ? !frame.localGamePaused : reveal.formID != 0 && !reveal.revealed;
@@ -618,7 +538,6 @@ namespace rock
                 const bool posed = weapon_transition_animation_acceleration::hasGeneratedFirearmPose(player,
                     { reveal.formID, reveal.instance, 0 });
                 const bool drawComplete = reveal.drawStarted && drawn;
-                // Backstop for a draw that never runs: logged, never silent.
                 const bool timedOut = waited >= weapon_transition_animation_acceleration_policy::kLeaseTimeoutSeconds;
                 if (posed || drawComplete || timedOut) {
                     if (posed || drawComplete) {
@@ -632,7 +551,6 @@ namespace rock
                             reveal.formID, waited, reveal.drawStarted);
                     }
                     reveal.revealed = true;
-                    // The hold's show below takes over the node it hid.
                     reveal.culled.reset();
                 } else {
                     awaitingPose = true;
@@ -646,12 +564,10 @@ namespace rock
             endReveal();
         }
         const bool supportCarry = carried && carry.supportGrip.validCarry();
-        // A two-handed carry, held when the menu opened or attached in it.
         const bool paired = carried && !supportCarry && carry.pairedGrips.valid();
         const auto& firingGrip = carry.firingGrip.valid() || !paired ? carry.firingGrip : carry.pairedGrips.primary;
         bool isLeft = carry.isLeft;
         RE::NiPoint3 gripLocal{};
-        // Support carry: the weapon rides the hand. Firing: the hand rides the weapon.
         RE::NiTransform supportHandWeaponLocal{}, firingHandWeaponLocal{};
         frik_visual_authority::FingerLocalTransformOverride fingers{};
         const char* stage = !node ? "weapon-node" : nullptr;
@@ -666,16 +582,12 @@ namespace rock
             fingers.enabledMask = firingGrip.fingerMask;
             std::copy(firingGrip.fingerLocals.begin(), firingGrip.fingerLocals.end(), fingers.localTransforms);
         } else if (!stage) {
-            // Equipped inside this menu: its own firing seat in the hand it
-            // went to. A one-handed melee carry takes the same seat: the capture
-            // holds the authored seat, not the reverse grip the player sees.
             if (!carried) {
                 bool firing = true, supported = false;
                 isLeft = native_hand_equipment::wornRowHand(view.weapon->formID, 0, firing, supported) ==
                     native_hand_equipment::WornHand::Left;
             }
             const bool powerArmor = f4vr::isInPowerArmor();
-            // Starts the off-screen idle harvest a never-drawn weapon needs.
             native_idle_grip_preharvest::observeInventoryDisplay(view.weapon, node, view.instance);
             const auto native = weapon_grip_seat::resolveNative({
                 .weapon = view.weapon,
@@ -702,8 +614,6 @@ namespace rock
             }
         }
         const auto hand = frik_visual_authority::handFromBool(isLeft);
-        // The isolated controller hand, as the live carry reads it; never the
-        // rendered hand, which is this hold's own claim.
         RE::NiTransform handWorld{}, weaponWorld{};
         if (!stage &&
             (!frik_hand_world_authority::tryGetRawHandWorld(isLeft, handWorld) ||
@@ -715,17 +625,12 @@ namespace rock
                     : isLeft ? TwoHandedGrip::tryGetLeftWeaponAimWorld(node->world.scale, weaponWorld)
                              : TwoHandedGrip::tryGetRightWeaponAimWorld(node->world.scale, weaponWorld)))
             stage = "controller-aim";
-        // Offhand-only carry: the weapon keeps the placement in the controller
-        // hand captured when the menu opened. Not the live carry's input
-        // driver: the right one is the native weapon offset node, which a menu
-        // moves under the hand.
         RE::NiPoint3 modelTranslation{};
         if (!stage && supportCarry && !carry.supportGrip.weaponInRawHand)
             stage = "raw-hand-relation";
         if (!stage && supportCarry &&
             !vanilla_weapon_grip_frame::resolveModelTranslation(view.weapon->formID, node, modelTranslation))
             stage = "model-registration";
-        // Diagnostic: how far the input driver would have put the weapon.
         float driverDeltaUnits = -1.0f, driverDeltaDegrees = -1.0f;
         RE::NiTransform driverWorld{};
         if (!stage && supportCarry && frik_hand_world_authority::tryGetInputDriverWorld(isLeft, driverWorld) &&
@@ -755,7 +660,6 @@ namespace rock
             release();
         if (frik_visual_authority::setAuthoredFingerPose(kTag, hand, fingers, kPriority))
             _equipped.menuHoldFingerHand = isLeft ? 1 : 0;
-        // A grip captured on this model, moved into its current registration.
         const auto registered = [&](RE::NiTransform handWeaponLocal, const RE::NiPoint3& sourceModelTranslation) {
             handWeaponLocal.translate += modelTranslation - sourceModelTranslation;
             return handWeaponLocal;
@@ -771,12 +675,8 @@ namespace rock
                     kHandPriority))
                 _equipped.menuHoldHandClaim = isLeft ? 1 : 0;
         } else {
-            // As the live carry: aim from the controller, firing grip at the
-            // palm, and the hand seated on the grip of that weapon.
             weaponWorld.translate += computeGrabPalmPointWorldFromHandBasis(handWorld, isLeft) -
                 transform_math::localPointToWorld(weaponWorld, gripLocal);
-            // Two-handed: the live paired solve pivots the weapon on the firing
-            // palm toward the support palm (or the gunstock virtual aim).
             const auto& pair = carry.pairedGrips;
             if (paired && pair.support.authoredRole != loose_weapon_authored_grab_policy::Role::Firing &&
                 !loose_weapon_authored_grab_policy::sharedFiringZone(pair.arrangement)) {
@@ -805,8 +705,6 @@ namespace rock
                     transform_math::composeTransforms(weaponWorld, firingHandWeaponLocal), kHandPriority))
                 _equipped.menuHoldHandClaim = isLeft ? 1 : 0;
         }
-        // The other hand stays on its grip of that weapon: the support grip of
-        // a two-handed carry, or the second part grip of an offhand carry.
         const bool secondPart = supportCarry && carry.secondSupportGrip.validCarry();
         const weapon_grip_transfer::HandGrip* other = paired ? &carry.pairedGrips.support
             : secondPart                                     ? &carry.secondSupportGrip.grip
@@ -829,19 +727,9 @@ namespace rock
             if (posed || placed)
                 _equipped.menuHoldSupportHand = supportSide;
         }
-        // Opening a menu or equipping culls the first weapon's node natively
-        // (the second is ROCK's own model); the native show after the menu
-        // matches. A weapon still awaiting its posed draw stays hidden.
         if (!awaitingPose && !equipped_weapon_visual_state::isLocallyVisible(node))
             equipped_weapon_visual_state::setLocallyVisible(node, true);
-        /*
-         * The exit's draw starts on a clip of the outgoing subgraph, whose
-         * first pose throws the parts of a weapon equipped in the menu off for
-         * one frame (bolt 8 gu on the AK-74). The parts keep the pose last
-         * shown until the draw ends. Captured each menu frame: this node stays
-         * while an equip replaces the model below it. A weapon still awaiting
-         * its pose has shown none.
-         */
+        // Keep last shown part locals during menu-exit draw so the outgoing clip does not scatter parts.
         const auto partsRoot = reinterpret_cast<std::uintptr_t>(node);
         if (frame.localMenuBlocking) {
             if (firstHoldThisFrame) {
@@ -893,8 +781,6 @@ namespace rock
         snapshot.firingGrip = firing;
         snapshot.toggleAcquisitionCommitted = !snapshot.supportGrip.validCarry();
         snapshot.source = equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource::HeldWeaponEquip;
-        // Keep no scene pointers or world transforms. This is sampled after
-        // grip decisions, while the outgoing nodes and controller frame live.
         if (!manualCarry) {
             _equipped.resumeAwaitingHold = {};
             _equipped.transition.recordNativeCarryCapture(snapshot);
@@ -917,17 +803,7 @@ namespace rock
         const std::uint32_t nativeWeaponState = f4vr::getNativeWeaponState(player);
         native_equipped_weapon_draw::Identity currentIdentity{};
         const bool currentIdentityCaptured = native_equipped_weapon_draw::captureCurrentIdentity(currentIdentity);
-        /*
-         * The lease ends when the engine pauses the game, not on every input
-         * menu or FRIK compatibility block: the wrist Pip-Boy blocks input
-         * and holds FRIK's compatibility block (ROCK leaves the hands to
-         * FRIK), but the game keeps running and its equips play their draw
-         * clip while it stays open. The lease only speeds that clip in the
-         * animation graph and never touches the hands; ending it there let
-         * the clip run at native speed, so the parts assembled on screen.
-         * The projected Pip-Boy pauses the game; its clip plays after the
-         * menu closes, under the menu-exit lease.
-         */
+        // Keep accelerating while game runs (e.g. wrist Pip-Boy); only pause when the game itself pauses.
         const char* accelerationBlockedBy = !runtime.visualAuthorityAvailable ? "visual-authority-unavailable"
             : !runtime.localSkeletonReady                                     ? "skeleton-not-ready"
             : runtime.localGamePaused                                         ? "game-paused"
@@ -947,8 +823,6 @@ namespace rock
                 .runtimeBlockedBy = accelerationBlockedBy,
             });
         if (nativeWeaponState != _equipped.tracedNativeWeaponState) {
-            // Logged only on a change, with how long the previous state
-            // lasted and whether an inventory equip is waiting on it.
             const auto now = std::chrono::steady_clock::now();
             const bool first = _equipped.tracedNativeWeaponState == 0xFFFFFFFFu;
             ROCK_LOG_INFO(Weapon,
@@ -970,7 +844,6 @@ namespace rock
             cancelEquippedWeaponTransfersForMenu();
         }
         applyPipboySupportRequest();
-        // A copy picked up later merges into the worn stack (and row).
         spare_weapon_copy_rows::ensureRegistered();
         spare_weapon_copy_rows::service(runtime.localMenuBlocking, runtime.localSkeletonReady);
         const auto& transfer = _equipped.transition.heldTransfer();
@@ -989,21 +862,12 @@ namespace rock
             .gripSuspended = _equipped.transition.isGripResumePending(),
             .nativeWeaponState = nativeWeaponState,
             .nativeWeaponAnimationActive = nativeWeaponAnimationActive,
-            // Read one frame behind the grip solve by design: this update
-            // runs before TwoHandedGrip::update each frame, so the bridge
-            // receives the previous frame's solved carry pose - the pose
-            // that was actually rendered.
             .leftCarrySolvedWeaponWorldValid =
                 _twoHandedGrip.tryGetSolvedLeftFiringWeaponWorld(leftCarrySolvedWeaponWorld),
             .leftCarrySolvedWeaponWorld = leftCarrySolvedWeaponWorld,
         });
-        // Seam diagnostic: every menu close (a repeated exit can rebind the
-        // same transition) and every native equip the coordinator observes.
-        // Held and inventory equips arm it at their own call sites.
         if (_equipped.seamMenuBlocking && !runtime.localMenuBlocking) {
             interaction_observers::armTransitionSeamTrace("menu-exit");
-            // Fire readiness after a menu exit: the native draw/attack gates
-            // per frame and each trigger edge, for 5 s.
             trigger_equip_readiness_trace::begin(currentEquippedWeaponFormId(), 0);
         }
         _equipped.seamMenuBlocking = runtime.localMenuBlocking;
@@ -1015,13 +879,6 @@ namespace rock
         }
     }
 
-    /*
-     * The equipped-weapon frame runs in two parts around the collider update.
-     * beginEquippedWeaponFrame leases the hands that own the weapon, so hand
-     * bodies the collider update recreates are re-leased before the next
-     * physics step. updateEquippedWeaponFrame then runs the weapon stages in
-     * order; they share one EquippedWeaponFrameWork that lives for the call.
-     */
     struct PhysicsInteraction::EquippedWeaponFrameWork
     {
         const PhysicsFrameContext& frame;
@@ -1029,7 +886,6 @@ namespace rock
         RE::hknpWorld* hknp = nullptr;
         const EquippedWeaponFramePreparation& prepared;
 
-        // Weapon identity, read once after the weapon collision update.
         weapon_recoil_policy::WeaponEvidence recoilWeapon{};
         std::uint64_t currentWeaponGenerationKey = 0;
         std::uint64_t currentEquippedWeaponOwnershipKey = 0;
@@ -1040,19 +896,15 @@ namespace rock
         bool inputBlockingMenuActive = false;
         bool primaryWeaponRemovedThisFrame = false;
 
-        // Firing hand and the shoulder gesture.
         EquippedWeaponShoulderFrameResult shoulderFrame{};
         bool pendingPrimaryStartMatchesCurrentWeapon = false;
         bool firingHandIsLeft = false;
         bool supportHandIsLeft = true;
         immersive_weapon_policy::Decision firingGripDecision{};
 
-        // Each hand's weapon contact.
         WeaponInteractionContact leftWeaponContact{};
         WeaponInteractionContact rightWeaponContact{};
 
-        // Grab buttons after resume rearm and provider and shoulder
-        // masking. The firing hand's state is read lazily, once.
         GrabButtonState leftPhysicalGripState{};
         GrabButtonState rightPhysicalGripState{};
         bool leftGripHeld = false;
@@ -1061,7 +913,6 @@ namespace rock
         GrabButtonState primaryGrabState{};
         bool primaryGrabStateRead = false;
 
-        // Provider part authority for each hand.
         WeaponInteractionRuntimeState leftHandInteractionState{};
         WeaponInteractionRuntimeState rightHandInteractionState{};
         weapon_support_authority_policy::WeaponSupportAuthorityMode supportAuthorityMode{
@@ -1070,7 +921,6 @@ namespace rock
         bool firingGripProximityAuthorityEnabled = false;
         bool leftHandHoldingObject = false;
 
-        // Grip starts and the grip update.
         EquippedWeaponPrimaryGripInput primaryGripInput{};
         bool primaryPoseBlockerAvailable = false;
         bool ambidextrousHandoffAvailable = false;
@@ -1090,8 +940,6 @@ namespace rock
 
     void PhysicsInteraction::sampleEquippedSlotOne()
     {
-        // Slot 1's equipment view is a guarded native read, so the frame owner
-        // samples it rather than every roster query.
         const auto* weapon = native_hand_equipment::equippedViews()[1].weapon;
         const bool equipped = weapon != nullptr;
         _equippedSlotOne = {
@@ -1148,15 +996,7 @@ namespace rock
     {
         EquippedWeaponFramePreparation prepared{};
         sampleEquippedSlotOne();
-        /*
-         * Index 1 never stands alone. When index 0 empties by any path (a
-         * Pip-Boy unequip or cross-hand move, a script), the second weapon
-         * moves to index 0 in its own hand, as on a first-weapon drop.
-         * Alone in index 1 the player is natively unarmed: the weapon state
-         * sheathes and the second weapon stays hidden (observed at
-         * runtime). A held transfer or an equip awaiting its identity owns
-         * index 0 and is left to finish.
-         */
+        // Slot 1 alone leaves the player natively unarmed and hidden; promote it when slot 0 empties.
         if (_equippedSlotOne.equipped && !frame.menuBlocked && !_equipped.transition.heldTransfer().active() &&
             !_equipped.transition.getPublicSnapshot().identityPending) {
             const auto views = native_hand_equipment::equippedViews();
@@ -1179,18 +1019,12 @@ namespace rock
         prepared.secondaryEquipped = _equippedSlotOne.equipped;
         prepared.secondaryLeft = _equippedSlotOne.hand == equipped_weapon_roster::Hand::Left;
         prepared.secondaryRight = _equippedSlotOne.hand == equipped_weapon_roster::Hand::Right;
-        // The hand holding the second weapon must not push that weapon's
-        // dynamic proxy; its colliders drop only the second weapon's pairs.
         for (const bool isLeft : { false, true }) {
             setWeaponHandSuppression(hknp, isLeft, WeaponHandReason::SecondWeapon,
                 _equippedSlotOne.holdsHand && _equippedSlotOne.hand == equipped_weapon_roster::handFor(isLeft),
                 g_rockConfig.rockGrabReleaseHandCollisionDelaySeconds);
         }
 
-        // The second weapon's hand cannot also hold the primary, by its firing
-        // grip or a part grip. In the right hand it also ends ROCK's right
-        // firing ownership; the primary moves to the left below. A
-        // support-held (detached) primary keeps its support hand.
         const bool leftHandTaken =
             prepared.secondaryLeft && (_twoHandedGrip.isFiringHandLeft() || _twoHandedGrip.isHandPartGripping(true));
         const bool rightHandTaken = prepared.secondaryRight &&
@@ -1217,40 +1051,15 @@ namespace rock
         }
 
         prepared.weaponNode = resolveEquippedWeaponInteractionNode();
-        /*
-         * The weapon node does not keep ROCK's carry pose across frames, even
-         * in part-carry. Republish ROCK's solved carry transform first so
-         * weapon-part probes, firing-grip zone checks, and grip capture frames
-         * all read the weapon where the player sees it - the same frame the
-         * generated colliders follow.
-         */
         (void)_twoHandedGrip.republishPartCarryWeaponTransform(prepared.weaponNode);
         prepared.rightHandWeaponEquipped = prepared.weaponNode != nullptr;
         prepared.retainedWeaponCollisionActive =
             _weaponCollision.hasWeaponBody() && _weaponCollision.getCurrentWeaponGenerationKey() != 0;
-        /*
-         * Reload can temporarily remove the first-person weapon node while ROCK
-         * deliberately retains the generated weapon body set. Keep the dominant
-         * hand under weapon authority until those retained bodies are gone.
-         */
         bool rightHandWeaponAuthorityActive =
             prepared.rightHandWeaponEquipped || prepared.retainedWeaponCollisionActive;
-        /*
-         * A visible part-carry (no hand at the firing grip) frees the right hand
-         * even while generated weapon bodies exist: the free hand needs live
-         * colliders for offhand-parity interaction, the same layer 43 vs 44
-         * coexistence the left hand already has. Reload-retained bodies with no
-         * visible weapon node keep the dominant-hand suppression because the
-         * part-carry state cannot survive a missing weapon node anyway.
-         */
         if (prepared.rightHandWeaponEquipped && _twoHandedGrip.isFiringGripDetached()) {
             rightHandWeaponAuthorityActive = false;
         }
-        /*
-         * Left-firing carry frees the right hand the same way: the LEFT hand
-         * owns the firing grip and the weapon transform, so the right hand has
-         * support/free parity (its own part grip is leased separately below).
-         */
         if (prepared.rightHandWeaponEquipped && _twoHandedGrip.isFiringHandLeft() &&
             _twoHandedGrip.isFiringGripOccupied()) {
             rightHandWeaponAuthorityActive = false;
@@ -1261,12 +1070,8 @@ namespace rock
         prepared.leftSupportGripActive = occupancy.left.partGripActive;
         prepared.rightPartGripActive = occupancy.right.partGripActive;
         setRightFiringWeaponOwnership(hknp, prepared.rightHandWeaponAuthorityActive, prepared.rightHandWeaponEquipped);
-        // A part-gripping free hand is a transform driver like the support hand
-        // and must not also solve contacts against the weapon package.
         setWeaponHandSuppression(hknp, false, WeaponHandReason::Grip, prepared.rightPartGripActive);
 
-        // Sampled before this frame's grip update, whose release may throw the
-        // weapon with this frame's movement in the history.
         const auto roster = equippedWeaponRoster();
         for (const bool isLeft : { false, true }) {
             const auto& input = isLeft ? frame.left : frame.right;
@@ -1325,12 +1130,9 @@ namespace rock
         const EquippedWeaponFrameResult result = publishEquippedWeaponGripOwnership(w);
         finishDynamicWeaponCollision(w);
 
-        // Final source transforms are queued after all animation/FRIK writers.
         const bool retired = placingWeapon ? retireEquippedWeaponInPlace(frame, prepared.weaponNode, "held-placement")
                                            : retireHandsFreeWeapon(frame, prepared.weaponNode);
         if (placingWeapon) {
-            // The native side reports the end of a retirement that did start
-            // (serviceEquippedWeaponNativeHandoff).
             _placementEquippedRetiring = retired;
             _placementLastResult =
                 retired ? api::grab::PlacementResult::Pending : api::grab::PlacementResult::Rejected;
@@ -1344,8 +1146,6 @@ namespace rock
         return result;
     }
 
-    // Weapon collision, classification and identity keys, then the dynamic
-    // weapon collision frame and the grip's equipped ownership.
     void PhysicsInteraction::observeEquippedWeapon(EquippedWeaponFrameWork& w)
     {
         const auto& frame = w.frame;
@@ -1381,9 +1181,6 @@ namespace rock
         w.currentEquippedWeaponOwnershipKey = _weaponCollision.getCurrentEquippedWeaponOwnershipKey();
         w.currentAuthoredGripGenerationKey = authored_support_grab_policy::resolveAuthoredGenerationKey(
             w.currentWeaponGenerationKey, w.currentEquippedWeaponOwnershipKey);
-        // The colliders arriving change the key, not the weapon: what consumers hold on
-        // it follows, this frame, before the grips below read it. A grip already on a
-        // grab point stays through it (tryRebindPartGripToCurrentGeneration).
         if (_equipped.weaponInteractionKey != w.currentAuthoredGripGenerationKey) {
             if (_equipped.weaponInteractionKey != 0 && w.currentWeaponGenerationKey != 0 &&
                 _equipped.weaponInteractionKey == w.currentEquippedWeaponOwnershipKey) {
@@ -1404,8 +1201,6 @@ namespace rock
             dynamic_weapon_collision_policy::kDynamicCompoundEnabled && runtime.weaponDrawn && !frame.menuBlocked &&
                 physicsWritesAllowedForWorld(frame.hknpWorld));
         reconcileEquippedWeaponHandlingMode();
-        // WeaponCollision has just read the actual drawn inventory instance;
-        // its observed identity exists before geometry/grab-session readiness.
         const auto transferPhase = _equipped.transition.heldTransfer().phase;
         _twoHandedGrip.observeEquippedOwnership(runtime.weaponDrawn &&
                     _weaponCollision.getCurrentObservedEquippedWeaponFormID() != 0
@@ -1415,9 +1210,6 @@ namespace rock
             transferPhase == held_weapon_transfer::Phase::AwaitGrip ||
                 transferPhase == held_weapon_transfer::Phase::Recovering);
 
-        // A loose-weapon equip carries the originating physical hand into
-        // the first equipped frame; use it immediately so input/contact
-        // routing never spends a frame under the default right-hand role.
         w.observedEquippedWeapon = currentEquippedWeaponForm();
         w.observedEquippedWeaponFormID = w.observedEquippedWeapon ? w.observedEquippedWeapon->formID : 0;
         w.observedEquippedWeaponInstanceData =
@@ -1425,9 +1217,6 @@ namespace rock
         w.inputBlockingMenuActive = input_remap_runtime::isMenuInputActive();
     }
 
-    // Which hand the primary weapon's firing grip belongs to when no physical
-    // grab chose one: queues the default-hand equip and expires stale
-    // hand-specific equip requests.
     void PhysicsInteraction::routeEquippedWeaponPrimaryHand(EquippedWeaponFrameWork& w)
     {
         using StartSource = equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource;
@@ -1439,15 +1228,10 @@ namespace rock
 
         const bool pendingGripMatches =
             _equipped.transition.pendingGripMatchesWeapon(observedEquippedWeaponFormID, observedEquippedWeaponInstanceData);
-        // Primary firing hand when no physical grab chose one: opposite
-        // the second weapon; else the hand of the Pip-Boy equip or move
-        // that gave this exact item a hand; else the default hand.
         const auto directedPrimary = native_hand_equipment::lastDirectedPrimaryEquip();
         const bool directedPrimaryMatches = directedPrimary.sequence != 0 &&
             directedPrimary.form == observedEquippedWeaponFormID &&
             directedPrimary.instance == observedEquippedWeaponInstanceData;
-        // A Pip-Boy hand choice stays pending until it can be applied:
-        // the Pip-Boy closed, the weapon drawn and this exact item equipped.
         const bool directedPrimaryPending = directedPrimary.pending;
         const bool primaryDefaultLeft = prepared.secondaryEquipped ? prepared.secondaryRight
             : directedPrimaryMatches                               ? directedPrimary.left
@@ -1465,11 +1249,6 @@ namespace rock
             equipped_weapon_transition_policy::observeDefaultLeftEquip(_equipped.defaultEquipObservedOwnershipKey,
                 runtime.weaponDrawn && observedEquippedWeaponFormID != 0 ? w.currentEquippedWeaponOwnershipKey : 0,
                 primaryDefaultLeft, handSpecificOwnership, w.inputBlockingMenuActive);
-        // The primary takes the hand chosen in the Pip-Boy (equip or
-        // cross-hand move), or the left when the second weapon holds the
-        // right hand. A support-held primary keeps its support hand.
-        // The hand that last fired this exact item. A re-draw of the same item
-        // (a promotion's draw recovery) releases its grip; it keeps that hand.
         auto& memory = _equipped.firingHandMemory;
         const auto ownershipKey = w.currentEquippedWeaponOwnershipKey;
         if (_twoHandedGrip.isManualOwnershipActive() && ownershipKey != 0 && !_twoHandedGrip.isFiringGripDetached())
@@ -1498,8 +1277,6 @@ namespace rock
                 }
                 queueDefaultLeft = true;
             } else if (!targetLeft && firingLeft && (moved || restored)) {
-                // Back to the right hand: release ROCK's left carry and
-                // the native right carry resumes.
                 ROCK_LOG_INFO(Weapon, "AKIMBO primary moved to hand=right formID={:08X}", observedEquippedWeaponFormID);
                 _twoHandedGrip.reset();
                 clearEquippedWeaponFiringGripInputState();
@@ -1519,9 +1296,6 @@ namespace rock
                 observedEquippedWeaponFormID, observedEquippedWeaponInstanceData);
         }
 
-        // An ordinary equip has no physical grab to time out. Keep its
-        // exact-instance request until the hand/pose is ready or the item
-        // changes; use the existing readiness diagnostics below.
         auto& pendingGrip = _equipped.transition.pendingGrip();
         if (pendingGrip.pending && !_equipped.transition.heldTransfer().active() &&
             pendingGrip.source != StartSource::DefaultEquip) {
@@ -1538,9 +1312,6 @@ namespace rock
         }
     }
 
-    // The shoulder stash gesture, then the firing and support hands
-    // for this frame: a pending equip's hand when it matches this weapon,
-    // else the grip's current firing hand.
     void PhysicsInteraction::resolveEquippedWeaponFiringHand(EquippedWeaponFrameWork& w)
     {
         const auto [pendingMatches, firingHandIsLeft] = _equipped.transition.resolvePendingFiringHand(
@@ -1557,19 +1328,9 @@ namespace rock
         w.firingGripDecision = resolveEquippedWeaponDetachDecision(_equipped.handlingSettings);
     }
 
-    // Each hand's weapon contact: operating-pose and touch overlaps first,
-    // then the wider grab-anchor probe where allowed.
     void PhysicsInteraction::probeEquippedWeaponContacts(EquippedWeaponFrameWork& w)
     {
         RE::NiNode* weaponNode = w.prepared.weaponNode;
-        /*
-         * While the LEFT hand carries the weapon, the node does not hold
-         * last frame's carry pose here; the ranked part probes below
-         * convert real palm points into node-local space, so a stale frame
-         * made a forend grab select the wrong part. Publish the canonical
-         * carry pose first so both hands probe the weapon where it
-         * actually is.
-         */
         (void)_twoHandedGrip.publishLeftFiringFeedForwardWeaponPose(weaponNode);
 
         const bool weaponContactQueriesRequired = weaponNode && w.currentAuthoredGripGenerationKey != 0 &&
@@ -1578,9 +1339,6 @@ namespace rock
                 provider::hasWeaponPartTargetsForGeneration(w.currentAuthoredGripGenerationKey));
         if (!weaponContactQueriesRequired) {
             performance_profiler::addCounter(performance_profiler::Counter::WeaponProbeFramesSkipped);
-            // Drain contact notifications and reset acquisition provenance
-            // immediately when leases end or the weapon returns to authored
-            // seats. Authored activation and firing-grip zones run below.
             clearLeftWeaponContact();
             clearRightWeaponContact();
             return;
@@ -1629,16 +1387,11 @@ namespace rock
             }
         };
 
-        // Drain the physics-thread notification, but do not use an
-        // arbitrary finger/body callback as palm-touch provenance.
-        // Touch is the deterministic overlap below for both physical
-        // hands and for either firing/support role.
+        // Drain physics-thread contact; overlap probes below are the touch authority.
         (void)handContact.bodyId.exchange(INVALID_CONTACT_BODY_ID, std::memory_order_acquire);
 
         const RE::NiPoint3 palmPivotWorld = computeGrabPalmPointWorldFromHandBasis(handInput.rawHandWorld, isLeft);
 
-        // Operating probes: thumb and index tips, the pinky probes, and the
-        // grab anchor when the wider probe is allowed.
         std::array<std::array<float, 3>, 3> extraProbes{};
         std::size_t extraCount = 0;
         std::array<std::array<float, 3>, 2> pinkyProbes{};
@@ -1723,14 +1476,10 @@ namespace rock
         }
 
         if (decision.gestureAction == equipped_weapon_shoulder::Action::SubmitStash) {
-            // The coordinator consumed the physical tap/release. Keep the
-            // carry logically closed so the stash never becomes a drop.
             button = GrabButtonState{ .held = true };
         }
     }
 
-    // Both hands' grab buttons, with menu-resume rearm, provider suppression
-    // and the shoulder gesture applied.
     void PhysicsInteraction::readEquippedWeaponGripButtons(EquippedWeaponFrameWork& w)
     {
         auto& leftPhysicalGripState = w.leftPhysicalGripState;
@@ -1753,8 +1502,6 @@ namespace rock
         w.rightGripHeld = rightPhysicalGripState.held;
     }
 
-    // Provider part targets for each hand's contact, the support-role
-    // reservation, the part indicators, and the support authority mode.
     void PhysicsInteraction::resolveEquippedWeaponPartAuthority(EquippedWeaponFrameWork& w)
     {
         const auto resolvePart = [&](const WeaponInteractionContact& contact, WeaponInteractionRuntimeState& state,
@@ -1777,13 +1524,6 @@ namespace rock
         const bool rightWeaponPartMatched =
             resolvePart(w.rightWeaponContact, w.rightHandInteractionState, rightWeaponPartResolution);
 
-        /*
-         * The offhand reservation is a SUPPORT-ROLE gate, not a physical
-         * left-hand gate: it constrains whichever hand currently plays the
-         * support role. Part grips by the free firing hand stay gated by
-         * the provider part whitelist alone so PAPER reload sessions still
-         * constrain which parts the free hand may take.
-         */
         const auto offhandReservation = offhand_interaction_reservation::fromProvider(
             ::rock::provider::currentHandReservation(w.supportHandIsLeft ? api::Hand::Left : api::Hand::Right));
         if (!offhand_interaction_reservation::allowsSupportGrip(offhandReservation)) {
@@ -1809,8 +1549,6 @@ namespace rock
         _equipped.partIndicatorGeneration = w.currentAuthoredGripGenerationKey;
 
         w.leftHandHoldingObject = _leftHand.isHolding();
-        // The grab-mode override follows the SUPPORT-ROLE hand's provider
-        // resolution: that is the hand whose grip the mode describes.
         bool supportAuthorityProviderOverride = false;
         const bool supportWeaponPartMatched = w.supportHandIsLeft ? leftWeaponPartMatched : rightWeaponPartMatched;
         const auto& supportWeaponPartResolution =
@@ -1829,10 +1567,6 @@ namespace rock
             weapon_support_authority_policy::canApplyFiringGripProximityAuthority(supportAuthorityProviderOverride);
     }
 
-    // Reads the firing hand's grab button once per frame. Menu rearm masks
-    // gameplay edges, but firing-grip ownership follows the physical hand
-    // state after the menu closes. The consumed snapshot is published so the
-    // normal grab pipeline sees the same edges instead of re-consuming them.
     const GrabButtonState& PhysicsInteraction::readPrimaryGrabState(EquippedWeaponFrameWork& w)
     {
         if (w.primaryGrabStateRead) {
@@ -1844,8 +1578,7 @@ namespace rock
         primaryGrabState.held =
             input_remap_runtime::isRawButtonPhysicallyHeld(firingHandIsLeft, input_remap_policy::kGrabButtonId);
         const auto physicalPrimaryGrabState = primaryGrabState;
-        // readEquippedWeaponGripButtons already advanced _equipped.resumeAwaitingHold once
-        // for this frame; mirror that state here without mutating it a second time.
+        // readEquippedWeaponGripButtons already advanced resumeAwaitingHold this frame; mirror without mutating.
         if (_equipped.resumeAwaitingHold[equipped_weapon_toggle_grab_policy::handIndex(firingHandIsLeft)]) {
             primaryGrabState = GrabButtonState{ .held = true };
         }
@@ -1865,9 +1598,6 @@ namespace rock
         return primaryGrabState;
     }
 
-    // Feature availability for this frame, then the grips a pending equip,
-    // menu resume or grip press starts: a transferred support grip, a
-    // transferred two-hand grip, or the firing grip alone.
     void PhysicsInteraction::startEquippedWeaponGrips(EquippedWeaponFrameWork& w)
     {
         using StartSource = equipped_weapon_manual_ownership_policy::PrimaryOnlyStartSource;
@@ -1893,8 +1623,6 @@ namespace rock
             equipped_weapon_manual_ownership_policy::featureAvailable(firingGripDecision.primaryDetachEnabled,
                 w.primaryPoseBlockerAvailable, weaponNode != nullptr, currentEquippedWeaponOwnershipKey);
 
-        // A pending transferred grip watches each hand for the release that
-        // should apply once the grip exists.
         auto& pendingPrimaryStart = _equipped.transition.pendingGrip();
         const auto observeRelease = [&](bool isLeft, bool firingRole, bool menuResume) {
             const auto& physical = isLeft ? w.leftPhysicalGripState : w.rightPhysicalGripState;
@@ -1960,7 +1688,6 @@ namespace rock
                 w.primaryPoseBlockerAvailable, weaponNode != nullptr, currentEquippedWeaponOwnershipKey);
         }
 
-        // Transferred support grip (one or both hands on support stations).
         if (w.pendingPrimaryStartMatchesCurrentWeapon && pendingPrimaryStart.supportGrip.validCarry() &&
             w.primaryDetachFeatureAvailable && !inputBlockingMenuActive && !_twoHandedGrip.isManualOwnershipActive() &&
             (transferredSupportIsLeft ? leftHandAvailableForAcquisition : rightHandAvailableForAcquisition) &&
@@ -1989,7 +1716,6 @@ namespace rock
             }
         }
 
-        // Firing grip alone, or a transferred two-hand grip.
         if (pendingPrimaryStart.supportGrip.validCarry() || !w.firingGripOwnershipFeatureAvailable ||
             inputBlockingMenuActive || !firingHandAvailableForAcquisition || !pairedHandsAvailable ||
             _twoHandedGrip.isManualOwnershipActive()) {
@@ -2012,15 +1738,7 @@ namespace rock
         const bool primaryOnlyStartRequested = weaponNode != nullptr && currentEquippedWeaponOwnershipKey != 0 &&
             ((w.primaryDetachFeatureAvailable && primaryState.held && primaryState.pressed) ||
                 pendingPrimaryOnlyStartRequested);
-        /*
-         * The whole grip subsystem (session keys, reconcile/rebind,
-         * authored canonical, support capability and candidate) runs
-         * on the AUTHORED generation key, which exists the moment the
-         * weapon node does. The takeover entry must use the same key:
-         * keying it to the raw collision generation made every
-         * left-hand equip wait for the collider build and present the
-         * weapon at the native right-hand attach until takeover.
-         */
+        // Keyed on authored generation (available at draw) so left-hand equips do not wait for collider build.
         if (pendingMatches && pendingPrimaryStart.isLeft &&
             (!pendingPrimaryStart.hasFiringHandWeaponLocal || !pendingPrimaryStart.hasFiringGripWeaponLocal)) {
             pendingPrimaryStart.hasFiringHandWeaponLocal = _twoHandedGrip.tryBuildCurrentLeftFiringGripCapture(
@@ -2041,10 +1759,6 @@ namespace rock
             return w.observedEquippedWeapon ? RE::TESFullName::GetFullName(*w.observedEquippedWeapon, false)
                                             : std::string_view{ "unknown" };
         };
-        // The left firing grip starts as soon as its own seat exists. It never
-        // waits for the other hand's support candidate: that wait left the
-        // weapon at the native right-hand pose for frames after a menu exit,
-        // overlapping the right hand's weapon (observed at runtime).
         if (!primaryOnlyStartRequested) {
             return;
         }
@@ -2092,8 +1806,6 @@ namespace rock
         pendingPrimaryStart = {};
     }
 
-    // Provider part drives, the toggle-grab decision, the two-handed grip
-    // update itself, and the toggle reconcile that follows it.
     void PhysicsInteraction::updateEquippedWeaponGrips(EquippedWeaponFrameWork& w)
     {
         const auto& frame = w.frame;
@@ -2112,13 +1824,6 @@ namespace rock
             _providerDrives.resultCount = 0;
         }
 
-        /*
-         * Firing-grip reattach is the squeeze gesture (grab held with the
-         * palm on the grip); the reattach zone is evaluated by
-         * TwoHandedGrip. This only gates whether each free hand may be
-         * captured at all - either hand can take the firing grip when
-         * ambidextrous takeover is available.
-         */
         bool leftReattachEligible = false;
         bool rightReattachEligible = false;
         if (_twoHandedGrip.isFiringGripDetached() &&
@@ -2134,8 +1839,6 @@ namespace rock
             };
             leftReattachEligible = reattachEligible(w.prepared.leftHandAvailableForAcquisition, _leftHand);
             rightReattachEligible = reattachEligible(w.prepared.rightHandAvailableForAcquisition, _rightHand);
-            // Diagnostic: why a squeezing hand is not free to re-take the
-            // firing grip (left reattach refused after a menu).
             for (const bool isLeft : { false, true }) {
                 const auto& hand = isLeft ? _leftHand : _rightHand;
                 if (!input_remap_runtime::isRawButtonPhysicallyHeld(isLeft, input_remap_policy::kGrabButtonId) ||
@@ -2152,7 +1855,6 @@ namespace rock
             }
         }
 
-        // Toggle grab turns each hand's button into a logical held state.
         const auto toToggleButtonState = [](const GrabButtonState& state) {
             return equipped_weapon_toggle_grab_policy::ButtonState{
                 .held = state.held,
@@ -2194,8 +1896,6 @@ namespace rock
         const auto firingHandIndex = equipped_weapon_toggle_grab_policy::handIndex(firingHandIsLeft);
         if (w.primaryOnlyGripStartedThisFrame && !w.pairedGripStartedThisFrame &&
             w.pairedRelease[firingHandIndex].releaseRequested) {
-            // Inventory already owns the weapon. Apply the saved release
-            // through its requested hand and configured drop mode.
             (void)_twoHandedGrip.commitPersistentEquippedCarryInputAcquisition(firingHandIsLeft);
             (firingHandIsLeft ? toggleGrabDecision.left : toggleGrabDecision.right) = { .released = true };
             (firingHandIsLeft ? toggleGrabDecision.leftReleasePressConsumed
@@ -2219,7 +1919,6 @@ namespace rock
             releasePressConsumed[equipped_weapon_toggle_grab_policy::handIndex(false)] ||
             toggleGrabDecision.rightReleasePressConsumed;
 
-        // The grip update.
         const auto captureScopeHandDriverFrame = [](const bool isLeft) {
             EquippedWeaponScopeHandDriverFrame result{};
             result.nodeAvailable = frik_hand_world_authority::tryGetInputDriverWorld(isLeft, result.world);
@@ -2231,7 +1930,6 @@ namespace rock
         const EquippedWeaponScopeHandDriverFrame rightHandDriverFrame = captureScopeHandDriverFrame(false);
         bool nativeScopeRequestActive = false;
         const bool nativeScopeRequestStateValid = tryReadNativeScopeRequestState(nativeScopeRequestActive);
-        // Index 0's grip only: a held second-weapon scope is not this weapon's.
         const bool manualScopeActivationRequested = input_remap_runtime::manualScopeSlot() == 0;
         const bool pairedGripPending = _equipped.transition.pendingGrip().pairedGrips.valid() ||
             _equipped.transition.pendingGrip().supportGrip.validCarry();
@@ -2275,7 +1973,6 @@ namespace rock
         effectiveHandlingSettings.weaponGripHapticDurationSeconds = firingGripDecision.gripHapticDurationSeconds;
         effectiveHandlingSettings.firingGripAttachHapticIntensity = firingGripDecision.gripAttachHapticIntensity;
         effectiveHandlingSettings.firingGripDetachHapticIntensity = firingGripDecision.gripDetachHapticIntensity;
-        // What a squeeze of the detached firing hand found, one line per press.
         if (_grabInput.firingHandButtonFrame.valid && _grabInput.firingHandButtonFrame.pressed &&
             _twoHandedGrip.isFiringGripDetached()) {
             const auto& contact = firingHandIsLeft ? w.leftWeaponContact : w.rightWeaponContact;
@@ -2302,9 +1999,6 @@ namespace rock
                 .left = w.gripUpdateResult.releaseRetained.left,
                 .right = w.gripUpdateResult.releaseRetained.right,
             });
-        // A successful weapon grip owns the press that acquired it. Drain
-        // that edge before normal-grab suppression can leave it pending;
-        // only a later physical press may toggle this grip open.
         consumeToggleAcquisitionPress(true, toggleReconcileDecision.leftGripAcquired || w.pairedGripStartedThisFrame);
         consumeToggleAcquisitionPress(false, toggleReconcileDecision.rightGripAcquired || w.pairedGripStartedThisFrame);
         if (_twoHandedGrip.hasVisualAuthorityForHand(false)) {
@@ -2345,8 +2039,6 @@ namespace rock
             acquisitionInput.released ? "yes" : "no");
     }
 
-    // Attach/detach pulses from the grip update, and the continuous hover
-    // pulse while a free palm sits in the firing-grip reattach zone.
     void PhysicsInteraction::queueEquippedWeaponGripHaptics()
     {
         const auto& settings = _equipped.handlingSettings;
@@ -2382,13 +2074,6 @@ namespace rock
                 queueGripHaptic(false, settings.weaponGripHapticDurationSeconds, settings.supportGripHapticIntensity);
             }
         }
-        /*
-         * Continuous hover feedback while an open free palm sits inside
-         * the firing-grip reattach zone during part carry: re-queued
-         * every frame so the vibration holds until the squeeze reattaches
-         * (which flips the state and hands off to the firingGripAttached
-         * pulse above).
-         */
         if (settings.gripZoneHoverHapticsEnabled && _twoHandedGrip.isFiringGripReattachHoverInsideZone()) {
             (void)_feedbackHaptics.queue(_twoHandedGrip.isFiringGripReattachHoverHandLeft()
                     ? feedback_haptics::FeedbackHand::Left
@@ -2397,8 +2082,6 @@ namespace rock
         }
     }
 
-    // A shoulder stash the gesture selected, then a drop the grip update
-    // requested. A stash commit replaces the physical drop.
     void PhysicsInteraction::commitEquippedWeaponStashAndDrop(EquippedWeaponFrameWork& w)
     {
         const auto& frame = w.frame;
@@ -2431,8 +2114,6 @@ namespace rock
             return;
         }
         bool transferCommitted = false;
-        // Keep the old scene alive until its presentation authorities
-        // are cleared after the synchronous inventory mutation.
         RE::NiPointer<RE::NiNode> transferSourceNode(weaponNode);
         const auto sourceHand = equippedWeaponDropRequest.sourceHand;
         const bool sourceHandKnown = sourceHand == equipped_weapon_drop_policy::SourceHand::Right ||
@@ -2471,8 +2152,6 @@ namespace rock
         }
     }
 
-    // Publishes the grip result to input remapping and the provider, and
-    // updates which hands' colliders the weapon suppresses.
     PhysicsInteraction::EquippedWeaponFrameResult PhysicsInteraction::publishEquippedWeaponGripOwnership(
         EquippedWeaponFrameWork& w)
     {
@@ -2486,15 +2165,9 @@ namespace rock
         input_remap_runtime::setEquippedWeaponFiringGripInputActive(
             input_remap_policy::shouldUseEquippedWeaponFiringGripInput(updatedFiringGripInputGate));
         input_remap_runtime::setEquippedWeaponPrimaryDetached(_twoHandedGrip.isFiringGripDetached());
-        /*
-         * Left-hand fire publication: while the LEFT hand occupies the
-         * firing grip, the OpenVR-level trigger remap presents the left
-         * trigger to the game as the primary (right) wand's trigger.
-         */
         const bool leftHandFiringActiveAfterGrip = gripUpdateResult.after.left.firingGripActive;
         input_remap_runtime::setEquippedWeaponLeftHandFiringActive(leftHandFiringActiveAfterGrip);
         ::rock::provider::setEquippedWeaponFiringHandIsLeft(_twoHandedGrip.isFiringHandLeft());
-        // Seam diagnostic: every change of the primary's grip ownership.
         {
             const std::uint8_t gripState = static_cast<std::uint8_t>(_twoHandedGrip.isFiringGripOccupied()) |
                 (static_cast<std::uint8_t>(_twoHandedGrip.isManualOwnershipActive()) << 1) |
@@ -2506,10 +2179,6 @@ namespace rock
                 interaction_observers::armTransitionSeamTrace("primary-grip-change");
             }
         }
-        // The settled hand of the drawn primary, for readers inside menus
-        // (which release the live grip). Native carry is the right hand;
-        // ROCK's own ownership names its firing hand or part-carry anchor.
-        // A pending equip, resume or transfer has not settled yet.
         if (!w.inputBlockingMenuActive && !w.primaryWeaponRemovedThisFrame &&
             runtime_state::currentFrame().weaponDrawn && w.observedEquippedWeaponFormID &&
             !_equipped.transition.pendingGrip().pending && !_equipped.transition.isGripResumePending() &&
@@ -2525,11 +2194,9 @@ namespace rock
 
         bool rightHandWeaponAuthorityActive =
             prepared.rightHandWeaponEquipped || prepared.retainedWeaponCollisionActive;
-        // A visible part-carry frees the right hand even while weapon bodies exist (see beginEquippedWeaponFrame).
         if (prepared.rightHandWeaponEquipped && _twoHandedGrip.isFiringGripDetached()) {
             rightHandWeaponAuthorityActive = false;
         }
-        // Left-firing carry frees the right hand the same way.
         if (prepared.rightHandWeaponEquipped && leftHandFiringActiveAfterGrip) {
             rightHandWeaponAuthorityActive = false;
         }
@@ -2537,21 +2204,12 @@ namespace rock
             setRightFiringWeaponOwnership(w.hknp, rightHandWeaponAuthorityActive, prepared.rightHandWeaponEquipped);
         }
         const bool rightPartGripActive = gripUpdateResult.after.right.partGripActive;
-        // Compare against beginEquippedWeaponFrame's state, not gripUpdateResult.before:
-        // a transferred grip starts before TwoHandedGrip::update() captures before.
+        // Compare against beginEquippedWeaponFrame, not gripUpdateResult.before (transferred grips start before update).
         if (rightPartGripActive != prepared.rightPartGripActive) {
             setWeaponHandSuppression(w.hknp, false, WeaponHandReason::Grip, rightPartGripActive,
                 prepared.rightPartGripActive ? g_rockConfig.rockGrabReleaseHandCollisionDelaySeconds : 0.0f);
         }
 
-        /*
-         * A LEFT hand occupying the firing grip is weapon-engaged exactly
-         * like a support hand from the collision standpoint: its generated
-         * colliders must not become a second physical owner while the
-         * weapon rides the hand. Reuses the per-hand support lease. Letting go
-         * of the firing grip ends like the right hand's: colliders and contact
-         * evidence return at once and only the dynamic proxy keeps a lease.
-         */
         const bool weaponSupportGripActive = gripUpdateResult.after.left.partGripActive;
         const bool leftWeaponGripActiveAfterUpdate = weaponSupportGripActive || leftHandFiringActiveAfterGrip;
         setWeaponHandSuppression(w.hknp, true, WeaponHandReason::Grip, leftWeaponGripActiveAfterUpdate,
@@ -2567,8 +2225,6 @@ namespace rock
         };
     }
 
-    // The dynamic weapon collision frame: its contact witness log, and the
-    // visual correction it requests for the weapon.
     void PhysicsInteraction::finishDynamicWeaponCollision(EquippedWeaponFrameWork& w)
     {
         const auto& frame = w.frame;
@@ -2708,8 +2364,6 @@ namespace rock
         }
 
         auto* weaponNode = resolveEquippedWeaponInteractionNode();
-        // The key the grips run on, so an authored seat or a grab point can be shown
-        // from the moment the weapon is drawn, as it can be taken.
         const std::uint64_t currentWeaponGenerationKey = _weaponCollision.getCurrentWeaponInteractionKey();
         if (!weaponNode || !f4vr::isNodeVisible(weaponNode) || currentWeaponGenerationKey == 0 ||
             !transform_math::isInvertibleTransform(weaponNode->world) ||
@@ -2733,8 +2387,6 @@ namespace rock
             overlayFrame.positions[overlayFrame.count++] = positionWorld;
         };
 
-        // Mods Config's ray on Grip Zone Marker Size shows every grip zone marker of the drawn weapon; on Firing
-        // Grip Reach, the reach zone's outline.
         const auto pointedPreview = mods_config_client::pointedPreview();
         const std::uint64_t ownershipKey = _weaponCollision.getCurrentEquippedWeaponOwnershipKey();
         if (pointedPreview == mods_config_client::PointedPreview::GripZoneMarkerSize) {
@@ -2801,26 +2453,12 @@ namespace rock
         grip_zone_indicators::Publish(overlayFrame);
     }
 
-    /*
-     * AfterWeaponPosition. FRIK's weapon pass writes the whole Weapon local
-     * (offset and scale) after ROCK's frame, so the presentation baseline is
-     * re-applied here: the render sees it, and the offset latch taken next
-     * carries it into ROCK's next frame. Animation graph scale and an explicit
-     * Weapon animation owner remain authoritative over this default. A
-     * transition can remain active after the exact model is visible; waiting
-     * for completion leaves its first equipped frames undersized.
-     */
     void PhysicsInteraction::normalizeWeaponPresentationScaleAfterFrikWeaponPass()
     {
         applyWeaponPresentationScale(false);
     }
 
-    /*
-     * userOffsetOnly: the pre-solve pass. The native graph resets the Weapon
-     * scale every frame before ROCK's solves, which read the node's scale for
-     * the hand seat and collision; a player FRIK offset's scale must already
-     * be on the node then, not only re-applied for the render.
-     */
+    // Native graph resets Weapon scale each frame; apply user scale pre-solve and full baseline after FRIK's pass.
     void PhysicsInteraction::applyWeaponPresentationScale(const bool userOffsetOnly)
     {
         const auto& runtime = runtime_state::currentFrame();
@@ -2831,8 +2469,6 @@ namespace rock
             runtime.compatibilityConfigBlocking || !runtime.weaponDrawn) {
             return;
         }
-        // Same freshness boundary as the authored grip: the richer
-        // stack/instance key when generated collision is on, the equipped form otherwise.
         std::uint64_t weaponOwnershipKey = _weaponCollision.getCurrentEquippedWeaponOwnershipKey();
         if (weaponOwnershipKey == 0) {
             weaponOwnershipKey = currentEquippedWeaponFormId();
@@ -2850,8 +2486,6 @@ namespace rock
         float animationScale = 1.0f;
         const bool animationAvailable = authored_weapon_grip_capture::tryGetAnimationWeaponScale(weaponNode,
             equippedWeapon->formID, animationScale);
-        // A player FRIK weapon offset resizes the weapon relative to this
-        // baseline; the scale carries into every solve that reads the node.
         const auto userOffset = frik_weapon_offsets::find(equippedWeapon, weaponNode, f4vr::isInPowerArmor());
         if (userOffsetOnly && !userOffset) {
             return;
@@ -2880,8 +2514,6 @@ namespace rock
         if (!_lifecycle.initialized.load(std::memory_order_acquire) || !runtime.visualAuthorityAvailable ||
             !runtime.localSkeletonReady || runtime.localMenuBlocking || runtime.compatibilityConfigBlocking)
             return;
-        // The native Weapon may still be hidden by draw animation or the
-        // bridge itself. Its accepted grip solve nevertheless owns both hands.
         _equipped.transition.synchronizeEquippedPresentation(resolveEquippedWeaponInteractionNode(),
             currentEquippedWeaponFormId());
     }
@@ -2903,8 +2535,6 @@ namespace rock
         applyWeaponPresentationScale(true);
         const auto& runtime = runtime_state::currentFrame();
         auto* weaponNode = resolveEquippedWeaponInteractionNode();
-        // The authored/native canonical weapon frame is always ROCK's
-        // physical-right primary controller, independent of FO4VR settings.
         const bool leftHandHoldingObject = _leftHand.isHolding();
         const bool rightHandHoldingObject = _rightHand.isHolding();
         _twoHandedGrip.setGrabbedObjectHandPoseOwnership(leftHandHoldingObject, rightHandHoldingObject);
@@ -2919,15 +2549,7 @@ namespace rock
             weaponClassification.formID == equippedWeapon->formID;
         std::uint64_t weaponOwnershipKey = weaponNode ? _weaponCollision.getCurrentEquippedWeaponOwnershipKey() : 0;
         if (weaponNode && weaponOwnershipKey == 0) {
-            /*
-             * The collision update publishes the key later in this frame, and
-             * clears it while the weapon is not drawn. This frame's
-             * classification gives the same key now. A session started on a
-             * stand-in key met the real one a frame later as a false weapon
-             * boundary, which dropped the grip for a frame on the first drawn
-             * frames after every menu draw. The equipped form is left for an
-             * item with no instance witness.
-             */
+            // Derive ownership key from classification before collision update runs so first drawn frames match.
             if (classificationCurrent)
                 weaponOwnershipKey = weapon_generation_identity_policy::makeEquippedWeaponOwnershipKey(weaponClassification);
             if (weaponOwnershipKey == 0)
@@ -2937,7 +2559,6 @@ namespace rock
         const std::uint64_t weaponGenerationKey =
             authored_support_grab_policy::resolveAuthoredGenerationKey(collisionGenerationKey, weaponOwnershipKey);
 
-        // Drawn frames only: the collision's observed identity is cleared otherwise.
         const bool equippedGenerationMatchesForm = weaponNode && classificationCurrent && runtime.weaponDrawn &&
             weaponGenerationKey != 0 && weaponOwnershipKey != 0;
         const std::uint64_t weaponInstanceContentKey =
@@ -2948,15 +2569,11 @@ namespace rock
             equippedGenerationMatchesForm ? weaponNode : nullptr,
             equippedGenerationMatchesForm ? currentEquippedWeaponInstanceData(equippedWeapon) : nullptr,
             weaponInstanceContentKey);
-        // After the equipped weapon's own harvest, which keeps priority.
         native_idle_grip_preharvest::observeConsumerWarmups();
 
         _twoHandedGrip.beginAuthoredPrimaryFiringGripFrame();
         const auto* equippedInstance = currentEquippedWeaponInstanceData(equippedWeapon);
         const auto& pendingGrip = _equipped.transition.pendingGrip();
-        // Prepare the accepted left firing seat before acquisition. Waiting
-        // for the live firing role would require right-hand alignment first,
-        // which an outgoing loose weapon correctly prevents.
         const bool pendingLeftFiringGrip = pendingGrip.isLeft && !pendingGrip.supportGrip.validCarry() &&
             _equipped.transition.pendingGripMatchesWeapon(equippedWeapon ? equippedWeapon->formID : 0u,
                 reinterpret_cast<std::uintptr_t>(equippedInstance), false);
@@ -2968,8 +2585,6 @@ namespace rock
             effectiveWeaponData && effectiveWeaponData->type.get() == RE::WEAPON_TYPE::kGun &&
                 !(nativeAuthorityFlags & authored_weapon_grip_capture_policy::kWeapon));
         if (frik_hand_world_authority::weaponFilteringActive()) {
-            // Authored grip alignment precedes the ordinary interaction pass.
-            // Resolve this frame's isolated input before its first filter read.
             refreshHandBoneCache();
         }
         _equipped.authoredPrimaryFiringGrip.update(
@@ -2994,9 +2609,6 @@ namespace rock
                 .compatibilityBlocking = runtime.compatibilityConfigBlocking,
                 .weaponDrawn = runtime.weaponDrawn,
                 .weaponVisible = weaponNode && f4vr::isNodeVisible(weaponNode),
-                // Arms/hands-only manual cycling must retain ROCK's authored
-                // weapon-to-controller alignment. Only a native Weapon transform
-                // lease (the full reload path) suspends that owner.
                 .nativeReloadAuthorityActive =
                     (nativeAuthorityFlags & authored_weapon_grip_capture_policy::kWeapon) != 0,
                 .conflictingWeaponTransformAuthorityActive = _equipped.transition.isGripResumePending() ||
@@ -3056,8 +2668,6 @@ namespace rock
         const auto weaponClassification = _weaponCollision.getEquippedWeaponClassification();
         const RockEquippedWeaponHandlingBaseline rockBaseline{
             .leftHandedModeEnabled = g_rockConfig.rockDefaultHandLeft,
-            // Firing belongs to whichever hand holds the firing grip; the
-            // handoff is the general rule, not an option.
             .ambidextrousHandoffEnabled = true,
             .authoredOnlySupportGrabsEnabled =
                 !g_rockConfig.rockGrabAnywhereOnWeapon,
@@ -3130,7 +2740,6 @@ namespace rock
     bool PhysicsInteraction::stashEquippedWeaponAtShoulder(const PhysicsFrameContext& frame, const std::uint32_t index,
         const bool left, const shoulder_stash::Decision& stashDecision)
     {
-        // Borrowed for this call only; the identity is copied before the unequip.
         const auto view = native_hand_equipment::equippedViews()[index];
         if (!view.weapon) {
             ROCK_LOG_WARN(Weapon, "Equipped weapon shoulder stash refused index={} hand={}: no weapon at that index",
@@ -3140,8 +2749,7 @@ namespace rock
         const auto formID = view.weapon->GetFormID();
         const auto instance = reinterpret_cast<std::uintptr_t>(view.instance);
         const std::string itemName(shoulderStashItemName(view.weapon));
-        // The second graph retires with its model; stop its actions first,
-        // as the second weapon's drop does.
+        // Stop slot 1 actions before unequip retires its graph.
         if (index == 1)
             native_secondary_actions::suspend();
         const bool stashed = weapon_equip_transfer::unequipEquippedIndex(index, formID, instance);
@@ -3231,8 +2839,6 @@ namespace rock
     {
         auto& detectorState = _equipped.secondWeaponStashStates[left ? 1u : 0u];
         const auto decision = _equipped.secondWeaponStashDecisions[left ? 1u : 0u];
-        // Tap modes release on the press, so the hand only needs to be in the
-        // volume; hold mode releases on button release after dwelling there.
         const bool holdMode =
             _equipped.handlingSettings.weaponGrabMode == equipped_weapon_toggle_grab_policy::Mode::HoldBoth;
         if (!(holdMode ? decision.confirmedForCommit : decision.candidate))
@@ -3252,8 +2858,6 @@ namespace rock
         const std::uint32_t nativeWeaponState = f4vr::getNativeWeaponState(player);
         const auto nativePresentation = shoulderNativePresentation(nativeWeaponState);
 
-        // The second weapon's hand stashes on its own release (GrabInput);
-        // its detector runs here with the same volume and haptics.
         const auto roster = equippedWeaponRoster();
         for (const bool isLeft : { false, true }) {
             if (roster.slotOneHolds(isLeft)) {

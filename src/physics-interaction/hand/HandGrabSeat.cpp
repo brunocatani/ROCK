@@ -1,6 +1,4 @@
-// Grab seat: captures the grabbed body's frame and resolves where the object
-// sits in the palm (resolveGrabSeatCapture), the frame the grab constraint
-// and finger pose are built from.
+// Grab seat capture: resolves where a grabbed object sits in the palm.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabMeshLongAxis.h"
 
@@ -24,7 +22,6 @@ namespace rock
             const char* reason = "notEvaluated";
         };
 
-        // Exact finger rotations are authored on the normal FRIK hand rig.
         bool exactPoseFitsRig(const saved_grab_offset::HandOffset& offset, bool isLeft, const char* source)
         {
             if (offset.hasExactFingerRotations && fo4vr::isInPowerArmor()) {
@@ -35,13 +32,6 @@ namespace rock
             return true;
         }
 
-        /*
-         * The authored pose for one hand, in priority order: the player's saved
-         * offset, a provider default pose, then ROCK's built-in pose. False when
-         * none exists; the caller then tries the library pose, and the grab
-         * seats dynamically without one. Cache and table lookups only, no file
-         * I/O.
-         */
         bool tryLoadSavedGrabOffsetHandOffset(RE::TESObjectREFR* refr, bool isLeft, saved_grab_offset::HandOffset& out,
             bool announce = true)
         {
@@ -53,9 +43,6 @@ namespace rock
                 return false;
             }
             auto formRef = saved_grab_offset::formRefFromRuntimeId(baseForm->GetFormID());
-            // Count-based ammo keys each visible variant separately. The grab
-            // restored the root onto that branch, so the root-relative offset
-            // lands on the branch it was saved against.
             formRef.variant = std::string(count_based_ammo::variantKey(count_based_ammo::resolve(refr).variant));
             saved_grab_offset::SavedGrabOffsetFile file{};
             if (!formRef.empty() && saved_grab_offset::load(formRef, file, nullptr)) {
@@ -85,11 +72,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * proxyWorld/proxyWorldValid are resolved by the caller
-         * (Hand::tryComputeGrabProxyFrameForRawHand on the grabbing raw hand)
-         * since this file's helpers are free functions with no Hand access.
-         */
         bool tryResolveSavedGrabOffsetAttach(const RE::NiTransform& proxyWorld, bool proxyWorldValid,
             const saved_grab_offset::HandOffset& handOffset, RE::NiTransform& desiredFrameWorld)
         {
@@ -110,12 +92,6 @@ namespace rock
             return isInvertiblePositiveScaleTransform(desiredFrameWorld);
         }
 
-        /*
-         * savedGrabOffsetFrameNode / savedGrabOffsetFrameBodyLocal: the node a
-         * saved offset places and the grabbed body's transform in that node's
-         * frame. The object root for a rigid object; the node of the grabbed
-         * body when the offset was saved against it (HandOffset::bodyNode).
-         */
         LooseWeaponPrimaryAttachFrame resolveLooseWeaponPrimaryAttachFrame(bool looseWeaponGrab,
             bool grabbedFromPullCatch, bool isLeft, const SelectedObject& selection, const RE::NiAVObject* rootNode,
             const RE::NiTransform& rootBodyLocalAtGrab, const RE::NiTransform& objectToBodyAtGrab,
@@ -125,23 +101,15 @@ namespace rock
             const loose_weapon_grip_zone::NearGrab* nearGrip)
         {
             LooseWeaponPrimaryAttachFrame frame{};
-            // The acquisition policy has already selected exact authored
-            // placement or a real touching mesh grip.
             const bool nearAuthored = looseWeaponGrab && nearGrip && nearGrip->pose.valid();
             if (!nearAuthored && !savedGrabOffsetAttachValid) {
                 frame.reason = "dynamicTouchHold";
                 return frame;
             }
 
-            // The frame the placement below drives, and the grabbed body in it.
             const RE::NiAVObject* placedNode = rootNode;
             const RE::NiTransform* placedBodyLocal = &rootBodyLocalAtGrab;
             if (savedGrabOffsetAttachValid) {
-                /*
-                 * A per-object saved offset is explicit hand-placement
-                 * authority, so it overrides both the generic FRIK weapon
-                 * offset and the throwable live-pose default.
-                 */
                 frame.desiredRootWorld = savedGrabOffsetFrameWorld;
                 placedNode = savedGrabOffsetFrameNode;
                 placedBodyLocal = &savedGrabOffsetFrameBodyLocal;
@@ -152,13 +120,6 @@ namespace rock
                     frame.reason = "notLooseWeapon";
                     return frame;
                 }
-                /*
-                 * Non-throwable weapons use the selected authored relation.
-                 * Grenades, mines, and Molotov variants are
-                 * hand-thrown objects: force-grab and pull-catch commits keep the
-                 * normal mesh/body relation so the object is translated into the
-                 * pocket without forcing a root rotation from FRIK or the live hand.
-                 */
                 const auto* looseWeapon = selectedLooseWeaponForm(selection);
                 const bool throwableArrival =
                     isThrowableLooseWeapon(looseWeapon) && (grabbedFromPullCatch || selection.forcedArrival);
@@ -198,13 +159,10 @@ namespace rock
 
             frame.desiredBodyWorld = transform_math::composeTransforms(frame.desiredRootWorld, *placedBodyLocal);
             if (placedBodyLocal != &rootBodyLocalAtGrab) {
-                // The offset placed the grabbed body's node; the root follows it.
                 frame.desiredRootWorld = deriveNodeWorldFromBodyWorld(frame.desiredBodyWorld, rootBodyLocalAtGrab);
             }
             frame.desiredObjectWorld = deriveNodeWorldFromBodyWorld(frame.desiredBodyWorld, objectToBodyAtGrab);
-            // Preserve the generated proxy's physical pivot. Its weapon/body
-            // anchor is derived AFTER placement, so it cannot offset the hand
-            // and weapon from the equipped palm seat (0.86gu in the capture).
+            // Derive body pivot after placement so it preserves the equipped palm seat.
             const RE::NiPoint3 desiredPivotBodyLocal =
                 transform_math::worldPointToLocal(frame.desiredBodyWorld, grabPivotAWorld);
             frame.gripPointWorld = transform_math::localPointToWorld(grabBodyWorldAtGrab, desiredPivotBodyLocal);
@@ -223,13 +181,6 @@ namespace rock
             const RE::NiTransform& fallbackObjectWorld, const RE::NiPoint3& gripPointWorld,
             const RE::NiPoint3& gripNormalWorld, bool normalValid)
         {
-            /*
-             * Mesh triangles choose a world-space position only. A rendered
-             * triangle can live under a child node whose native X/Y/Z does not
-             * match the collidable node or the hknp BODY, so its local point is
-             * stored only as source-node evidence. Solver authority is the
-             * separate BODY-local pivot B captured from the same world point.
-             */
             const RE::NiTransform& evidenceWorld = sourceNode ? sourceNode->world : fallbackObjectWorld;
             frame.gripEvidence.gripSourceNode = sourceNode;
             frame.gripEvidence.gripSourceNodeWorldAtGrab = evidenceWorld;
@@ -246,7 +197,6 @@ namespace rock
             }
         }
 
-        // FingerPoses.LooseGrabFingerPoseMode = 1 (swept arc): finger targets and skeleton rebase, as before the capsule sweep.
         grab_finger_pose_runtime::GrabFingerPoseTargetSet buildRuntimeFingerPoseTargets(
             const RE::NiPoint3& seatPointWorld, const RE::NiPoint3& seatNormalWorld)
         {
@@ -335,8 +285,7 @@ namespace rock
                     segment.convexRadius < 0.0f) {
                     continue;
                 }
-                // Project the created palm hull onto the pocket plane. Its
-                // generated-body axes are columns; mesh axes use Ni row storage.
+                // Generated palm hull axes are column-major; mesh axes are Ni row-major.
                 const auto axisX = hand_bone_collider_geometry_math::generatedColliderLocalVectorToWorld(segment.target,
                     RE::NiPoint3{ 1, 0, 0 });
                 const auto axisY = hand_bone_collider_geometry_math::generatedColliderLocalVectorToWorld(segment.target,
@@ -357,9 +306,6 @@ namespace rock
                     halfAlong *= scale;
                     halfAcross *= scale;
                 }
-                // The mesh will translate from depthOrigin to the palm anchor.
-                // Carry only that translation into the footprint so side tabs
-                // are tested against the palm they would actually overlap.
                 const auto footprintCenterWorld =
                     depthOriginWorld + (segment.target.translate - pocket.palmCenterWorld);
                 const auto centerLocal = transform_math::worldPointToLocal(objectNodeWorld, footprintCenterWorld);
@@ -382,15 +328,7 @@ namespace rock
             return invalid;
         }
 
-        /*
-         * World-side rigid rotation of an NiTransform about a world pivot
-         * point. Stored NiMatrix3 rows are the world images of the local axes
-         * (hand_frame::transformHandspaceLocalToWorld documents the engine
-         * convention), so a world rotation applies vector Rodrigues to each
-         * stored row and to the pivot-relative translation. The pivot point
-         * itself is the fixed point: worldPointToLocal(rotated, pivotWorld)
-         * equals worldPointToLocal(original, pivotWorld).
-         */
+        // Stored NiMatrix3 rows are world images of local axes; rotate each row around the pivot.
         RE::NiTransform rotateTransformWorldAboutPoint(const RE::NiTransform& transform,
             const RE::NiPoint3& unitAxisWorld, float angleRadians, const RE::NiPoint3& pivotWorld)
         {
@@ -424,14 +362,6 @@ namespace rock
             out = immersive_aid::stimpakPose(_isLeft);
             return true;
         }
-        /*
-         * Grenades are always held in their authored pose, on every grab, close
-         * or pulled: the grenade's own pose (saved, provider or built-in),
-         * otherwise ROCK's grenade pose, or its Molotov pose for a Molotov
-         * (classified like the detonation, by the reference's records). The
-         * one exception is a second hand joining a grenade the other hand
-         * already holds: that hand grabs dynamically, to manipulate it freely.
-         */
         const auto* weapon = selectedLooseWeaponForm(sel);
         if (weapon && weapon->weaponData.type == RE::WEAPON_TYPE::kGrenade) {
             if (joiningPeerHeldObject) {
@@ -447,19 +377,11 @@ namespace rock
                     exactPoseFitsRig(out, _isLeft, molotov ? "Molotov" : "grenade"));
             return outFixedPose;
         }
-        /*
-         * Authored poses apply only when the object arrives by a far pull or a
-         * forced arrival; every close grab, pinch pocket included, stays
-         * dynamic. Guns and melee never seat from saved offsets: the FRIK
-         * weapon-offset attach is their only authority.
-         */
         if (!programmaticArrival ||
             !saved_grab_offset::participatesInSavedGrabOffsets(looseWeaponGrab,
                 isThrowableLooseWeapon(selectedLooseWeaponForm(sel)))) {
             return false;
         }
-        // An object without a pose of its own borrows one from the authored
-        // objects shaped like it (prepareLibraryGrabPose), when one was solved.
         return tryLoadSavedGrabOffsetHandOffset(sel.refr, _isLeft, out) || findLibraryGrabPose(sel.refr, out);
     }
 
@@ -519,21 +441,8 @@ namespace rock
             abortInProgressGrabCommit();
             return false;
         }
-        /*
-                 * Custom constraint body-B data is authored in the hknp BODY frame.
-                 * HIGGS does the same kind of thing on Skyrim's hkp side: it freezes
-                 * pivot B from the rigid body transform and treats COM/motion as mass
-                 * data, not as a local-frame owner. A runtime MOTION-frame experiment
-                 * made the object settle at the wrong rotation even when the proxy
-                 * target was stable.
-                 */
+        // Constraint body-B data uses the hknp BODY frame (MOTION is COM/mass frame).
         constraintBodyWorldAtGrab = grabBodyWorldAtGrab;
-        /*
-                 * The hidden proxy is body A for dynamic grab. The close-grab
-                 * pocket pivot is captured from the same generated/proxy-local
-                 * seat frame. The proxy body keeps its seat offset, and transform A
-                 * carries the selected pivot as an explicit local point on body A.
-                 */
         grabPivotAWorld = palmPocketPivotAWorld;
         ownerCellAtGrab = sel.refr ? sel.refr->GetParentCell() : nullptr;
         bhkWorldAtGrab = ownerCellAtGrab ? ownerCellAtGrab->GetbhkWorld() : nullptr;
@@ -556,14 +465,6 @@ namespace rock
         }
         _grabFrame.heldNode = collidableNode;
         objectToBodyAtGrab = computeRuntimeBodyLocalTransform(objectWorldTransform, grabBodyWorldAtGrab);
-        /*
-                 * ROCK dynamic grab has one production authority convention:
-                 * the generated/proxy palm frame seats the selected BODY-local grip
-                 * point and owns the object angular relation through a row-view of
-                 * its generated local axes. The custom constraint stores body-B local
-                 * data in the rigid BODY frame. MOTION and COM are mass/diagnostic
-                 * data only.
-                 */
         ownerBodyLocalAtGrab = ownerNodeAtGrab
             ? computeRuntimeBodyLocalTransform(ownerNodeAtGrab->world, grabBodyWorldAtGrab)
             : transform_math::makeIdentityTransform<RE::NiTransform>();
@@ -716,8 +617,6 @@ namespace rock
                 static_cast<unsigned>(nearGrip.nearestRole), static_cast<unsigned>(role), dynamicOffhand);
             requestAuthoredPose = (role != policy::Role::None || input.transferPose != nullptr) && !dynamicOffhand;
             nearGrip.role = role;
-            // Retain the controller-derived frame resolved by the zone runtime.
-            // The incoming grab wrist can already be presented by ROCK.
             if (input.transferPose) {
                 nearGrip.pose = *input.transferPose;
                 const auto* weapon = selectedLooseWeaponForm(sel);
@@ -741,7 +640,6 @@ namespace rock
         };
         desiredObjectWorld = objectWorldTransform;
         if (input.preparedAuthoredGrip && !nearAuthored) {
-            // The authored pose is unavailable now; hold the weapon dynamically.
             ROCK_LOG_SAMPLE_INFO(Hand, 1000,
                 "{} authored weapon pose unavailable; dynamic grab ref={:08X} role={} transfer={}", handName(),
                 sel.refr ? sel.refr->GetFormID() : 0, static_cast<unsigned>(nearGrip.role),
@@ -754,13 +652,6 @@ namespace rock
         const auto oppositionContacts = hand_semantic_contact_state::selectThumbOppositionContacts(semanticContacts);
         resolvedAuthorityPivotSourceForFreeze = grab_authority_frame_math::GrabAuthorityPivotSource::None;
         resolvedAuthorityPivotReasonForFreeze = "notResolved";
-        /*
-                 * Runtime grab authority is intentionally single-source. Mesh hits,
-                 * authored nodes, semantic contacts, contact patches, and multi-finger
-                 * contacts are evidence until the pivot resolver chooses one BODY-local
-                 * point to freeze. Final dynamic authority is strict: only a pinch
-                 * pocket or an authorable support group may create the frozen frame.
-                 */
         {
             auto pocket = pocketAtAcquisition;
             auto gripArea = grab_three_phase::buildObjectGripArea(grab_three_phase::GripAreaInput{
@@ -802,14 +693,6 @@ namespace rock
             const bool programmaticArrival = grabbedFromPullCatch || sel.forcedArrival;
             const bool pullArrivalTouchHeldAuthorityEvidence =
                 hasStablePocketTouchContact || meshSurfaceAuthorityEvidence;
-            /*
-                     * Mesh/support evidence proves that ROCK found an object-side
-                     * seat; it does not prove that a forced arrival has reached the
-                     * hand. Pull catch may retain its flight evidence, but a direct
-                     * forced arrival may enter TouchHeld immediately only from real
-                     * stable hand contact. Otherwise it must converge to the seated
-                     * relation before final hand-pose publication.
-                     */
             const bool programmaticTouchHeldAuthorityEvidence = grabbedFromPullCatch
                 ? pullArrivalTouchHeldAuthorityEvidence
                 : (!sel.forcedArrival || hasStablePocketTouchContact);
@@ -828,12 +711,6 @@ namespace rock
                     .behindPalmToleranceGameUnits = g_rockConfig.rockGrabSurfaceBehindPalmToleranceGameUnits,
                 });
 
-            /*
-             * The authored pose is resolved before the seat mode: a fixed pose
-             * (aid, grenade) seats every grab, so like an authored weapon seat
-             * it replaces the pinch and the touch classification and converges
-             * the object onto the pose.
-             */
             saved_grab_offset::HandOffset resolvedAuthoredOffset{};
             bool resolvedFixedPose = false;
             const bool resolvedAuthored = resolveAuthoredGrabOffset(sel, looseWeaponGrab, programmaticArrival,
@@ -858,13 +735,7 @@ namespace rock
                     usingPinchPocket ? pinchPocketCandidate.decision.reason : phaseDecision.reason;
 
                 grabGripPoint = gripArea.contactSeedWorld;
-                /*
-                 * A pinch keeps the object where the hand found it: pivot A is
-                 * the mesh point itself, so the frozen relation is the current
-                 * one and only the fingers move, closing onto the surface. The
-                 * player places the object between thumb and finger precisely;
-                 * pulling it onto a predicted fingertip midpoint undid that.
-                 */
+                // Pinch keeps the object in place so only fingers close onto it.
                 grabPivotAWorld = usingPinchPocket ? grabGripPoint : pocket.palmCenterWorld;
                 grabPointMode = relationMode;
                 grabPointAuthoritySource = usingPinchPocket ? GrabPivotAuthoritySource::PinchPocketMeshPoint
@@ -898,13 +769,6 @@ namespace rock
                     return RE::NiPoint3{};
                 };
 
-                /*
-                         * Pivot B may be chosen from hand/proxy proximity, but normal
-                         * authority must come from the object surface that produced the
-                         * pivot. The palm/proxy normal is only a final fallback and
-                         * tangent/sign guide; promoting it to face authority makes the
-                         * frozen support frame follow the hand instead of the mesh.
-                         */
                 RE::NiPoint3 gripNormalWorld = firstValidNormal({
                     grabSurfaceHit.valid ? grabSurfaceHit.normal : RE::NiPoint3{},
                     canonicalPivotNormalWorld,
@@ -918,8 +782,6 @@ namespace rock
                     std::isfinite(objectWorldTransform.scale) && objectWorldTransform.scale > 0.0f
                     ? objectWorldTransform.scale
                     : 1.0f;
-                // Furthest mesh point from the grip: the release spin cap
-                // for long objects reads this lever.
                 const float gripLeverGameUnits =
                     !grabLocalMeshTriangles.empty() && grab_three_phase::isFinite(objectWorldTransform)
                     ? computeLocalMeshMaxDistanceFromPoint(grabLocalMeshTriangles,
@@ -988,23 +850,10 @@ namespace rock
                 desiredBodyWorld = grab_frame_math::shiftObjectToAlignGripWithPocket(grabBodyWorldAtGrab,
                     grabPivotAWorld, grabGripPoint);
                 desiredObjectWorld = deriveNodeWorldFromBodyWorld(desiredBodyWorld, objectToBodyAtGrab);
-                /*
-                         * Guns and melee never seat from saved offsets: the FRIK
-                         * weapon-offset attach below is the only weapon authority
-                         * (saved_grab_offset::participatesInSavedGrabOffsets).
-                         * Leaving the source empty here also keeps a saved finger
-                         * pose from overriding the FRIK weapon hand pose.
-                         */
                 bool fixedAidPose = fixedPoseGrab;
                 hasSavedGrabOffset = resolvedAuthored;
                 savedGrabOffset = resolvedAuthoredOffset;
                 if (hasSavedGrabOffset && !fixedAidPose) {
-                    /*
-                     * An offset measured against a body node applies to a grab
-                     * of that body only; a root offset tells nothing about a
-                     * bone of an object whose bodies move against each other
-                     * (saveGrabOffsetForHand), so it is left unused there.
-                     */
                     const bool bodiesMoveApart = _heldBodyIds.size() > 1 &&
                         count_based_ammo::resolve(sel.refr).variant == count_based_ammo::Variant::None;
                     const char* grabbedBodyNode = nodeDebugName(ownerNodeAtGrab);
@@ -1021,9 +870,6 @@ namespace rock
                         hasSavedGrabOffset = false;
                     }
                 }
-                // The palm of the grabbing raw hand, the same wrist the commit
-                // freezes rawHandSpace against: the rendered grip then equals
-                // the saved one (see saveGrabOffsetForHand).
                 RE::NiTransform grabProxyWorldForOffset{};
                 const bool grabProxyWorldValidForOffset = (programmaticArrival || fixedAidPose) &&
                     input.handWorldTransform &&
@@ -1034,7 +880,6 @@ namespace rock
                         savedGrabOffset, savedGrabOffsetFrameWorld);
                 const bool savedGrabOffsetOnBodyNode = savedGrabOffsetAttachValid && !savedGrabOffset.bodyNode.empty();
                 if (fixedAidPose && !savedGrabOffsetAttachValid) {
-                    // Without the authored proxy frame the object is held like any loose item.
                     ROCK_LOG_SAMPLE_INFO(Hand, 1000, "{} hand fixed grab pose (aid or grenade) unavailable; dynamic grab",
                         handName());
                     fixedAidPose = false;
@@ -1049,7 +894,6 @@ namespace rock
                         nearAuthored ? &nearGrip : nullptr);
                 looseWeaponPrimaryAttachReason = looseWeaponPrimaryAttachFrame.reason;
                 if (nearAuthored && !looseWeaponPrimaryAttachFrame.valid) {
-                    // The authored seat cannot be resolved; hold the weapon dynamically.
                     ROCK_LOG_SAMPLE_INFO(Hand, 1000,
                         "{} hand authored loose seat unavailable; dynamic grab ref={:08X} reason={}", handName(),
                         sel.refr ? sel.refr->GetFormID() : 0, looseWeaponPrimaryAttachReason);
@@ -1103,46 +947,6 @@ namespace rock
                         looseWeaponPrimaryAttachFrame.reason);
                     looseWeaponPrimaryAttachSourceVisible = looseWeaponPrimaryAttachFrame.sourceVisible;
                 }
-                /*
-                         * Seat-time self-alignment. Forced arrivals (grenade menu,
-                         * provider API) commit without a pull flight, so the
-                         * long-axis presentation servo never gets to run: rotate
-                         * the SEAT pose instead - the minimal rotation taking the
-                         * mesh principal axis onto the pocket's cross-palm
-                         * (thumb->pinky) line, about the grip point so the pivot
-                         * pair is untouched. Pull-catch arrivals already aligned
-                         * their long axis in flight and keep it.
-                         *
-                         * Face-to-palm alignment is a separate correction: a
-                         * minimal-arc swing (flight servo or seat rotation) adds
-                         * zero twist, so an object that arrived tilted keeps its
-                         * arrival roll and its flat face can cut diagonally into
-                         * the palm - the depth stop below only translates and
-                         * cannot fix a tilted face. Which rotation achieves it
-                         * depends on the shape class, read from the same PCA
-                         * spectrum:
-                         *
-                         *   ROD/PLANK (elongationRatio gate passes): the long axis
-                         *   is already committed to the cross-palm line, so the
-                         *   only free DOF is a TWIST about it - roll until the
-                         *   thinnest-extent direction faces the palm. Round cross
-                         *   sections skip; any roll is equivalent for them.
-                         *
-                         *   PLATE (elongation gate fails but the minor axis is
-                         *   well separated - books, trays, boards): there is no
-                         *   meaningful long axis to twist about, but the face
-                         *   normal is exact. Swing that normal onto the palm
-                         *   normal directly. Nearest-hemisphere keeps the swing
-                         *   under 90 degrees and never flips the object over. The
-                         *   free in-plane spin is deliberately left alone: it
-                         *   cannot affect clipping, and for near-square plates the
-                         *   in-plane axes are numerically interchangeable.
-                         *
-                         *   Otherwise (compact/isotropic): no alignment.
-                         *
-                         * Rotations survive the freeze (pivot alignment only
-                         * rewrites translation).
-                         */
                 RE::NiTransform seatBodyWorld = grabBodyWorldAtGrab;
                 RE::NiTransform seatObjectWorld = objectWorldTransform;
                 float seatAlignmentAngleDegrees = 0.0f;
@@ -1152,13 +956,6 @@ namespace rock
                 bool seatPoseChanged = false;
                 const bool seatSwingAlignmentWanted = sel.forcedArrival;
                 const bool seatRollAlignmentWanted = programmaticArrival;
-                /*
-                         * The shape class also selects the penetration backstop
-                         * footprint below, and that backstop runs on EVERY arrival
-                         * (close grabs never rotate the object), so the PCA is
-                         * resolved outside the alignment gates. One pass at
-                         * capture, never per frame.
-                         */
                 const bool seatShapeEvaluable =
                     !looseWeaponPrimaryAttachApplied && !usingPinchPocket && pocket.valid && !grabMeshTriangles.empty();
                 const auto seatLongAxis =
@@ -1179,7 +976,6 @@ namespace rock
                     RE::NiPoint3 currentSecondAxisWorld = normalizeOrZero(seatLongAxis.secondAxisWorld);
                     if (seatRodShape) {
                         if (seatSwingAlignmentWanted) {
-                            // Same hand-neutral, +X-toward-fingertips tilt as the flight servo.
                             RE::NiPoint3 targetAxisWorld =
                                 grab_three_phase::buildGripPresentationAxisTowardFingertips(pocket.crossPalmWorld,
                                     pocket.fingerForwardWorld, g_rockConfig.rockPullPresentationGripAxisTiltDegrees);
@@ -1205,7 +1001,6 @@ namespace rock
                                         angleRadians, grabGripPoint);
                                     seatObjectWorld = rotateTransformWorldAboutPoint(objectWorldTransform, rotationAxis,
                                         angleRadians, grabGripPoint);
-                                    // Carry the mesh axes into the swung pose so the roll below runs in seat space.
                                     currentAxisWorld = grab_finger_pose_math::rotateAroundUnitAxis(currentAxisWorld,
                                         rotationAxis, angleRadians);
                                     currentSecondAxisWorld = grab_finger_pose_math::rotateAroundUnitAxis(
@@ -1223,7 +1018,6 @@ namespace rock
                         if (seatRollAlignmentWanted) {
                             if (seatFlatFace && vector_math::lengthSquared(currentAxisWorld) > 0.000001f &&
                                 vector_math::lengthSquared(currentSecondAxisWorld) > 0.000001f) {
-                                // Thinnest-extent direction = the flat face's normal.
                                 const RE::NiPoint3 faceNormalWorld =
                                     vector_math::cross(currentAxisWorld, currentSecondAxisWorld);
                                 const RE::NiPoint3 rollTargetRaw = pocket.palmNormalWorld -
@@ -1235,7 +1029,6 @@ namespace rock
                                 if (vector_math::lengthSquared(rollTargetWorld) > 0.000001f &&
                                     vector_math::lengthSquared(rollCurrentWorld) > 0.000001f) {
                                     if (vector_math::dot(rollCurrentWorld, rollTargetWorld) < 0.0f) {
-                                        // A face has two sides; twist toward the nearer one.
                                         rollTargetWorld =
                                             RE::NiPoint3{ -rollTargetWorld.x, -rollTargetWorld.y, -rollTargetWorld.z };
                                     }
@@ -1264,61 +1057,18 @@ namespace rock
                         }
                     } else if (seatLongAxis.valid) {
                         if (seatSwingAlignmentWanted) {
-                            // Cross-palm swing is a rod correction only.
                             seatAlignmentReason = "belowElongationGate";
                         }
                         if (seatRollAlignmentWanted) {
-                            /*
-                                     * Plates deliberately get NO face alignment.
-                                     * The intuition that a flat object should lie
-                                     * face-down on the palm is simply wrong for
-                                     * this hand: across 31 user-verified plate
-                                     * holds (ground-truth captures) the
-                                     * mesh face normal sits 63 degrees off the palm
-                                     * normal, IQR 57..72 - plates are held by an
-                                     * EDGE or CORNER, and that is the intended
-                                     * grip, not an artifact. A face swing fought
-                                     * that preference on every plate, so the branch
-                                     * was removed rather than retuned. The plate
-                                     * CLASS is still resolved above because the
-                                     * penetration backstop uses it.
-                                     */
+                            // Plates are held by an edge/corner, not aligned face-to-palm.
                             seatRollReason = seatPlateShape ? "plateEdgeHoldNoFaceAlign" : "belowSecondElongationGate";
                         }
                     }
                 }
 
-                /*
-                         * Close-grab seat mode 1 (GrabAcquisition.GrabCloseSeatMode): local grasp
-                         * solve. The current seat keeps the object's rotation and
-                         * slides the mesh point nearest the palm onto it, so a mug
-                         * handle held in front of the palm is seated like any other
-                         * point and the fingers stop on the mug body behind it. The
-                         * whole-mesh shape class cannot help: a mug is compact as a
-                         * whole and its handle is a bar only locally.
-                         *
-                         * This mode classifies the mesh inside a hand-sized window in
-                         * front of the palm (GrabLocalGraspSolve.h). When it finds a
-                         * bar, rim or round body there, that part's own point becomes
-                         * pivot B and the object turns about it onto the hand's grip
-                         * line. Pivot A moves from the palm centre toward the finger
-                         * bases by what the part's width allows, because closed
-                         * fingers trap a handle under their first segments and never
-                         * reach one lying on the palm centre. The depth stop below
-                         * then rests the turned surface on the palm exactly as it
-                         * does for any other seat.
-                         *
-                         * Plain close grabs of loose objects only. Pulled, forced,
-                         * pinched, authored, weapon and shared grabs keep their own
-                         * seat authority, and an unrecognised window keeps the current
-                         * seat: the mode changes how an object is placed, never whether
-                         * it is grabbed. One bounded pass at capture.
-                         */
                 grab_local_grasp::Result localGrasp{};
                 const char* localGraspReason = "modeOff";
                 bool localGraspApplied = false;
-                // In-plane distance of pivot A from the palm centre. Zero
-                // for every seat except a local grasp seat.
                 RE::NiPoint3 seatPalmAnchorOffsetWorld{};
                 float localGraspSeatForwardGameUnits = 0.0f;
                 if (g_rockConfig.rockGrabCloseSeatMode == 1) {
@@ -1332,8 +1082,6 @@ namespace rock
                     } else if (!seatShapeEvaluable || grabLocalMeshTriangles.empty()) {
                         localGraspReason = "seatNotEvaluable";
                     } else {
-                        // Pocket frame: x along the fingers, y across the palm,
-                        // z out of the palm, origin at the palm centre.
                         const auto vectorToPocket = [&](const RE::NiPoint3& vectorWorld) {
                             return grab_local_grasp::Vec3{
                                 vector_math::dot(vectorWorld, pocket.fingerForwardWorld),
@@ -1345,12 +1093,7 @@ namespace rock
                             return pocket.fingerForwardWorld * vectorPocket.x + pocket.crossPalmWorld * vectorPocket.y +
                                 pocket.palmNormalWorld * vectorPocket.z;
                         };
-                        /*
-                                 * Node-local to pocket is affine, so it is sampled
-                                 * once instead of composing two transforms per
-                                 * vertex. The long basis keeps the float error of
-                                 * far-from-origin world coordinates out of the map.
-                                 */
+                        // Sample affine local-to-pocket map once with a 64u basis to avoid far-from-origin float error.
                         constexpr float kBasisLength = 64.0f;
                         const RE::NiPoint3 nodeOriginWorld =
                             transform_math::localPointToWorld(objectWorldTransform, RE::NiPoint3{ 0.0f, 0.0f, 0.0f });
@@ -1376,7 +1119,6 @@ namespace rock
                             };
                         };
 
-                        // Same hand-neutral grip line the pull presentation seats rods on.
                         const auto gripLinePocket = vectorToPocket(
                             grab_three_phase::buildGripPresentationAxisTowardFingertips(pocket.crossPalmWorld,
                                 pocket.fingerForwardWorld, g_rockConfig.rockPullPresentationGripAxisTiltDegrees));
@@ -1387,8 +1129,6 @@ namespace rock
                             localGraspReason = "noFiniteMesh";
                         } else if (localGraspSeed.point.z < -behindPalmTolerance ||
                             std::hypot(localGraspSeed.point.x, localGraspSeed.point.y) > pocket.pocketRadiusGameUnits) {
-                            // The window is read along the palm normal, which
-                            // only describes mesh the palm actually faces.
                             localGraspReason = "nearestMeshNotInFrontOfPalm";
                         } else {
                             localGrasp = grab_local_grasp::solve(grabLocalMeshTriangles, localGraspSeed.point,
@@ -1415,7 +1155,6 @@ namespace rock
                                         rotationAxisRaw.y * invSin,
                                         rotationAxisRaw.z * invSin,
                                     };
-                                    // About the new pivot, so the pivot pair is untouched.
                                     seatBodyWorld = rotateTransformWorldAboutPoint(seatBodyWorld, rotationAxis,
                                         angleRadians, grabGripPoint);
                                     seatObjectWorld = rotateTransformWorldAboutPoint(seatObjectWorld, rotationAxis,
@@ -1425,15 +1164,6 @@ namespace rock
                             }
                             seatAlignmentReason = localGrasp.reason;
 
-                            /*
-                                     * Finger base joints from the created hand
-                                     * colliders. A base joint does not move when its
-                                     * finger curls, so the pose at grip press does
-                                     * not matter. The joint is the first segment's
-                                     * end away from the second segment; segment
-                                     * centres are used so no collider axis
-                                     * convention is involved.
-                                     */
                             {
                                 using hand_collider_semantics::HandColliderRole;
                                 constexpr std::array<std::pair<HandColliderRole, HandColliderRole>, 4>
@@ -1500,16 +1230,7 @@ namespace rock
                             localGraspApplied = true;
 
                             if (localGrasp.threadFingers) {
-                                /*
-                                         * Finger closure stops at first contact. With
-                                         * the body behind a handle loop still in its
-                                         * mesh, the fingers stop on that body on their
-                                         * way in and never reach the handle. Drop the
-                                         * triangles wholly behind the gap from closure
-                                         * only; seating and collision keep the full
-                                         * mesh. An emptied list would make closure fall
-                                         * back to that full mesh, so keep it populated.
-                                         */
+                                // Drop triangles behind the handle gap so finger closure reaches the handle.
                                 auto& fingerTriangles = _grabFrame.fingerPoseLocalMeshTriangles;
                                 const auto behindGap = [&](const GrabLocalTriangle& triangle) {
                                     return grab_local_grasp::behindThreadGap(localGrasp, localToPocket(triangle.v0),
@@ -1529,7 +1250,6 @@ namespace rock
                         static_cast<float>(std::chrono::duration_cast<std::chrono::microseconds>(
                             std::chrono::steady_clock::now() - localGraspStart)
                                 .count());
-                    // Applied-mode status: one line per grab while the mode is on.
                     ROCK_LOG_INFO(Hand,
                         "{} CLOSE GRAB SEAT: mode=1 localGrasp applied={} part={} reason={} turn={:.1f}deg "
                         "towardFingers={:.2f}gu seed=({:.2f},{:.2f},{:.2f}) "
@@ -1549,17 +1269,6 @@ namespace rock
                         sel.refr ? sel.refr->GetFormID() : 0);
                 }
 
-                /*
-                         * Seat depth stop. The freeze aligns the grip point onto
-                         * pivot A, which can pull mesh behind that point through
-                         * the palm. Measure the final seat pose from the palm
-                         * plane itself: any mesh past the plane inside the palm
-                         * footprint is penetration, and one push along the palm
-                         * normal removes it exactly (a translation lowers every
-                         * sample depth by the same amount). Plates use their
-                         * wider edge footprint. Weapon attach frames and pinch
-                         * pockets keep their own seat.
-                         */
                 GrabSeatDepthStopResult seatDepthStop{};
                 float seatDepthOffsetGameUnits = 0.0f;
                 if (!looseWeaponPrimaryAttachApplied && !usingPinchPocket && pocket.valid) {
@@ -1587,12 +1296,6 @@ namespace rock
                 selectedGripPointLocal = transform_math::worldPointToLocal(objectWorldTransform, grabGripPoint);
                 selectedPivotBBodyLocalGame = transform_math::worldPointToLocal(grabBodyWorldAtGrab, grabGripPoint);
                 const bool effectivePinchPocket = usingPinchPocket && !looseWeaponPrimaryAttachApplied;
-                /*
-                         * Seat diagnostics: the classification and every
-                         * correction outcome, kept past the log line so a saved
-                         * ground-truth capture can record the seat ROCK produced
-                         * for this grab next to the pose the user corrected it to.
-                         */
                 _grabFrame.seat.diagnostics = GrabSeatDiagnostics{
                     .acquisitionMode =
                         sel.forcedArrival ? "forceGrab" : (grabbedFromPullCatch ? "pullCatch" : "closeGrab"),
@@ -1669,12 +1372,6 @@ namespace rock
                 _grabFrame.fingerPoseAimValid = true;
                 _grabFrame.fingerPoseAimReason =
                     effectivePinchPocket ? "pinchPocketThumbIndexTargets" : "rockPointToPalmEvidence";
-                /*
-                         * An arrival that must settle first solves its final
-                         * fingers at TouchHeld, against the arrived pose. Other
-                         * captures solve against the frozen target before the
-                         * first approach frame.
-                         */
                 const bool fullHeldAuthorityAtCapture =
                     _grabAcquisitionPhase == grab_three_phase::AcquisitionPhase::TouchHeld;
 
