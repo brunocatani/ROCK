@@ -1,7 +1,3 @@
-// ROCK_LOG_* macros: logging by category (Hand, Weapon, Input, ...) with a
-// level check before any formatting, and ROCK_LOG_SAMPLE_* for rate-limited
-// diagnostics. Policy tests define ROCK_POLICY_TEST_NO_RUNTIME_LOGGER to
-// compile every macro to nothing.
 #pragma once
 
 #if defined(ROCK_POLICY_TEST_NO_RUNTIME_LOGGER)
@@ -89,10 +85,7 @@ using namespace std::literals;
         }                                                                   \
     } while (false)
 
-// The format literal is the throttle key. It is extracted without touching
-// the remaining arguments, so a rejected sample never evaluates them. The
-// EXPAND wrapper keeps __VA_ARGS__ splitting correct under both the
-// traditional and the conforming MSVC preprocessor.
+// EXPAND keeps __VA_ARGS__ splitting valid under both traditional and conforming MSVC preprocessors.
 #define ROCK_LOG_DETAIL_EXPAND(x) x
 #define ROCK_LOG_DETAIL_FIRST_ARG(first, ...) first
 #define ROCK_LOG_DETAIL_SAMPLE(level, category, time_ms, ...)                                               \

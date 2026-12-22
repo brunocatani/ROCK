@@ -5,12 +5,6 @@
 
 namespace rock::body_zone
 {
-    /*
-     * Body zones are gameplay-facing identities for generated body colliders.
-     * Descriptor indices are implementation details and can diverge between the
-     * standard and power-armor profiles; stash, holster, backpack, and provider
-     * queries need stable names that survive descriptor table reshaping.
-     */
     enum class BodyZoneSide : std::uint32_t
     {
         Center = 0,
@@ -36,7 +30,7 @@ namespace rock::body_zone
         RightForearmUpper = 13,
         RightForearmLower = 14,
         RightHand = 15,
-        // 16-23 were the retired leg and foot zones; never reuse them.
+        // 16-23 retired; do not reuse.
     };
 
     inline constexpr std::string_view bodyZoneName(BodyZoneKind zone)

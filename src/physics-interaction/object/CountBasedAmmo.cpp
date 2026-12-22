@@ -13,9 +13,6 @@ namespace rock::count_based_ammo
         constexpr std::string_view kSingleNodeName = "AmmoSingle";
         constexpr std::string_view kMultipleNodeName = "AmmoMultiple";
 
-        // The engine searches by name; the branches are root children in
-        // every vanilla and replacer model seen, so a shallow bounded walk
-        // finds them without a virtual name lookup.
         RE::NiAVObject* findNamedBranch(RE::NiAVObject* node, std::string_view name, int depth)
         {
             if (!node || depth < 0) {
@@ -37,7 +34,6 @@ namespace rock::count_based_ammo
             return nullptr;
         }
 
-        // The body a node's own collision object binds in this world.
         std::uint32_t ownBody(RE::hknpWorld* world, RE::NiAVObject* node)
         {
             auto* collisionObject = node ? node->collisionObject.get() : nullptr;
@@ -50,8 +46,6 @@ namespace rock::count_based_ammo
             return bodyId.value;
         }
 
-        // The branch's collision object sits on the branch node in every model
-        // seen; a shallow walk also accepts one on a direct child.
         std::uint32_t branchBody(RE::hknpWorld* world, RE::NiAVObject* branch)
         {
             const auto own = ownBody(world, branch);
@@ -91,8 +85,6 @@ namespace rock::count_based_ammo
 
         auto* single = findNamedBranch(root, kSingleNodeName, 3);
         auto* multiple = findNamedBranch(root, kMultipleNodeName, 3);
-        // Exactly one branch stays attached after the engine's count-based
-        // setup. Both or neither means a model this does not understand.
         if ((single != nullptr) == (multiple != nullptr)) {
             return {};
         }

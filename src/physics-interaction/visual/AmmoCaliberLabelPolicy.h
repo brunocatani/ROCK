@@ -5,45 +5,8 @@
 #include <cstddef>
 #include <string_view>
 
-/*
- * The ammo counters' caliber label, from an ammo form's display name.
- *
- * RPS UI widens a counter to fit its label (the HUD styles' bracket frame
- * grows with it), so a full name such as "9x19mm Parabellum Round" stretches
- * the counter into a long strip. The label is the cartridge's short
- * designation instead, as ammunition boxes print it, about kCaliberBudget
- * characters, the width of the short vanilla names (".38", "10mm"):
- *
- *  - Sort tags and nicknames go: "[AmmoCaliber]", a "(...)" part and a
- *    quoted nickname ("6.5mm Winchester Short Magnum \"Leopard\"").
- *  - Generic words go: a trailing "Round", "Ammo", "Cartridge" or "Shell"
- *    (singular or plural), and "Caliber" anywhere (".50 Caliber" -> ".50").
- *  - The designation is the first word holding a digit, with a following
- *    "Gauge" ("16 Gauge Vintage" -> "16 Gauge"). Words before it go
- *    ("HK 4.6x30mm" -> "4.6x30").
- *  - A two-number designation names the cartridge by itself, so the words
- *    after it go, and a metric one drops its "mm" as cartridge tables write
- *    it: "9x19mm Parabellum" -> "9x19", "7.62x54mmR" -> "7.62x54R",
- *    ".30-06 Springfield" -> ".30-06".
- *  - Otherwise the words after it are added while the label stays within
- *    the budget: their all-caps words (".300 AAC Blackout" -> ".300 AAC"),
- *    else the initials of several words (".22 Long Rifle" -> ".22 LR",
- *    ".40 Smith & Wesson" -> ".40 S&W"), else the one word or its usual
- *    short form (".357 Magnum" -> ".357 Mag"). A designation in "mm" drops
- *    it when that lets a code or initials fit ("6.8mm Remington SPC" ->
- *    "6.8 SPC"), never for a word ("6mm Dasher" -> "6mm").
- *  - A name without a digit stays whole within the budget, otherwise it
- *    keeps its first all-caps word ("BB Pellet" -> "BB"), else its last
- *    word, the thing it is ("Flamer Fuel" -> "Fuel").
- *
- * A designation is never shortened beyond these rules; only the label's
- * capacity cuts it. Lengths count UTF-8 characters, and no cut splits one.
- * Builds a string, so callers keep the result instead of calling it every
- * frame.
- */
 namespace rock::ammo_counters
 {
-    // The caliber label: at most kCaliberCapacity - 1 bytes, terminated.
     inline constexpr std::size_t kCaliberCapacity = 24;
     using Caliber = std::array<char, kCaliberCapacity>;
     inline constexpr std::size_t kCaliberBudget = 8;
@@ -71,7 +34,6 @@ namespace rock::ammo_counters
             return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](const char c) { return !isContinuation(c); }));
         }
 
-        // A bounded string: appends stop at the capacity, never inside a character.
         struct Text
         {
             std::array<char, kCaliberCapacity> chars{};
@@ -93,7 +55,6 @@ namespace rock::ammo_counters
             std::array<std::string_view, kMaxWords> items{};
             std::size_t count{ 0 };
 
-            // Erases words first..last.
             void erase(const std::size_t first, const std::size_t last) noexcept
             {
                 std::copy(items.begin() + last + 1, items.begin() + count, items.begin() + first);
@@ -120,8 +81,6 @@ namespace rock::ammo_counters
 
         inline bool hasDigit(const std::string_view word) noexcept { return std::any_of(word.begin(), word.end(), isDigit); }
 
-        // Two numbers joined by x, - or /: "9x19mm", ".30-06", ".577/450".
-        // metric: joined by x.
         inline bool isPair(const std::string_view word, const bool metric) noexcept
         {
             for (std::size_t i = 0; i + 2 < word.size(); ++i) {
@@ -133,8 +92,6 @@ namespace rock::ammo_counters
             return false;
         }
 
-        // The word without the "mm" that follows its number ("7.62x54mmR" ->
-        // "7.62x54R"); the word itself without one.
         inline Text withoutMillimetres(const std::string_view word) noexcept
         {
             Text text{};
@@ -149,7 +106,6 @@ namespace rock::ammo_counters
             return text;
         }
 
-        // Two or more letters, none lower case: "AAC", "SPC", "SP-5".
         inline bool isAcronym(const std::string_view word) noexcept
         {
             std::size_t letters = 0;
@@ -178,7 +134,6 @@ namespace rock::ammo_counters
             return word;
         }
 
-        // The words after the designation, compacted.
         inline Text qualifier(const Words& words, const std::size_t first) noexcept
         {
             Text text{};
@@ -232,7 +187,6 @@ namespace rock::ammo_counters
         inline Text compact(Words words) noexcept
         {
             Text text{};
-            // Sort tags and nicknames go: "[AmmoCaliber]", "(Old)", "\"Leopard\"".
             for (std::size_t i = 0; i < words.count;) {
                 const char open = words.items[i].front();
                 const char close = open == '[' ? ']' : open == '(' ? ')' : open == '"' ? '"' : '\0';
@@ -311,8 +265,6 @@ namespace rock::ammo_counters
                 join(text, designation.view(), extra.view());
                 return text;
             }
-            // Only codes and initials stand beside a bare number ("6.8 SPC");
-            // a word keeps the unit ("6mm Dasher" shows "6mm").
             const bool code = words.count - rest > 1 || (words.count - rest == 1 && isAcronym(words.items[rest]));
             const auto shorter = withoutMillimetres(designation.view());
             if (code && shorter.size != designation.size && fits(shorter.view(), extra.view())) {
@@ -323,7 +275,6 @@ namespace rock::ammo_counters
         }
     }
 
-    // Empty for an empty name.
     [[nodiscard]] inline Caliber caliberLabel(const std::string_view name) noexcept
     {
         const auto text = caliber_detail::compact(caliber_detail::split(name));

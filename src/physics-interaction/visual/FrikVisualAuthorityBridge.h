@@ -310,15 +310,8 @@ namespace rock::frik_visual_authority
 
     [[nodiscard]] inline const frik::api::FRIKApiV2* api() { return frik::api::FRIKApiV2::inst; }
 
-    /*
-     * The FRIK API v2 version ROCK requires. The header is FRIK's own copy at
-     * a newer version; every entry or capability newer than this minimum is
-     * used only when the loaded FRIK reports it (supportsApiVersion).
-     */
     inline constexpr std::uint32_t kRequiredApiVersion = 3;
-    // ScopeCapability::PlacesScopeWidget.
     inline constexpr std::uint32_t kPlacesScopeWidgetApiVersion = 4;
-    // isWeaponRepositionModeOpen and getWeaponOffset.
     inline constexpr std::uint32_t kWeaponOffsetsApiVersion = 5;
 
     [[nodiscard]] inline bool supportsApiVersion(std::uint32_t version)
@@ -327,18 +320,11 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->getVersion && frikApi->getVersion() >= version;
     }
 
-    /*
-     * FRIK's weapon adjustment is open. False without FRIK API v2.5.
-     */
     [[nodiscard]] inline bool isWeaponRepositionModeOpen()
     {
         return supportsApiVersion(kWeaponOffsetsApiVersion) && api()->isWeaponRepositionModeOpen();
     }
 
-    /*
-     * FRIK's offset for a weapon name and mode. None without FRIK API v2.5.
-     * Game thread.
-     */
     [[nodiscard]] inline WeaponOffsetSource getWeaponOffset(const char* weaponName, WeaponOffsetMode mode,
         bool inPowerArmor, RE::NiTransform& outTransform)
     {
@@ -350,10 +336,6 @@ namespace rock::frik_visual_authority
 
     [[nodiscard]] inline Hand handFromBool(bool isLeft) { return isLeft ? Hand::Left : Hand::Right; }
 
-    /*
-     * Physical side of an API hand. Primary/Offhand follow the game's
-     * left-handed mode setting; false when that setting is unavailable.
-     */
     [[nodiscard]] inline bool tryResolveHandIsLeft(Hand hand, bool& outIsLeft)
     {
         switch (hand) {
@@ -430,8 +412,7 @@ namespace rock::frik_visual_authority
 
         const bool published = frikApi->setHandPoseCustom(tag, hand, handPose, priority);
         if (published) {
-            // Updating the scalar pose replaces hFRIK's tagged entry and
-            // clears any local-transform payload previously attached to it.
+            // Updating scalar pose replaces FRIK's tagged entry and drops any attached finger locals.
             detail::invalidateCachedFingerLocalTransformPublication(tag, hand);
             if (!tagView.empty()) {
                 detail::rememberCachedHandPosePublication(tagView, hand, handPose, priority);
@@ -451,13 +432,6 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->setHandPose && frikApi->setHandPose(tag, hand, handPose, priority);
     }
 
-    /*
-     * Hand world claims go through the hand world authority service: they are
-     * published inside FRIK's AfterArmSolve phase and FRIK re-solves the
-     * claimed hand in the same frame. False means the claim is not held
-     * anywhere (gate closed, FRIK rejected it, or FRIK fell back to the
-     * tracked hand for it); the caller runs its failure reaction.
-     */
     [[nodiscard]] inline bool publishHandWorld(const char* tag, Hand hand, const RE::NiTransform& worldTarget,
         int priority)
     {
@@ -477,10 +451,6 @@ namespace rock::frik_visual_authority
         return frik_hand_world_authority::clear(tag, isLeft);
     }
 
-    /*
-     * The target FRIK currently solves this hand to, from ROCK's own claim
-     * registry (no scene read), optionally filtering the tag and priority.
-     */
     [[nodiscard]] inline bool tryGetPublishedHandWorld(Hand hand, RE::NiTransform& outWorld,
         const char* excludedTag = nullptr, int maximumPriority = (std::numeric_limits<int>::max)())
     {
@@ -516,8 +486,7 @@ namespace rock::frik_visual_authority
         return published;
     }
 
-    // FRIK attaches exact finger locals to an existing tagged pose; locals
-    // alone do not create one. Keep acquisition and failure cleanup together.
+    // FRIK attaches finger locals only to an existing tagged pose.
     [[nodiscard]] inline bool setAuthoredFingerPose(const char* tag, Hand hand,
         const FingerLocalTransformOverride& transforms, int priority)
     {
@@ -555,11 +524,6 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->blockPrimaryHandWeaponPose != nullptr;
     }
 
-    /*
-     * Since FRIK API v2.3 this is a pure write blocker: while blocked FRIK
-     * writes nothing to the primary weapon node (no offsets, no per-frame
-     * re-glue) and no longer changes which hand the node is parented under.
-     */
     [[nodiscard]] inline bool blockPrimaryWeaponNodeOwnership(const char* tag, bool block)
     {
         auto* frikApi = api();
@@ -588,14 +552,6 @@ namespace rock::frik_visual_authority
             frikApi->unregisterWeaponHandRecoilController(tag);
     }
 
-    // ---- Weapon node ownership (v2.3) ----
-
-    /*
-     * Parent the primary weapon node under a hand (left carry). FRIK does the
-     * reparent plus its bookkeeping (first-person arm source, off-side hand
-     * pose copy, recoil hand) and restores the game's setting when the tag
-     * clears or the skeleton rebuilds.
-     */
     [[nodiscard]] inline bool setWeaponNodeParentHand(const char* tag, Hand hand)
     {
         auto* frikApi = api();
@@ -614,11 +570,6 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->setWeaponNodeParentHand != nullptr && frikApi->clearWeaponNodeParentHand != nullptr;
     }
 
-    /*
-     * Report or drop a two-handed grip on the current weapon so FRIK's
-     * Pip-Boy guards and isOffHandGrippingWeapon see it. FRIK drops the grip
-     * on a drawn weapon change and on skeleton release.
-     */
     [[nodiscard]] inline bool setOffHandGripping(const char* tag, bool active, Hand supportHand,
         const RE::NiTransform* supportWorld)
     {
@@ -626,8 +577,6 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->setOffHandGripping &&
             frikApi->setOffHandGripping(tag, active, supportHand, supportWorld);
     }
-
-    // ---- Frame phases (v2.3) ----
 
     [[nodiscard]] inline bool registerFrameCallback(const char* tag, FramePhase phase, FrameCallback callback,
         void* userData, int priority)
@@ -643,12 +592,6 @@ namespace rock::frik_visual_authority
         return frikApi && frikApi->unregisterFrameCallback && frikApi->unregisterFrameCallback(tag);
     }
 
-    // ---- Body reads (v2.3) ----
-
-    /*
-     * A tracked input of a hand as FRIK uses it this frame. Current from
-     * BeforeArmSolve on; before that phase it holds the previous frame.
-     */
     [[nodiscard]] inline bool tryGetTrackedHandTransform(Hand hand, TrackedHandKind kind, RE::NiTransform& outWorld,
         const char** failure = nullptr)
     {
@@ -673,16 +616,11 @@ namespace rock::frik_visual_authority
         return valid;
     }
 
-    /*
-     * The first-person hand FRIK solves the body arm to when no claim is
-     * published: the controller hand, dampening and native kick included.
-     */
     [[nodiscard]] inline bool tryGetHandWorldTransform(Hand hand, RE::NiTransform& outWorld)
     {
         return tryGetTrackedHandTransform(hand, TrackedHandKind::FirstPersonHand, outWorld);
     }
 
-    // A bone of the flattened first-person tree: final after AfterWorldFinal, the previous frame before that.
     [[nodiscard]] inline bool tryGetBoneWorldTransform(const char* boneName, RE::NiTransform& outWorld)
     {
         outWorld = {};
@@ -695,17 +633,11 @@ namespace rock::frik_visual_authority
         return transform_math::isNonCollapsedTransform(outWorld);
     }
 
-    /*
-     * The last completed visual hand, claims and palm blend included. Read
-     * before FRIK's world final it is the previous frame's presentation;
-     * FirstPersonHand can instead hold the native re-glue at that point.
-     */
     [[nodiscard]] inline bool tryGetPresentedHandWorldTransform(const bool isLeft, RE::NiTransform& outWorld)
     {
         return tryGetBoneWorldTransform(isLeft ? "LArm_Hand" : "RArm_Hand", outWorld);
     }
 
-    // How a hand was solved this frame; latched once the frame's world transforms are final.
     [[nodiscard]] inline HandSolveState getHandSolveResult(Hand hand, RE::NiTransform& outWrist)
     {
         outWrist = {};
@@ -716,15 +648,12 @@ namespace rock::frik_visual_authority
         return frikApi->getHandSolveResult(hand, &outWrist);
     }
 
-    // ---- Lifecycle and scope (v2.2) ----
-
     [[nodiscard]] inline std::uint32_t getSkeletonGeneration()
     {
         auto* frikApi = api();
         return frikApi && frikApi->getSkeletonGeneration ? frikApi->getSkeletonGeneration() : 0u;
     }
 
-    // FRIK's debounced power armor state; flips only together with the skeleton generation.
     [[nodiscard]] inline bool isInPowerArmor()
     {
         auto* frikApi = api();

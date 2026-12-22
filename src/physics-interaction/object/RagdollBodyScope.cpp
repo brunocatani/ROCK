@@ -15,8 +15,7 @@ namespace rock::ragdoll
     {
         performance_profiler::ScopedTimer timer(performance_profiler::Scope::RagdollComponentRead);
         Component result{};
-        // Live ABI witnesses: 141565CD0 appends system constraint IDs at +30;
-        // 1415653F0 destroys them. 141546C60/141546D10 toggle slot+16 bit 4.
+        // FO4VR 1.2.72: 0x141565CD0 constraint array at +0x30; 0x141546C60/D10 toggle slot+0x16 bit 4.
         static const bool verified = [] {
             constexpr std::array<std::uint8_t, 4> arrayCode{ 0x4C, 0x8D, 0x79, 0x30 };
             constexpr std::array<std::uint8_t, 6> flagCode{ 0x0F, 0xB6, 0x46, 0x16, 0xA8, 0x04 };
@@ -47,9 +46,6 @@ namespace rock::ragdoll
         RE::hknpWorld* instanceWorld = nullptr;
         const std::uint32_t *ids = nullptr, *constraintIds = nullptr;
         std::int32_t bodyCount = 0, constraintCount = 0;
-        // Snapshot only the existing verified fields, while the world read lock
-        // fixes membership. Every refresh copies live bytes and retains SEH/page
-        // validation; no pointer, page permission or topology cache crosses frames.
         std::array<std::byte, 0x3C - 0x18> instanceFields{};
         if (!instance ||
             !native_memory::guardedCopyFromMemory(static_cast<const char*>(instance) + 0x18, instanceFields.data(),
@@ -142,7 +138,6 @@ namespace rock::ragdoll
             std::memcpy(&joints[i].b, jointFields.data() + 4, sizeof(joints[i].b));
             std::memcpy(&flags, jointFields.data() + 0x16, sizeof(flags));
             joints[i].enabled = joints[i].a != kInvalidId && joints[i].b != kInvalidId && (flags & 4) == 0;
-            // A native fixed-world endpoint can lie outside the system's body array.
             if (joints[i].enabled) {
                 for (auto endpoint : { joints[i].a, joints[i].b }) {
                     bool found = false;
@@ -165,8 +160,6 @@ namespace rock::ragdoll
         for (int i = 0; i < bodyCount; ++i) {
             if (!membership.included[i] || !nodes[i].dynamic)
                 continue;
-            // Detached/unconnected bodies still participate in topology checks,
-            // but only the component being held needs its scene owner resolved.
             RE::hknpWorld* ownerWorld = nullptr;
             RE::hknpBodyId ownerId{ kInvalidId };
             auto* wrapper = wrappers[i];

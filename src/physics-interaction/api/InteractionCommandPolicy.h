@@ -21,8 +21,6 @@ namespace rock::provider::interaction_command_policy
     {
         auto merged = update;
 
-        // The first stored result is created at queue acceptance. Later
-        // runtime stages must never reinterpret their own frame as acceptance.
         merged.acceptedFrame = existing.acceptedFrame;
         if (merged.committedFrame == 0) {
             merged.committedFrame = existing.committedFrame;
@@ -66,8 +64,6 @@ namespace rock::provider::interaction_command_policy
 
         [[nodiscard]] bool reserve(api::Hand hand, std::uint64_t ownerToken, std::uint64_t commandId) noexcept
         {
-            // Auto-hand inventory draws reserve both queue slots until ROCK
-            // chooses a physically free hand. No other request can overtake it.
             if (hand == api::Hand::None) {
                 if (ownerToken == 0 || commandId == 0 || isReserved(hand)) {
                     return false;

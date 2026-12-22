@@ -106,13 +106,6 @@ namespace rock::physics_body_classifier
         return BodyClassificationResult{ .accepted = true, .reason = BodyRejectReason::None };
     }
 
-    /*
-     * FO4VR's hknpBody flags are the authoritative runtime motion-state bits.
-     * Logs from active grab prep show valid movable props with motion-properties
-     * ids such as 5 while the body flags encode DYNAMIC. ROCK therefore
-     * classifies by runtime body state first and uses motion-properties ids only
-     * as secondary diagnostics/fallbacks.
-     */
     inline constexpr BodyMotionType motionTypeFromBodyFlags(std::uint32_t bodyFlags)
     {
         if ((bodyFlags & 0x01) != 0) {
@@ -173,13 +166,6 @@ namespace rock::physics_body_classifier
         const bool activeDetachedGoreLayer =
             input.targetKind == grab_target::Kind::DetachedBody && grab_target::isNativeDetachedBodyLayer(input.layer);
         const bool activeDynamicMovableStatic = input.targetKind == grab_target::Kind::DynamicMovableStatic;
-        /*
-         * Some pickup refs, including consumables, keep the native PROPS layer
-         * on their hknp body even after active-prep converts the body motion.
-         * The target-kind classifier has already proven this is a loose-form
-         * ref, so the layer gate allows it through and the motion checks below
-         * still fail closed unless prep produced a dynamic body.
-         */
         const bool activeLoosePickupLayer = input.targetKind == grab_target::Kind::LooseObject &&
             input.layer == collision_layer_policy::FO4_LAYER_PROPS;
         const bool activeExactThrowableProjectileLayer = input.targetKind == grab_target::Kind::LooseObject &&

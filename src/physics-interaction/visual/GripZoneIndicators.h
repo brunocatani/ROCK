@@ -14,7 +14,6 @@ namespace rock::grip_zone_indicators
         RE::NiPoint3 end{};
     };
 
-    // Marker spheres at one diameter, and outline lines (the firing grip reach zone a Mods Config row previews).
     struct Frame
     {
         static constexpr std::size_t kCapacity = MAX_WEAPON_COLLISION_BODIES + 6;
@@ -27,9 +26,6 @@ namespace rock::grip_zone_indicators
         std::uint32_t lineCount{ 0 };
     };
 
-    // One producer: ROCK's frame/lifecycle callbacks. Consumers retain only
-    // immutable values. EndFrame removes markers when presentation was skipped,
-    // without invalidating a completed snapshot while its submit is in flight.
     void EndFrame(std::uint64_t gameFrameIndex) noexcept;
     void Publish(const Frame& frame);
     void Clear() noexcept;

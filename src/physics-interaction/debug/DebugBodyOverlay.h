@@ -103,12 +103,6 @@ namespace rock::debug
 
     enum class AxisOverlayBasis : std::uint8_t
     {
-        /*
-         * Palm/proxy seating diagnostics need to distinguish the normal Ni
-         * local-vector view from the generated collider axes authored into
-         * matrix columns. Runtime behavior is not selected here; this only
-         * tells the debug tripod which basis it is exposing.
-         */
         NiLocalVectorToWorld,
         StoredColumns
     };
@@ -295,10 +289,6 @@ namespace rock::debug
         bool inPowerArmor{ false };
     };
 
-    /*
-     * Primitives drawn in their own colour (the grab finger probe view): a
-     * sphere at its true radius, solid or wire, and a plain line.
-     */
     struct ProbeSphereOverlayEntry
     {
         RE::NiPoint3 center{};
@@ -321,8 +311,6 @@ namespace rock::debug
         float y{ 18.0f };
         float size{ 2.0f };
         float color[4]{ 0.90f, 1.0f, 0.95f, 0.92f };
-        // Drawn by RPS UI beside the anchor, offset by x/y pixels. Text without
-        // a world anchor has no VR placement and is not drawn.
         RE::NiPoint3 worldAnchor{};
         bool worldAnchored{ false };
     };
@@ -339,7 +327,6 @@ namespace rock::debug
         std::array<MarkerOverlayEntry, 512> markerEntries{};
         std::array<SkeletonOverlayEntry, skeleton_bone_debug_math::skeletonOverlayBudget()> skeletonEntries{};
         std::array<TextOverlayEntry, 96> textEntries{};
-        // Both hands' probe spheres; RPS UI draws at most 256 spheres per frame in total.
         std::array<ProbeSphereOverlayEntry, 240> probeSphereEntries{};
         std::array<ProbeLineOverlayEntry, 160> probeLineEntries{};
         std::uint32_t count{ 0 };
@@ -358,18 +345,11 @@ namespace rock::debug
         bool drawProbes{ false };
     };
 
-    // Binds RPS UI world drawing when it is loaded; ROCK draws nothing without it.
     void Install();
     void PublishFrame(const BodyOverlayFrame& frame);
-    // Physics-step-thread callback. Captures only bounded body matrices for the
-    // final substep. The implementation is non-blocking and does no allocation,
-    // logging, shape inspection, or rendering work.
     void CapturePostSolveBodyPhases(RE::hknpWorld* world, const havok_physics_timing::PhysicsTimingSample& timing,
         std::uint64_t gameFrameIndex, std::uint64_t solveSequence) noexcept;
-    // Clears diagnostics only. Gameplay marker lifetime is owned separately.
     void ClearFrame();
     void ClearShapeCache();
-    // Stops and joins the owned CPU shape worker; the RPS UI binding stays.
-    // PublishFrame restarts it.
     void ShutdownShapePipeline();
 }

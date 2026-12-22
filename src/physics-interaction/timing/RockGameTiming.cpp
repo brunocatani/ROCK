@@ -22,8 +22,6 @@ namespace rock::game_timing
             const std::chrono::duration<float> elapsed = now - s_lastSampleTime;
             input.rawDeltaSeconds = elapsed.count();
         } else {
-            // No wall reference yet; the policy reports first-frame semantics
-            // because the clock state has no reference either.
             s_hasLastSampleTime = true;
         }
         s_lastSampleTime = now;

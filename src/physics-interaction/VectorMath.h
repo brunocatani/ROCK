@@ -1,15 +1,9 @@
-// Dot, cross and length helpers for any type with x, y and z members.
 #pragma once
 
 #include <cmath>
 
 namespace rock::vector_math
 {
-    /*
-     * Dependency-light arithmetic for three-component vector value types.
-     * This header deliberately owns no normalization threshold or invalid-input
-     * fallback policy. Callers retain those subsystem-specific decisions.
-     */
     template <class Vector>
     [[nodiscard]] constexpr auto dot(const Vector& lhs, const Vector& rhs) noexcept
     {
@@ -32,12 +26,10 @@ namespace rock::vector_math
         return dot(value, value);
     }
 
-    // Plain Euclidean length and distance. A non-finite input gives a
-    // non-finite result; a caller that needs a fallback states it itself.
     template <class Vector>
     [[nodiscard]] inline auto length(const Vector& value) noexcept
     {
-        // Qualified so a caller namespace's own lengthSquared is never picked up through the argument type.
+        // Qualified to block ADL picking up a caller namespace's lengthSquared.
         return std::sqrt(vector_math::lengthSquared(value));
     }
 

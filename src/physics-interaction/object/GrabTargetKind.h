@@ -6,8 +6,6 @@
 
 namespace rock::grab_target
 {
-    // Mechanical acquisition categories. Extensions own target eligibility and
-    // opaque extraction tickets; core owns hand/pull/constraint execution.
     enum class Kind : std::uint8_t
     {
         None = 0,

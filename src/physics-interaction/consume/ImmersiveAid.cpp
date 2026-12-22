@@ -19,8 +19,6 @@ namespace rock::immersive_aid
             return Injector::None;
         }
         const auto* file = base->GetFile(0);
-        // These are full-master forms. Preserve all 24 local bits rather than
-        // using the historical saved-offset key's truncated local identity.
         return file ? classify(file->GetFilename(), base->GetFormID() & 0x00FF'FFFFu) : Injector::None;
     }
 
@@ -31,7 +29,6 @@ namespace rock::immersive_aid
         std::span<const GrabLocalTriangle> triangles;
         RE::NiTransform meshWorld{};
         const HeldContactMeshCache* meshCache = nullptr;
-        // Full mesh coverage, bounded work; never subsample away the needle.
         constexpr std::size_t kMaxContactTriangles = HeldContactMeshCache::maximumTriangles;
         if (!world || !bodyColliders.hasBodies() || bodyColliders.isRebuildPendingAtomic() ||
             !hand.getHeldBodyContactMesh(world, triangles, meshWorld, meshCache) ||
@@ -59,8 +56,6 @@ namespace rock::immersive_aid
                 !tryGetBodyWorldTransform(world, RE::hknpBodyId{ bodyId }, bodyWorld)) {
                 continue;
             }
-            // Read geometry even for suppressed bodies: no filter mutation or
-            // stale contact callback is needed to observe sustained overlap.
             const float halfLength = metadata.lengthGameUnits * 0.5f;
             const auto a = transform_math::worldPointToLocal(meshWorld,
                 transform_math::localPointToWorld(bodyWorld, RE::NiPoint3{ -halfLength, 0.0f, 0.0f }));

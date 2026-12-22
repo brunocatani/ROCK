@@ -1,15 +1,6 @@
 #pragma once
 
-/*
-     * Hand/weapon collision suppression is a shared ownership problem, not a local
-     * toggle. Grab, dominant-weapon handling, and support grip can all suppress the
-     * same hand body in the same frame. This registry models suppression as leases:
-     * the first owner captures the original filter, later owners join the lease, and
-     * the filter state is restored only after the last owner releases. Suppression is
-     * filter-only by design because FO4VR's native body deactivation table is not
-     * guaranteed for ROCK-generated bodies.
-     */
-
+// Filter-only suppression: FO4VR native body deactivation is not guaranteed for generated bodies.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -194,7 +185,6 @@ namespace rock::collision_suppression_registry
                 const auto bodyId = _bodyIds[index];
                 const auto result = globalCollisionSuppressionRegistry().release(world, bodyId, _owner, context);
                 std::invoke(onRelease, bodyId, result);
-                // A failed read keeps the lease; keep tracking it.
                 if (result.readFailed) {
                     pending[pendingCount++] = bodyId;
                 }
@@ -221,7 +211,6 @@ namespace rock::collision_suppression_registry
                 }
                 const auto result = globalCollisionSuppressionRegistry().release(world, bodyId, _owner, context);
                 std::invoke(onRelease, bodyId, result);
-                // A failed read keeps the lease; keep tracking it.
                 if (result.readFailed) {
                     retained[retainedCount++] = bodyId;
                 }

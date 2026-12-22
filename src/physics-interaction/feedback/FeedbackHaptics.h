@@ -36,8 +36,6 @@ namespace rock::feedback_haptics
         static constexpr std::size_t kEventsPerHand = 8;
 
         void reset() noexcept;
-        // Supply the final held/armed reference each frame; zero ends feedback.
-        // A separate sustained source cannot evict queued interaction events.
         void setArmedThrowable(FeedbackHand hand, std::uint32_t referenceId) noexcept;
         bool queue(FeedbackHand hand, float durationSeconds, float intensity) noexcept;
         bool queue(FeedbackHand hand, float durationSeconds, float startIntensity, float endIntensity) noexcept;

@@ -67,8 +67,6 @@ namespace rock
 
         bool hasBodies() const { return _created; }
 
-        // True when the last create() stopped because the skeleton pose could
-        // not be read yet (see HandBoneColliderSet::createWaitedOnPose).
         bool createWaitedOnPose() const { return _createWaitedOnPose; }
 
         std::uint32_t getBodyCount() const { return _bodyCountAtomic.load(std::memory_order_acquire); }
@@ -81,8 +79,6 @@ namespace rock
         bool tryGetBodyMetadataAtIndexAtomic(std::uint32_t index, std::uint32_t bodyId,
             BodyBoneColliderMetadata& outMetadata) const;
 
-        // Main-thread debug publication only. Returns the exact pending target
-        // that the next generated-body physics callback will consume.
         bool isRebuildPendingAtomic() const { return _driveRebuildRequested.load(std::memory_order_acquire); }
 
         const dynamic_hand_twin::ForearmTwinTargets& dynamicForearmTwinTargets() const

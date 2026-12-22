@@ -11,14 +11,6 @@
 
 namespace rock::convex_hull_mesh
 {
-    /*
-     * ROCK's overlay decodes FO4VR hknp support vertices on the render-submit
-     * path, where unbounded triangulation is more dangerous than a slightly
-     * approximate debug mesh. For ROCK's richer collider view we canonicalize
-     * hull faces once, deduplicate planes/triangles, and approximate convex
-     * radius by moving existing support vertices outward instead of multiplying
-     * vertices and running a second hull solve.
-     */
     struct Vec3
     {
         float x = 0.0f;

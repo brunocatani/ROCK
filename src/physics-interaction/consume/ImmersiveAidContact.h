@@ -4,8 +4,6 @@
 
 namespace rock::immersive_aid
 {
-    // All inputs share mesh-local space. Bounds only reject distant zones;
-    // actual mesh triangles, including small needle tips, decide contact.
     [[nodiscard]] inline bool capsuleTouchesMesh(std::span<const GrabLocalTriangle> triangles,
         const RE::NiPoint3& minimum, const RE::NiPoint3& maximum, const RE::NiPoint3& a, const RE::NiPoint3& b,
         float radius, const WeaponTriangleIndex* index = nullptr, WeaponTriangleIndex::QueryStats* stats = nullptr)

@@ -13,25 +13,11 @@
 
 #include "RE/NetImmerse/NiTransform.h"
 
-/*
- * ROCK's mirror of the hand world claims it holds in FRIK (API v2
- * setHandWorldTransform). ROCK publishes inside FRIK's AfterArmSolve phase
- * (API v2.3) and FRIK re-solves a claimed arm before the frame continues, so a
- * claim is consumed in the frame it is published and kept until it is
- * cleared. The registry answers which claim FRIK solves each hand to under
- * FRIK's tie rule, and so whether the rendered hand bone may be read as
- * controller input. It also carries the unreachable-target report derived
- * from getHandSolveResult.
- *
- * Fixed capacity, no heap, one owner: the frik_visual_authority bridge.
- */
 namespace rock::hand_world_claim_registry_policy
 {
     inline constexpr std::size_t kMaxClaims = 16;
     inline constexpr std::size_t kTagCapacity = 64;
 
-    // A target whose stored rotation deviates more than this from an
-    // orthonormal basis is not a pose FRIK may render (it stretches the arm).
     inline constexpr double kMaxTargetRotationError = 0.05;
 
     [[nodiscard]] constexpr std::size_t handIndex(const bool isLeft) noexcept { return isLeft ? 1u : 0u; }
@@ -42,11 +28,6 @@ namespace rock::hand_world_claim_registry_policy
         bool valid = false;
     };
 
-    /*
-     * This frame's sample of both controller hands (FRIK's tracked weapon
-     * offset targets), taken before ROCK's update; the input driver readers
-     * use it. sequence is the frame sequence that took it; zero means none yet.
-     */
     struct DriverFrame
     {
         std::uint64_t sequence = 0;
@@ -60,9 +41,7 @@ namespace rock::hand_world_claim_registry_policy
         bool isLeft = false;
         int priority = 0;
         RE::NiTransform target{};
-        // Mirrors FRIK's registration sequence: the highest wins a priority tie.
         std::uint64_t publishOrder = 0;
-        // FRIK reports the target unreachable; the owner's publishes fail until it follows the claim again.
         bool fallbackReported = false;
         bool valid = false;
     };
@@ -95,10 +74,6 @@ namespace rock::hand_world_claim_registry_policy
         return vector_math::distance(lhs.translate, rhs.translate);
     }
 
-    /*
-     * Angle of lhs^T * rhs from both its cosine (trace) and sine (skew part),
-     * so a sub-degree difference is exact instead of acos-noise near 1.
-     */
     [[nodiscard]] inline float rotationDeltaDegrees(const RE::NiTransform& lhs, const RE::NiTransform& rhs) noexcept
     {
         return transform_math::rotationDeltaDegreesPrecise(lhs.rotate, rhs.rotate);
@@ -134,13 +109,6 @@ namespace rock::hand_world_claim_registry_policy
         Full,
     };
 
-    /*
-     * Record a claim FRIK accepted. Updating an existing tag keeps the slot and
-     * its publishOrder, matching FRIK's rule since API v2.3: the newest
-     * registration wins a priority tie and a republish keeps its place (clear
-     * and set again to claim the tie). Its unreachable report survives, since
-     * owners republish every frame and the episode spans frames.
-     */
     [[nodiscard]] inline CommitResult commit(Registry& registry, const std::string_view tag, const bool isLeft,
         const int priority, const RE::NiTransform& target) noexcept
     {
@@ -210,11 +178,6 @@ namespace rock::hand_world_claim_registry_policy
         return count;
     }
 
-    /*
-     * Highest priority, then newest registration. A lower presentation layer
-     * can select only its input claims without feeding a higher layer's
-     * already-corrected output back through its own transform.
-     */
     [[nodiscard]] inline const Claim* winner(const Registry& registry, const bool isLeft,
         const std::string_view excludedTag = {}, const int maximumPriority = (std::numeric_limits<int>::max)()) noexcept
     {
@@ -240,15 +203,12 @@ namespace rock::hand_world_claim_registry_policy
         registry.nextPublishOrder = 1;
     }
 
-    // ---- The target FRIK solved to, for the trace ----
-
     struct ConsumedTarget
     {
         RE::NiTransform target{};
         bool valid = false;
     };
 
-    // The target FRIK is about to solve to: the winner before ROCK's frame.
     [[nodiscard]] inline ConsumedTarget snapshotConsumedTarget(const Registry& registry, const bool isLeft) noexcept
     {
         const Claim* top = winner(registry, isLeft);

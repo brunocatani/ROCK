@@ -28,13 +28,6 @@ namespace rock
 {
     struct SelectedObject
     {
-        /*
-         * Selection survives beyond the collision-query callback that found
-         * it. Retain the reference for exactly that lifetime so an engine
-         * pickup/unload cannot leave the per-frame consumers with a dangling
-         * raw TESObjectREFR. `refr` remains the non-owning convenience alias
-         * used by the hot interaction code and must always mirror retainedRef.
-         */
         RE::NiPointer<RE::TESObjectREFR> retainedRef{};
         RE::TESObjectREFR* refr = nullptr;
         RE::hknpBodyId bodyId{ 0x7FFF'FFFF };
@@ -58,18 +51,8 @@ namespace rock
         bool hasSelectionScore = false;
         bool hasHmdConeDot = false;
         bool pinchCloseSelectionFallback = false;
-        /*
-         * Programmatic arrival (force grab): the object was placed into the
-         * hand by code, not by the player reaching for a mesh point. Consumers
-         * may use this to choose canonical attach behavior for eligible loose
-         * weapons; throwables deliberately preserve their live object rotation.
-         */
         bool forcedArrival = false;
-        // Identifies a native equipped-to-loose transfer for pose telemetry.
-        // Placement still uses the same authored target as other force grabs.
         bool equippedWeaponTransfer = false;
-        // Only the exact ROCK-created grenade-mode reference may carry an
-        // authored PROJECTILE-layer body through active-grab admission.
         bool allowProjectileLayerForExactTarget = false;
         api::native_interaction::SelectionReply extensionSelection{};
         selection_query_policy::BodyLocalSelectionAnchor equipmentAnchor{};
@@ -120,20 +103,11 @@ namespace rock
     inline bool resolveFarSelectionHmdConeAnchor(RE::hknpWorld* hknpWorld, const SelectedObject& selection,
         RE::NiPoint3& outAnchor)
     {
-        /*
-         * Far HMD-cone revalidation happens after the original query frame, so
-         * prefer a live object anchor over the selection-time hit point. The
-         * stored hit remains the last fallback for selections whose body/node
-         * authority is temporarily unavailable.
-         */
         if (!selection.isValid() || !selection.isFarSelection) {
             return false;
         }
 
         if (selection.targetKind == grab_target::Kind::ExtractableItem) {
-            // A skinned garment's origin can remain at the old actor position
-            // after its visible mesh moves with the ragdoll. Use the same hit
-            // point as acquisition, transported by its verified native body.
             auto* owner = hknpWorld ? havok_runtime::getCollisionObjectFromBody(hknpWorld, selection.bodyId) : nullptr;
             RE::hknpWorld* ownerWorld = nullptr;
             RE::hknpBodyId ownerBody{ 0x7FFF'FFFF };

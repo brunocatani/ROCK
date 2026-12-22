@@ -25,8 +25,7 @@ namespace rock::ammo_counters
             bool open{ false };
         };
 
-        // [hand * 2 + 0] loaded, [hand * 2 + 1] reserve; hand 0 right, 1 left.
-        // The HUD styles draw the whole counter on the loaded overlay.
+        // [hand * 2 + 0] loaded, [hand * 2 + 1] reserve (hand 0 right, 1 left).
         std::array<Overlay, 4> g_overlays{ {
             { "rock.ammo.right.loaded", "Right hand ammo counter" },
             { "rock.ammo.right.reserve", "Right hand reserve rounds" },
@@ -35,7 +34,6 @@ namespace rock::ammo_counters
         } };
         const rpsui::api::framework::Api* g_base{ nullptr };
         const rpsui::api::number_overlay::Api* g_numbers{ nullptr };
-        // The bound NumberOverlay draws labels (minor 1 or later).
         bool g_labels{ false };
         std::uint64_t g_owner{ 0 };
         bool g_bound{ false };
@@ -53,11 +51,6 @@ namespace rock::ammo_counters
                 step, static_cast<std::uint32_t>(result));
         }
 
-        /*
-         * NumberOverlay at minor 0, so the counters also run with RPS UI 2.0;
-         * the minor the host reports decides whether labels are sent. The
-         * checks are Client.h acquire()'s with the requested minor.
-         */
         const rpsui::api::number_overlay::Api* acquireNumbers(const rpsui::api::QueryInterfaceV1 query) noexcept
         {
             using Table = rpsui::api::number_overlay::Api;

@@ -16,7 +16,6 @@ namespace rock::scope_hand_input_continuity_policy
         bool valid = false;
     };
 
-    // These are accepted input observations, never rendered hand claims.
     struct State
     {
         RE::NiTransform handInDriver{};
@@ -55,11 +54,7 @@ namespace rock::scope_hand_input_continuity_policy
         return result;
     }
 
-    // FRIK freezes its damping history when scope damping is disabled. Keep
-    // observing the undamped driver there, then resume the same filter from
-    // the last scoped frame until native first-person input agrees again.
-    // The native WeaponOffset world may have had recoil restored after the
-    // arm update, so convergence is measured against FirstPersonHand instead.
+    // FRIK freezes damping history while scope damping is off; measure exit convergence against FirstPersonHand (WeaponOffset may carry restored recoil).
     [[nodiscard]] inline Result resolve(State& state, const Damping& config, bool scoped, std::uint64_t sequence,
         const DriverSample& raw, const DriverSample& nativeDriver, const DriverSample& nativeHand,
         const RE::NiPoint3& camera, bool cameraValid)
@@ -71,8 +66,6 @@ namespace rock::scope_hand_input_continuity_policy
         state.suspended = suspended;
         const bool rawValid = raw.valid && usable(raw.world);
         if (suspended) {
-            // Both inputs are from this arm update. Do not learn this relation
-            // from native history on the exit edge, or from a rendered wrist.
             if (rawValid && nativeHand.valid && usable(nativeHand.world)) {
                 const auto relation = transform_math::orthonormalizedTransform(transform_math::composeTransforms(
                     transform_math::invertTransform(transform_math::orthonormalizedTransform(raw.world)),
@@ -90,8 +83,6 @@ namespace rock::scope_hand_input_continuity_policy
             result = {};
             result.corrected = true;
             if (rawValid && cameraValid && state.relationValid) {
-                // A skipped frame cannot supply filter history. Current input
-                // remains usable; stale history must never be replayed.
                 const bool consecutive = state.previousValid && state.sequence != 0 && sequence > state.sequence &&
                     sequence - state.sequence == 1;
                 const auto driver = consecutive

@@ -11,14 +11,6 @@
 
 namespace rock::shoulder_stash
 {
-    /*
-     * Shoulder stash now uses the HMD-relative back volume as the primary
-     * spatial authority because a literal shoulder-collider touch makes storage
-     * require the player to reach their real back. Generated body-zone collider
-     * and contact evidence remains as an explicit backup for tracking loss,
-     * transitional compatibility, and future holster systems that need physical
-     * body-zone precision.
-     */
     inline constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFFu;
 
     enum class EvidenceSource : std::uint8_t
@@ -59,7 +51,6 @@ namespace rock::shoulder_stash
         std::uint32_t sustainedHeldBodyId = kInvalidBodyId;
         RE::NiPoint3 sustainedHeldBodyLocalPointGame{};
         RE::NiPoint3 sustainedPointGame{};
-        // Elapsed measured time without sustained-contact evidence.
         float sustainedMissSeconds = 0.0f;
         bool hasSustainedContactAnchor = false;
         bool hasSustainedPointGame = false;

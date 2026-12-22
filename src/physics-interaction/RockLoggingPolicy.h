@@ -1,17 +1,9 @@
-// Log level numbering, names and clamping shared by config parsing, the log
-// macros and tests (same numbering as FRIK).
 #pragma once
 
 #include <algorithm>
 
 namespace rock::logging_policy
 {
-    /*
-     * ROCK shares FRIK's spdlog-backed level numbering so both DLLs can be
-     * diagnosed from the same mental model and the same settings shape. The policy
-     * stays pure so config parsing, macro gating, and tests agree without
-     * pulling the runtime logger into focused regression tests.
-     */
     enum class LogLevel : int
     {
         Trace = 0,

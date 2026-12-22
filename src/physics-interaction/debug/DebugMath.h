@@ -2,11 +2,7 @@
 
 namespace rock::debug_axis_math
 {
-    // FO4VR's NiAVObject world update uses Bethesda's transform compose helper
-    // at 0x1401A8D60. Local basis vectors become world vectors through the
-    // stored matrix columns, which is equivalent to CommonLib's Transpose()*v
-    // behavior. Keep the debug overlay on that convention so the axes expose
-    // the same frame used by hand collision, palm checks, and grab inputs.
+    // FO4VR NiAVObject compose (0x1401A8D60) stores local basis in columns (Transpose()*v).
     template <class Matrix, class Vector>
     inline Vector rotateNiLocalToWorld(const Matrix& matrix, const Vector& vector)
     {

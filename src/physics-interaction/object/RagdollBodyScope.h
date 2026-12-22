@@ -18,7 +18,6 @@ namespace rock::ragdoll
         RE::NiAVObject* node = nullptr;
     };
 
-    // A frame-local read result. No native pointer in this value is retained by a hold.
     struct Component
     {
         std::array<BodyOwner, kMaxBodies> bodies{};
@@ -36,6 +35,5 @@ namespace rock::ragdoll
         }
     };
 
-    // Reads only the primary's native system, under the existing world read lock.
     Component readComponent(RE::hknpWorld* world, std::uint32_t primary);
 }

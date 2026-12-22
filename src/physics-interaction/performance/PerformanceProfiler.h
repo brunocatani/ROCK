@@ -1,11 +1,3 @@
-/*
- * ROCK performance profiling is diagnostics-only because the interaction stack
- * must not let wall-clock timing influence gameplay state. The alternative was
- * to scatter timer calls directly through hand, body, weapon, and overlay code;
- * centralizing the boundary here keeps the high-resolution clock isolated in
- * the implementation file while still giving future optimization passes
- * measured subsystem costs.
- */
 #pragma once
 
 #include <array>
@@ -143,13 +135,11 @@ namespace rock::performance_profiler
         WeaponDynamicDrive,
         LooseWeaponCollision,
         LooseWeaponLayerRepair,
-        // Sub-steps of interactionFinalize.
         FinalizeGrabInput,
         FinalizeHeldObjects,
         FinalizeHandFeedback,
         FinalizeConsumers,
         FinalizeHandoff,
-        // Sub-steps of equippedWeaponInteraction.
         EquippedObserve,
         EquippedRouting,
         EquippedContacts,
@@ -157,27 +147,22 @@ namespace rock::performance_profiler
         EquippedGripUpdate,
         EquippedStashDrop,
         EquippedPublish,
-        // Sub-steps of finalPresentation.
         PresentedHandPoseCapture,
         FinalPoseCommit,
         PresentationPublish,
-        // Sub-steps of generatedFlush (physics thread).
         FlushHands,
         FlushBody,
         FlushWeapons,
         FlushDynamicHands,
         FlushConsumers,
-        // Sub-steps of interactionFinalize not covered above.
         FinalizeSelection,
         FinalizeContacts,
         HeldLooseWeapons,
         HeldObjectRest,
         HeldExclusions,
-        // Sub-steps of runtimePreparation.
         PrepSettings,
         PrepRuntimeState,
         PrepGates,
-        // Sub-steps of nativeIdleGripHarvest, which runs native animation code.
         HarvestGraphHolderStart,
         HarvestSubgraphRequest,
         HarvestClipSample,
@@ -296,9 +281,6 @@ namespace rock::performance_profiler
     void refreshSettings(bool enabled, int logIntervalFrames, int warmupFrames) noexcept;
     bool enabled() noexcept;
 
-    // Collection for devbench's perf action, on beside the log setting from the
-    // next refreshSettings: timing runs while either wants it, the log's
-    // intervals and writer only while the setting is on.
     void setDevBenchCollection(bool on) noexcept;
 
     struct WindowScope
@@ -324,9 +306,6 @@ namespace rock::performance_profiler
         std::uint64_t max;
     };
 
-    // Devbench's perf window: every scope, counter and value that recorded
-    // since the window's start, summed across the log's intervals. Frames
-    // count FrameBegins since then.
     struct DevBenchWindow
     {
         double windowMs{ 0.0 };
@@ -346,10 +325,8 @@ namespace rock::performance_profiler
     void observeValue(ValueMetric metric, std::uint64_t value) noexcept;
     struct ContactPair;
     enum class ContactStage : std::uint8_t;
-    // Diagnostic values only; ownership and collision decisions stay with callers.
     void observeContactPair(ContactPair pair, ContactStage stage) noexcept;
 
-    // A memory query is one native_memory range check (a page-touch probe).
     enum class MemoryQueryKind : std::uint8_t
     {
         Read,
@@ -363,18 +340,11 @@ namespace rock::performance_profiler
         bool active{ false };
     };
 
-    // One of every 64 queries on each calling thread is timed. All admitted
-    // queries are counted; no per-query allocation, logging, or shared lock.
     MemoryQuerySample beginMemoryQuery() noexcept;
     void endMemoryQuery(MemoryQuerySample sample, MemoryQueryKind kind) noexcept;
 
-    // Counts guarded native reads per source call site; each window logs the
-    // hottest sites, so per-frame pointer walks can be found and restructured.
     void countGuardedRead(const std::source_location& site) noexcept;
 
-    // Callback-owned wall-time interval. Unlike ScopedTimer, this never changes
-    // thread-local query attribution and may end in a later callback. A settings
-    // reset invalidates pending intervals. End consumes the sample exactly once.
     struct IntervalSample
     {
         std::uint64_t startTicks{ 0 };
@@ -401,8 +371,7 @@ namespace rock::performance_profiler
         Scope _scope{ Scope::Count };
         std::uint64_t _startTicks{ 0 };
         bool _active{ false };
-        // Attribution is a value, never a pointer to a stack timer: a native
-        // SEH recovery can bypass C++ unwinding. Normal scopes restore the parent.
+        // Value, not pointer to stack timer: SEH recovery can bypass C++ unwinding.
         Scope _parentScope{ Scope::UnattributedMemoryQueries };
     };
 
@@ -412,12 +381,6 @@ namespace rock::performance_profiler
         Animation
     };
 
-    /*
-     * Wall time spent inside one provider consumer callback, keyed by the
-     * callback's address. Consumer time runs inside ROCK's frame, so external
-     * profilers count it as ROCK; each window names the owning module and
-     * offset of every callback so it can be attributed to its mod.
-     */
     class ConsumerTimer
     {
     public:

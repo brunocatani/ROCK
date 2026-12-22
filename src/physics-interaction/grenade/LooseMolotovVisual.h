@@ -15,8 +15,6 @@ namespace RE
 
 namespace rock
 {
-    // Game-thread owner of one armed reference's visuals. The reference's normal
-    // scene update owns movement; ROCK alone advances the detached controllers.
     class LooseMolotovVisual
     {
     public:
@@ -25,7 +23,6 @@ namespace rock
         LooseMolotovVisual(const LooseMolotovVisual&) = delete;
         LooseMolotovVisual& operator=(const LooseMolotovVisual&) = delete;
 
-        // F4SE game/session notifications only: model I/O never runs on a frame.
         static void prepareResources() noexcept;
         [[nodiscard]] static std::unique_ptr<LooseMolotovVisual> create(RE::TESObjectREFR* reference) noexcept;
         void update(RE::TESObjectREFR* reference, float deltaSeconds);

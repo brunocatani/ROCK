@@ -12,20 +12,11 @@
 
 namespace rock::body_contact_runtime
 {
-    /*
-     * Body collider contacts are intentionally kept as an internal runtime
-     * cache first. The public provider ABI can stay stable while shoulder stash,
-     * holsters, backpack zones, and body-zone tuning get a concrete source of
-     * recent body contact evidence.
-     */
     inline constexpr std::size_t kMaxBodyContactRecords = 128;
     inline constexpr std::uint32_t kInvalidBodyContactId = 0xFFFF'FFFFu;
 
     struct BodyContactRecord
     {
-        // frame is the monotonic game-frame identity (provider V1 exposes it);
-        // elapsedSeconds is the rate-independent freshness stamp on the
-        // contact clock.
         std::uint64_t frame = 0;
         double elapsedSeconds = -1.0e9;
         std::uint32_t bodyId = kInvalidBodyContactId;

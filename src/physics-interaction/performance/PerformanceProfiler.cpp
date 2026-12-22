@@ -55,7 +55,6 @@ namespace rock::performance_profiler
 
         struct Settings
         {
-            // Collecting: the log setting or devbench. logging: the setting alone.
             std::atomic<bool> enabled{ false };
             std::atomic<bool> logging{ false };
             std::atomic<std::uint32_t> logIntervalFrames{ 300 };
@@ -70,13 +69,6 @@ namespace rock::performance_profiler
         std::array<ValueAccum, static_cast<std::size_t>(ValueMetric::Count)> s_valueAccum;
         Settings s_settings;
 
-        /*
-         * Guarded native reads per call site. A site is one 64-bit key: the
-         * offset of its file-name literal inside ROCK.dll and its line, claimed
-         * lock-free by CAS, so any thread may count and no pointer is stored.
-         * Keys persist across windows and counts reset; when a probe sequence
-         * is full the read is counted as dropped.
-         */
         constexpr std::size_t kReadSiteSlots = 512;
         constexpr std::size_t kReadSiteProbes = 16;
         constexpr std::size_t kReadSiteReportRows = 24;
@@ -107,12 +99,7 @@ namespace rock::performance_profiler
 
         std::uintptr_t moduleBase() noexcept { return reinterpret_cast<std::uintptr_t>(&__ImageBase); }
 
-        /*
-         * Provider consumer callbacks, keyed by callback address with the top
-         * bit marking animation-phase callbacks (user-mode addresses never set
-         * it). Same lock-free claim as the read-site table; the writer thread
-         * resolves each address to its module only when logging.
-         */
+        // Top bit marks animation-phase callbacks (never set on user-mode addresses).
         constexpr std::size_t kConsumerSlots = 32;
         constexpr std::uint64_t kAnimationConsumerBit = 1ull << 63;
 
@@ -144,8 +131,6 @@ namespace rock::performance_profiler
 
         ContactPairTable<128> s_contactPairs;
         ContactPairTable<512> s_contactChildren;
-        // All native/game/render threads merge into the existing atomic window.
-        // TLS retains only a scope ID and sampling phase, never engine pointers.
         thread_local Scope t_memoryQueryScope = Scope::UnattributedMemoryQueries;
         thread_local std::uint32_t t_memoryQuerySequence = 0;
         LARGE_INTEGER s_frequency{};
@@ -805,7 +790,6 @@ namespace rock::performance_profiler
             return snapshot;
         }
 
-        // Module file name and offset of a callback address; writer thread only.
         void describeCallback(std::uintptr_t address, char (&moduleName)[MAX_PATH], std::uintptr_t& offset) noexcept
         {
             strcpy_s(moduleName, "unknown");
@@ -839,7 +823,6 @@ namespace rock::performance_profiler
                 }
                 ++snapshot.sites;
                 snapshot.total += count;
-                // Keep the hottest rows, sorted by count, descending.
                 auto position = snapshot.size;
                 if (position == snapshot.rows.size()) {
                     if (count <= snapshot.rows.back().count) {
@@ -858,7 +841,6 @@ namespace rock::performance_profiler
             return snapshot;
         }
 
-        // Path below the repository's src folder, for readable site names.
         const char* readSiteFileName(std::uint64_t key) noexcept
         {
             const auto* path = reinterpret_cast<const char*>(moduleBase() + (key >> 32));
@@ -917,8 +899,6 @@ namespace rock::performance_profiler
             std::uint64_t events{ 0 };
             MemoryQueryTotals memory{};
 
-            // Concurrent queries can straddle the individual atomic exchanges
-            // at a window boundary. Retain timing-only tails as well.
             [[nodiscard]] bool hasQueries() const noexcept
             {
                 return memory.calls[0] || memory.calls[1] || memory.timedSamples;
@@ -1352,8 +1332,6 @@ namespace rock::performance_profiler
             const std::array<ValueSnapshot, static_cast<std::size_t>(ValueMetric::Count)>& valueSnapshot,
             std::uint64_t frames) noexcept
         {
-            // The frame thread publishes one fixed-size snapshot and never formats strings,
-            // writes files, or waits for diagnostics; if the writer falls behind, snapshots are dropped.
             asyncProfilerWriter().enqueue(QueuedSnapshot{
                 .scopes = snapshot,
                 .counters = counterSnapshot,
@@ -1370,16 +1348,6 @@ namespace rock::performance_profiler
         constexpr auto kCounterCount = static_cast<std::size_t>(Counter::Count);
         constexpr auto kValueCount = static_cast<std::size_t>(ValueMetric::Count);
 
-        /*
-         * Devbench's perf window: the log's intervals that closed since its
-         * start, and the live accumulators at the baseline its reset noted.
-         * While the log runs, a reset cannot clear the accumulators the log's
-         * interval still owns, so it notes them as the baseline a read
-         * subtracts. A maximum cannot be subtracted, so it may predate the reset
-         * by up to one log interval. Under mutex, which the frame thread takes
-         * only where the accumulators are taken or cleared: warmup, a log
-         * interval's close and a restart.
-         */
         struct DevBenchWindowState
         {
             std::mutex mutex;
@@ -1421,9 +1389,6 @@ namespace rock::performance_profiler
             total.max = (std::max)(total.max, part.max);
         }
 
-        /*
-         * Adds each part, less its baseline, to the totals.
-         */
         template <class Snapshot, std::size_t N>
         void addParts(std::array<Snapshot, N>& totals, const std::array<Snapshot, N>& parts,
             const std::array<Snapshot, N>& baselines) noexcept
@@ -1432,10 +1397,6 @@ namespace rock::performance_profiler
                 addPart(totals[i], parts[i], baselines[i]);
         }
 
-        /*
-         * The live accumulators as they stand, without taking them from the
-         * log's interval.
-         */
         void loadLive(std::array<ScopeSnapshot, kScopeCount>& scopes, std::array<CounterSnapshot, kCounterCount>& counters,
             std::array<ValueSnapshot, kValueCount>& values) noexcept
         {
@@ -1456,10 +1417,6 @@ namespace rock::performance_profiler
             }
         }
 
-        /*
-         * The live accumulators were cleared: nothing of them is left to
-         * subtract. Caller holds the window's mutex.
-         */
         void clearDevBenchBaselines() noexcept
         {
             s_devBenchWindow.baselineScopes = {};
@@ -1467,9 +1424,6 @@ namespace rock::performance_profiler
             s_devBenchWindow.baselineValues = {};
         }
 
-        /*
-         * A new window from the current frame. Caller holds the window's mutex.
-         */
         void restartDevBenchWindow() noexcept
         {
             s_devBenchWindow.closedScopes = {};
@@ -1480,10 +1434,6 @@ namespace rock::performance_profiler
         }
     }
 
-    /**
-     * Applies the log settings, collecting while they or devbench want it. A change of what runs (collection, the
-     * log, its interval or warmup) restarts every window, devbench's included.
-     */
     void refreshSettings(bool enabled, int logIntervalFrames, int warmupFrames) noexcept
     {
         const bool logging = enabled;
@@ -1564,12 +1514,10 @@ namespace rock::performance_profiler
             clearValueAccumulators();
             clearDevBenchBaselines();
             s_settings.intervalStartFrame.store(frame, std::memory_order_release);
-            // Devbench's window, too, starts once warmup ends.
             restartDevBenchWindow();
             return;
         }
 
-        // Without the log setting, devbench's window keeps the accumulators until its reset.
         if (!s_settings.logging.load(std::memory_order_acquire)) {
             return;
         }
@@ -1598,10 +1546,6 @@ namespace rock::performance_profiler
 
     void setDevBenchCollection(bool on) noexcept { s_devBenchCollection.store(on, std::memory_order_release); }
 
-    /**
-     * Devbench's window, summed from the log's closed intervals and the live accumulators; any thread. A reset starts
-     * a new window: it clears the live accumulators while the log is off, otherwise notes them as the baseline.
-     */
     DevBenchWindow readDevBenchWindow(bool reset)
     {
         DevBenchWindow window;
@@ -1760,8 +1704,6 @@ namespace rock::performance_profiler
             completed.generation != s_settings.generation.load(std::memory_order_acquire))
             return false;
         const auto endTicks = queryPerformanceTicks();
-        // A completed interval shorter than one clock tick still represents a
-        // real callback pair and must count toward completed physics substeps.
         if (endTicks < completed.startTicks)
             return false;
         recordTicks(scope, endTicks - completed.startTicks);
@@ -1788,7 +1730,6 @@ namespace rock::performance_profiler
         }
 
         const auto endTicks = queryPerformanceTicks();
-        // Cached queries can finish within one clock tick and still count.
         if (_startTicks && endTicks >= _startTicks) {
             recordTicks(_scope, endTicks - _startTicks);
         }

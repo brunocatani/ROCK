@@ -204,9 +204,6 @@ namespace rock
                 return;
             }
 
-            // The twin belongs to the dynamic hand compound, which is built in
-            // controller space: carry it with the hand chain so its shape and
-            // its palm and finger twins share one frame under a ROCK claim.
             RE::NiTransform controllerRoot{};
             if (!frik_hand_world_authority::tryGetRawHandWorld(isLeft, controllerRoot) ||
                 !transform_math::isNonCollapsedTransform(input.end)) {
@@ -247,9 +244,6 @@ namespace rock
     bool BodyBoneColliderSet::captureBoneSnapshot(DirectSkeletonBoneSnapshot& outSnapshot)
     {
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::BodyBoneCapture);
-        // Body colliders collide where the body draws, so the whole snapshot
-        // stays rendered; the forearm twin handed to the dynamic hand compound
-        // is carried to the controller hand on its own below.
         if (!_reader.capture(skeleton_bone_debug_math::DebugSkeletonBoneMode::AllFlattenedBones,
                 skeleton_bone_debug_math::DebugSkeletonBoneSource::GameRootFlattenedBoneTree,
                 SkeletonBoneCaptureSpace::Rendered, outSnapshot)) {
@@ -448,8 +442,6 @@ namespace rock
                                                        : PhysicsCallbackQuiescenceGate::MutationLease{};
         clearAtomicBodyIds();
         for (auto& instance : _bodies) {
-            // reset is used when the Havok world is already gone. The body handle cannot be
-            // destroyed through that world, but ROCK still owns the shape reference it created.
             clearInstance(instance, true);
         }
 
@@ -682,11 +674,6 @@ namespace rock
     std::uint32_t BodyBoneColliderSet::copyGrabSuppressionArmBodyIdsAtomic(bool isLeft, std::uint32_t* outBodyIds,
         std::size_t maxBodyIds) const
     {
-        /*
-         * The side's forearm and wrist body colliders, adjacent to the generated
-         * hand colliders. A hand that just dropped the equipped weapon excludes
-         * them from the weapon together with its hand colliders.
-         */
         if (!outBodyIds || maxBodyIds == 0) {
             return 0;
         }

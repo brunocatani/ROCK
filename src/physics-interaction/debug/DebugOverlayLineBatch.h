@@ -12,12 +12,6 @@
 
 namespace rock::debug_overlay_line_batch
 {
-    /*
-     * Debug line batching exists to keep diagnostic richness from multiplying
-     * D3D Map/Draw calls. The renderer still owns GPU resources; this value
-     * layer only accounts for logical lines and enforces a hard vertex budget
-     * before the VR submit path receives the frame.
-     */
     struct Vec3
     {
         float x = 0.0f;

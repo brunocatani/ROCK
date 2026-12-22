@@ -373,8 +373,6 @@ namespace rock
             return nullptr;
 
         auto* body = havok_runtime::getBody(hknpWorld, bodyId);
-        // Reference ownership depends on the validated body and collision
-        // wrapper, not the world's dynamically allocated motion-slot number.
         if (!body)
             return nullptr;
 
@@ -466,9 +464,6 @@ namespace rock
             std::size_t rankedCandidateCount = 0;
             int loggedRejectTelemetry = 0;
             const char* queryName = isFarSelection ? "far" : "near";
-            // One query owns the scratch and its non-owning reference pointers.
-            // Dense queries may grow through the standard upstream allocator;
-            // there is no hit cap or change to hit order/precision ranking.
             std::array<std::byte, 4096> queryStorage;
             std::pmr::monotonic_buffer_resource queryMemory(queryStorage.data(), queryStorage.size());
 
@@ -539,8 +534,6 @@ namespace rock
                 readMetadata();
                 auto* hitNode = metadata.hitNode;
                 auto* baseForm = metadata.baseForm;
-                // Count-based loose ammo: the root body owns no geometry. The
-                // visible round is found through its own branch body.
                 if (count_based_ammo::isRootBodyNode(ref, hitNode)) {
                     ++outRejectedNotGrabbable;
                     if (logRejectTelemetry) {
@@ -864,10 +857,6 @@ namespace rock
             candidatesChecked, rejectedInvalidBody, rejectedNoRef, rejectedNotGrabbable, rejectedBehindPalm,
             rejectedHmdCone, &hmdConeGate, configuredNearReach, duplicateBodies, logFarMetric);
 
-        // Near reach remains collision-query based even when the directional close cast misses.
-        // Released objects can rest beside or partly behind the palm, where the far sphere cast
-        // sees a hit at the hand origin. Treating that as a pull creates a false "can't re-grab"
-        // state; ROCK keeps active hand-reachable objects on the close-grab path.
         if (result.isValid() && result.hasHitPoint && result.targetKind != grab_target::Kind::ExtractableItem) {
             const float hitDistance = vector_math::distance(handPos, result.hitPointWorld);
             if (selection_query_policy::shouldPromoteFarHitToClose(hitDistance, configuredNearReach)) {

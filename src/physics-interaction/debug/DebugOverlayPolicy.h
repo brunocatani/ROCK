@@ -21,13 +21,6 @@ namespace rock::debug_overlay_policy
         Unsupported
     };
 
-    /*
-     * Debug body rendering is accurate but expensive because shape support
-     * vertices are triangulated and uploaded on the VR submit path. Keep the
-     * visualizer explicit-ID based, then cap the high-cardinality weapon hulls
-     * and first-time shape capture so diagnostics stay useful without making
-     * every generated weapon part a per-frame cost spike.
-     */
     inline constexpr std::uint32_t clampMaxConvexSupportVertices(int requested)
     {
         if (requested < 4) {

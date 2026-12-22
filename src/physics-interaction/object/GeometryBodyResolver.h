@@ -1,15 +1,5 @@
 #pragma once
 
-/*
- * Geometry body resolution is separated from mesh extraction so ROCK keeps the
- * contact geometry and chosen rigid body coherent before creating the held
- * relationship. Visual triangle owners, the selected hknp body, and the nearest
- * accepted fallback can nominate the body. This
- * policy fixes the priority order without depending on unverified shape-key or
- * skinned-weight decoding; dynamic skinned ownership remains an explicit
- * fallback reason until its runtime layout is verified.
- */
-
 #include <cstdint>
 
 namespace rock::geometry_body_resolver

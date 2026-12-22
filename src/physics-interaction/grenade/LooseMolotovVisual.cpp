@@ -38,10 +38,7 @@ namespace rock
             std::array<RE::NiPointer<RE::BSTriShape>, kShapeNames.size()> shapes;
         };
 
-        // Explicitly replaced on GameLoaded/NewGame/PostLoadGame, after the old
-        // PhysicsInteraction has released its armed slots. No initialization I/O.
-        // Never destroyed: releasing engine objects in DLL detach, after the engine has shut
-        // down, raises R6025 during ExitProcess and the game never closes.
+        // Intentional leak: releasing engine objects during DLL detach raises R6025 on ExitProcess.
         std::unique_ptr<Resources>& resources = *new std::unique_ptr<Resources>;
         Clone cloneObject = nullptr;
         StartController startController = nullptr;
@@ -51,14 +48,7 @@ namespace rock
 
         bool verifyNativeCalls()
         {
-            // FO4VR 1.2.72, raw-disassembly witnesses:
-            // 1402D9140 and 140723960 construct the 0x78 clone process and call
-            // 141C13FF0 (CreateClone + ProcessClone). 141C31050 clones geometry
-            // properties; 14278E0C0 gives animated properties private materials.
-            // 141C25AD0 remaps controller targets to the cloned property.
-            // 141C2A620 dispatches the float controller's update slot, installed
-            // by 14292CC70; 14292CF80 consumes NiUpdateData.time. 141C26060 and
-            // 141C26400 agree on start/last-time fields. Never trust flat slots.
+            // FO4VR 1.2.72: 0x1D0DEE0 LoadModel, 0x1C13FF0 CreateClone+ProcessClone, 0x1C31050/278E0C0/1C25AD0/1C2A620 clone+controller sites.
             const bool valid =
                 bytesMatch(0x1D0DEE0,
                     std::to_array<std::uint8_t>({ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48,
@@ -89,8 +79,6 @@ namespace rock
                 vtable == REL::Module::get().base() + rva;
         }
 
-        // Fixed traversal budget, including sparse child slots. Called on scene
-        // acquisition only; unsupported/rejected roots are not searched per frame.
         RE::BSTriShape* findShape(RE::NiAVObject* root, const char* name)
         {
             std::array<RE::NiAVObject*, 128> pending{};
@@ -195,8 +183,7 @@ namespace rock
             auto next = std::make_unique<Resources>();
             const std::uint64_t flags[2]{ 0, 0x2D };
             const auto load = reinterpret_cast<LoadModel>(REL::Module::get().base() + 0x1D0DEE0);
-            // The native output already owns a reference. Pass the smart-pointer
-            // storage directly rather than incrementing a raw owned result again.
+            // LoadModel already returns an owning ref; write directly into NiPointer storage.
             static_assert(sizeof(RE::NiPointer<RE::NiNode>) == sizeof(void*));
             if (load("Data/Meshes/Weapons/Grenade/MolotovCocktailProjectile.nif", &next->model, flags) != 0 ||
                 !next->model) {
@@ -293,9 +280,6 @@ namespace rock
                 auto* property = shape->properties[propertyIndex].get();
                 if (!property || !property->controllers)
                     continue;
-                // The cloned animated material is already private. Move its
-                // controllers out of the scene's automatic update chain so only
-                // this armed slot supplies time, including when Havok sleeps.
                 part.controllers[propertyIndex] = std::move(property->controllers);
                 for (auto* controller = part.controllers[propertyIndex].get(); controller;
                     controller = controller->next.get())
@@ -370,11 +354,6 @@ namespace rock
     void LooseMolotovVisual::detach(const char* reason)
     {
         const bool attached = _parent != nullptr;
-        // A player skeleton can change while this world bottle stays loaded.
-        // The handle identifies its live scene for diagnostics. Retained parent
-        // and shape references also permit removal from an unloaded/cached tree:
-        // 141C17FB0 + 141C23E90 unlink Ni objects without touching a Havok world.
-        // Leaving children on that tree would resurrect a frozen flame on reuse.
         const auto reference = _referenceHandle.get();
         const bool sameScene = reference && _observedRoot && reference->Get3D() == _observedRoot.get();
         for (auto& part : _parts) {

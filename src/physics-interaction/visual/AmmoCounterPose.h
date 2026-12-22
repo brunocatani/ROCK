@@ -5,37 +5,6 @@
 #include <cmath>
 #include <cstdint>
 
-/*
- * Ammo counter placement for the three ammo counter styles.
- *
- * Minimal and Immersive: DIAMOND's weapon HUD, mirrored for the left hand.
- * The counter is fixed to the weapon at its firing grip: the authored firing
- * seat's palm in weapon space, so hand motion never moves it. Its plane lies on the palm side of the firing hand, the weapon's inside:
- * the weapon's left (-X) for a right firing hand, its right (+X) for a left
- * one. It sits kOutward game units off that side and fades in only while it
- * faces the head: hidden at 60 degrees, full opacity at 45.
- * Looking never moves or rotates it. Minimal, like the vanilla counter's
- * numbers, puts the loaded rounds left of the anchor and the reserve,
- * smaller, to its right with aligned bottoms. Immersive centers one HUD-style
- * panel (loaded over reserve in a bracket frame) on the same anchor.
- *
- * Vanilla: the game's own ammo screen on the back of the hand. FRIK's
- * _primaryWand.nif puts the wand HUD there; its ammo:0 quad is the screen the
- * vanilla counter draws on. The right hand's counter takes that quad's world
- * placement; the left hand's mirrors it across the hands, as ROCK mirrors
- * every hand-local relation: hand-local Z is reflected.
- *
- * Weapon geometry is +Y muzzle-forward, +X right, +Z up. Panels are RPS UI
- * number overlays: width/height is the overlay contract's aspect and the
- * digits fill 85% of the height, centered in the panel.
- *
- * The caliber is an RPS UI number-overlay label, drawn inside the counter's
- * own panels: the HUD styles put it in the chamber column beside the reserve
- * row, so their panels are unchanged. Minimal puts it after the reserve
- * rounds: RPS UI then draws the reserve at kLabelNumberFill of its panel's
- * height, left aligned, so the labelled reserve panel grows to keep the
- * reserve digits' size and starts where the unlabelled panel started.
- */
 namespace rock::ammo_counter_pose
 {
     using Point = std::array<float, 3>;
@@ -44,36 +13,22 @@ namespace rock::ammo_counter_pose
     inline constexpr float kDigitHeightFraction = 0.85f;
     inline constexpr float kLoadedWidth = 2.6f;
     inline constexpr float kReserveWidth = 1.6f;
-    // Panel-plane offsets of each number's center from the anchor.
     inline constexpr float kLoadedRight = -1.0f;
     inline constexpr float kReserveRight = 1.2f;
-    // DIAMOND's default ammo HUD offset: outward from the weapon's inside.
     inline constexpr float kOutward = 6.0f;
     inline constexpr float kMaxOpacity = 0.55f;
 
-    // Immersive: RPS UI fits the bracketed HUD block to 92% of the panel
-    // height, so this height gives digits of about 0.8 game units, smaller
-    // than Minimal's loaded rounds.
     inline constexpr float kImmersivePanelHeight = 2.9f;
     inline constexpr float kImmersiveMaxOpacity = 0.85f;
 
-    // Vanilla: the ammo:0 quad in its own node's space (FRIK
-    // _primaryWand.nif). Texture right runs along kVanillaQuadRight and
-    // texture up along kVanillaQuadUp; their cross product is the quad's
-    // authored normal, the side that faces the viewer.
+    // ammo:0 quad in node space (FRIK _primaryWand.nif).
     inline constexpr Point kVanillaQuadCenter{ 11.519531f, -7.375000f, -5.960449f };
     inline constexpr Point kVanillaQuadRight{ 1.554687f, -0.664062f, -4.730469f };
     inline constexpr Point kVanillaQuadUp{ 0.0f, 5.945313f, -0.832032f };
-    // The counter block takes about 70% of the quad's height; RPS UI fits
-    // the block to 92% of the panel height.
     inline constexpr float kVanillaPanelHeightOfQuad = 0.76f;
-    // A flat HUD screen is not seen from behind: the counter fades out as the
-    // quad turns edge-on, between 80 and 90 degrees from the eye.
     inline constexpr float kVanillaFacingHidden = 0.0f;
     inline constexpr float kVanillaFacingFull = 0.17f;
 
-    // RPS UI NumberOverlay 2.1 kPlainLabelNumberFill: a labelled Plain
-    // overlay's digit cells take this share of its height.
     inline constexpr float kLabelNumberFill = 0.42f;
 
     struct Panel
@@ -88,17 +43,13 @@ namespace rock::ammo_counter_pose
         Point right{};
         Point up{};
         Point front{};
-        // Minimal: one panel per number.
         Panel loaded{};
         Panel reserve{};
-        // Immersive and Vanilla: one panel holds the whole counter.
         Panel counter{};
         float opacity{ 0.0f };
         bool valid{ false };
     };
 
-    // A node's world placement: the world images of its local axes (unit
-    // length), its translation and its uniform scale.
     struct Frame
     {
         Point x{};
@@ -174,15 +125,12 @@ namespace rock::ammo_counter_pose
             return local;
         }
 
-        // The left hand's image of a right-hand-local value.
         inline Point mirrorAcrossHands(Point local) noexcept
         {
             local[2] = -local[2];
             return local;
         }
 
-        // The weapon-inside counter plane at the firing palm and how directly
-        // it faces the head (0 at 60 degrees or more, 1 at 45 or less).
         struct WeaponInside
         {
             Point right{};
@@ -216,9 +164,6 @@ namespace rock::ammo_counter_pose
         }
     }
 
-    // Minimal. palm: the anchored firing palm in world space. weaponRight and
-    // weaponUp: the weapon's +X and +Z in world space. labelled: the reserve
-    // overlay carries the caliber label.
     [[nodiscard]] inline Pose resolve(const Point& palm, const Point& weaponRight, const Point& weaponUp,
         const bool firingHandIsLeft, const Point& head, const bool labelled = false) noexcept
     {
@@ -232,7 +177,6 @@ namespace rock::ammo_counter_pose
         pose.front = plane.front;
         pose.loaded = { offset(plane.anchor, pose.right, kLoadedRight, pose.up, 0.0f), kLoadedWidth,
             kLoadedWidth / kNumberAspect };
-        // Digit cells centered in their panels; the reserve's bottom meets the loaded one's.
         const float reserveCell = kReserveWidth / kNumberAspect * kDigitHeightFraction;
         const float reserveDrop = (pose.loaded.height * kDigitHeightFraction - reserveCell) * 0.5f;
         if (labelled) {
@@ -249,7 +193,6 @@ namespace rock::ammo_counter_pose
         return pose;
     }
 
-    // Immersive: Minimal's plane, anchor and fade with one HUD-style panel.
     [[nodiscard]] inline Pose resolveImmersive(const Point& palm, const Point& weaponRight, const Point& weaponUp,
         const bool firingHandIsLeft, const Point& head) noexcept
     {
@@ -267,10 +210,6 @@ namespace rock::ammo_counter_pose
         return pose;
     }
 
-    // Vanilla. quadNode: the ammo:0 node's world frame. On the left hand,
-    // rightHandBone and leftHandBone are the hand bones' world frames: the
-    // quad's placement relative to the right hand is mirrored onto the left.
-    // opacity: the game's HUD opacity.
     [[nodiscard]] inline Pose resolveVanilla(const Frame& quadNode, const bool onLeftHand, const Frame& rightHandBone,
         const Frame& leftHandBone, const Point& head, const float opacity) noexcept
     {

@@ -24,8 +24,6 @@ namespace rock::frik_hand_world_authority
     {
         namespace registry_policy = hand_world_claim_registry_policy;
 
-        // Scoped filtering: heavier, speed-adaptive smoothing while looking
-        // through a scope, on top of or without the general preset.
         [[nodiscard]] bool scopedFilteringNow()
         {
             return (g_rockConfig.rockScopedFilterRotationSeconds > 0.0f ||
@@ -55,8 +53,7 @@ namespace rock::frik_hand_world_authority
         using registry_policy::handIndex;
 
         constexpr const char* kScopeRecoveryTag = "ROCK_ScopeInputRecovery";
-        // The API rejects negative priorities. Zero is the lowest accepted
-        // priority; actual grip/collision owners retain their higher priority.
+        // FRIK API rejects negative priorities; 0 is the lowest accepted.
         constexpr int kScopeRecoveryPriority = 0;
         static_assert(kScopeRecoveryPriority >= 0);
 
@@ -64,18 +61,12 @@ namespace rock::frik_hand_world_authority
         {
             isolation_policy::RelationState relation{};
             isolation_policy::FrameResult result{};
-            // The body hand node FRIK's solver wrote this frame.
             RE::NiTransform renderedHandNodeWorld{};
             bool renderedHandNodeValid = false;
             RE::NiTransform sampledArrayWorld{};
             bool sampledArrayValid = false;
         };
 
-        /*
-         * What AfterWorldFinal latched for a hand: the rendered flattened
-         * bone, its node, the palm blend between them (flattened in node
-         * space) and FRIK's verdict on the claim it solved that frame.
-         */
         struct RenderedHand
         {
             RE::NiTransform flattenedWorld{};
@@ -89,8 +80,6 @@ namespace rock::frik_hand_world_authority
             std::uint64_t frameIndex = 0;
         };
 
-        // The grip pivot a filter history started with, to report once how far
-        // the measured pivot has moved since.
         struct FilterPivotTrace
         {
             std::uint64_t startSequence = 0;
@@ -108,9 +97,7 @@ namespace rock::frik_hand_world_authority
             bool weaponFilteringEnabled = false;
             const char* weaponRoomSource = nullptr;
             registry_policy::Registry registry{};
-            // This frame's controller driver per hand (FRIK's dampened weapon offset node).
             DriverFrame driverFrame{};
-            // This frame's first-person hand per hand (FRIK's tracked target).
             std::array<DriverSample, 2> firstPersonInput{};
             scope_policy::Damping scopeDamping{};
             std::array<scope_policy::State, 2> scopeInputs{};
@@ -118,22 +105,15 @@ namespace rock::frik_hand_world_authority
             std::array<DriverSample, 2> scopeRecoveryWrists{};
             bool nativeRecoilControlled = false;
             std::array<RenderedHand, 2> rendered{};
-            // The winner per hand at the end of the previous ROCK frame, for the trace.
             std::array<registry_policy::ConsumedTarget, 2> lastFrameTargets{};
             std::uint64_t rockFrameSequence = 0;
             std::uint64_t rockFrameIndex = 0;
             std::uint64_t observedFrameIndex = 0;
-            // Latched by the first resolve of a frame; later resolves in the
-            // same frame see no new kick and must not calibrate on it.
             bool recoilKickThisFrame = false;
             std::array<bool, 2> claimConsumedThisFrame{};
-            // The winner per hand when FRIK's arm solve ran: what it solved to.
             std::array<registry_policy::ConsumedTarget, 2> consumedTargets{};
             std::array<IsolationState, 2> isolation{};
-            // Frames left in the scope-edge guard (see noteScopeEdge).
             std::uint32_t scopeEdgeFramesRemaining = 0;
-            // ROCK's own scope state last frame, for edges FRIK does not broadcast
-            // (ROCK's manual/immersive activation).
             bool lastScopeMenuOpen = false;
             bool scopeStateKnown = false;
         };
@@ -163,9 +143,7 @@ namespace rock::frik_hand_world_authority
             return sample;
         }
 
-        // Recompose the controller chain without editing any engine node.
-        // FRIK damps world only; its local chain remains current. Match its
-        // recoil neutralizer instead of sampling the restored animated world.
+        // FRIK damps world only; recompose the local chain to match its recoil neutralizer.
         [[nodiscard]] DriverSample sampleRawDriver(const bool isLeft)
         {
             const auto* nodes = f4vr::getPlayerNodes();
@@ -197,8 +175,6 @@ namespace rock::frik_hand_world_authority
             return { world, scope_policy::usable(world) };
         }
 
-        // Accept ordinary tracked inputs directly. Scope recovery alone keeps
-        // native first-person presentation separate from controller intent.
         void sampleTrackedInputs(const std::uint64_t sequence)
         {
             DriverFrame frame{};
@@ -218,8 +194,6 @@ namespace rock::frik_hand_world_authority
                 g_service.weaponFilteredWands[hand] = {};
                 g_service.weaponWands[hand] =
                     filteringConfigured() ? sampleTrackedHand(isLeft, TrackedHandKind::Wand) : DriverSample{};
-                // Compare the live (restored) graph with the neutral driver
-                // only for diagnostics. It must never select filtered input.
                 const auto* nodes = f4vr::getPlayerNodes();
                 const auto* kick = nodes ? nodes->primaryWeaponKickbackRecoilNode : nullptr;
                 if (logger::isInfoEnabled() && kick && scope_policy::usable(kick->local) &&
@@ -283,12 +257,6 @@ namespace rock::frik_hand_world_authority
             g_service.driverFrame = frame;
         }
 
-        /*
-         * FRIK's verdict on the claim it solved in the frame just rendered
-         * replaces the old rendered-wrist heuristic: an Unreachable verdict
-         * marks the winning claim so its owner's publishes report failure
-         * until FRIK follows the claim again.
-         */
         void applySolveResults()
         {
             for (std::size_t hand = 0; hand < 2; ++hand) {
@@ -382,8 +350,6 @@ namespace rock::frik_hand_world_authority
             rendered.nodeWorld = sample.bodyHandNodeWorld;
             rendered.nodeValid =
                 sample.bodyHandNodeValid && transform_math::isNonCollapsedTransform(sample.bodyHandNodeWorld);
-            // Keep finite local calibration across an invalid arm solve. The
-            // skeleton-release path clears it with the rest of the service.
             if (rendered.flattenedValid && rendered.nodeValid) {
                 const RE::NiTransform blend = transform_math::composeTransforms(
                     transform_math::invertTransform(transform_math::orthonormalizedTransform(rendered.nodeWorld)),
@@ -449,8 +415,6 @@ namespace rock::frik_hand_world_authority
         enabled = enabled && ownership && generation && filteringConfigured() && frame.weaponDrawn &&
             frame.localSkeletonReady && !frame.localMenuBlocking && !frame.compatibilityConfigBlocking &&
             frame.playerSpace.valid;
-        // Controller history belongs to the physical hand. Native equipment
-        // ownership changes must not discard the incoming loose-hand filter.
         g_service.weaponFilteringEnabled = enabled;
         g_service.weaponPreparedFrame = frame.frameIndex;
     }
@@ -502,19 +466,11 @@ namespace rock::frik_hand_world_authority
             ROCK_LOG_SAMPLE_WARN(Weapon, 2000, "Weapon filtering input unavailable hand={}", handName(isLeft));
             return false;
         }
-        // Keep Off's isolated hand as the baseline. Controller history contains
-        // only the wand, never an animated offset or an inverse native kick.
         const auto palmWorld = computeGrabPalmPointWorldFromHandBasis(hand, isLeft);
         const auto pivot = transform_math::worldPointToLocal(wand.world, palmWorld);
         auto& filter = g_service.weaponFilters[index];
         cached.valid = weapon_input_filter::update(filter, wand.world, frame.playerSpace.world, pivot,
             frame.frameIndex, frame.deltaSeconds, frame.timing.discontinuity, activeFilterTuning(), cached.world);
-        /*
-         * The palm should hold one place in the controller frame. A pivot far
-         * from the one the history started with means one of the two frames had
-         * the hand away from its controller; the frame count tells which (the
-         * first frame after a load moves within a frame or two).
-         */
         constexpr float kPivotTraceGameUnits = 5.0f;
         auto& trace = g_service.weaponFilterPivots[index];
         if (!filter.valid) {
@@ -538,9 +494,6 @@ namespace rock::frik_hand_world_authority
     {
         if (!filteringConfigured())
             return true;
-        // Filtering is optional smoothing. A frame without filter input (lost
-        // controller tracking, uncalibrated hand) holds the unfiltered target;
-        // failing here released the held object.
         RE::NiTransform filteredWand{};
         const auto& tracked = g_service.weaponWands[handIndex(isLeft)];
         if (!tryGetHandlingWandWorld(isLeft, filteredWand) || !tracked.valid) {
@@ -591,12 +544,6 @@ namespace rock::frik_hand_world_authority
         if (!tag) {
             return false;
         }
-        /*
-         * FRIK copies the target rotation into the arm, so a basis that is
-         * not a rotation would stretch the rendered hand and come back as
-         * this frame's bone input. Small drift is renormalized; anything
-         * larger is a broken owner and fails closed.
-         */
         if (!registry_policy::isUsableTargetRotation(requestedTarget)) {
             ROCK_LOG_SAMPLE_WARN(Hand, 2000,
                 "HandWorldAuthority refused claim '{}' hand={}: target rotation is not a rotation (orthonormality "
@@ -618,17 +565,10 @@ namespace rock::frik_hand_world_authority
         case registry_policy::CommitResult::Inserted:
             return true;
         case registry_policy::CommitResult::Updated: {
-            /*
-             * FRIK holds the new target, but while it reports the target
-             * unreachable the owner is told the claim is not held. Publishing
-             * keeps FRIK current so a reachable target ends the episode.
-             */
             const registry_policy::Claim* claim = registry_policy::find(g_service.registry, tagView, isLeft);
             return claim && !claim->fallbackReported;
         }
         case registry_policy::CommitResult::Full:
-            // FRIK holds the claim but ROCK cannot follow it: undo so ROCK's
-            // readers never disagree with FRIK about who owns the hand.
             (void)frikClearHandWorld(tag, isLeft);
             ROCK_LOG_ERROR(Hand, "HandWorldAuthority registry is full ({} claims); claim '{}' hand={} was withdrawn",
                 registry_policy::kMaxClaims, tag, handName(isLeft));
@@ -678,9 +618,6 @@ namespace rock::frik_hand_world_authority
 
     void resolveRawHands(const FrameHandSamples& samples)
     {
-        // Called once from the frame entry (before the scope sync and provider
-        // callbacks) and again from the physics update; only the first call of
-        // a frame advances the probe counters.
         const bool firstResolveThisFrame = g_service.observedFrameIndex != g_service.rockFrameIndex;
         g_service.observedFrameIndex = g_service.rockFrameIndex;
         if (firstResolveThisFrame) {
@@ -694,22 +631,13 @@ namespace rock::frik_hand_world_authority
             const RenderedHand& rendered = g_service.rendered[hand];
             auto& state = g_service.isolation[hand];
 
-            /*
-             * The rendered hand is the last final frame's flattened bone: at
-             * AfterArmSolve the live bone array may have been rebuilt before
-             * IK and is not that final render. The body hand node is live. The
-             * isolation policy measures the palm blend as flattened versus
-             * node in the same frame, so the node is carried through the palm
-             * blend latched at the last world final to make a matching pair.
-             */
+            // At AfterArmSolve the live flattened array may be pre-IK; carry the live body hand node through the last AfterWorldFinal palm blend.
             if (firstResolveThisFrame) {
                 state.renderedHandNodeWorld = sample.bodyHandNodeWorld;
                 state.renderedHandNodeValid = sample.bodyHandNodeValid;
                 state.sampledArrayWorld = sample.flattenedHandWorld;
                 state.sampledArrayValid = sample.flattenedHandValid;
             }
-            // Before the first final capture there is no palm blend yet. Use
-            // the current solved node, never the unfinished array as input.
             RE::NiTransform flattenedNow = sample.bodyHandNodeWorld;
             bool flattenedNowValid = sample.bodyHandNodeValid;
             if (sample.bodyHandNodeValid && rendered.palmBlendValid) {
@@ -724,9 +652,6 @@ namespace rock::frik_hand_world_authority
             isolation_policy::FrameInput input{};
             input.firstPersonHandValid = g_service.firstPersonInput[hand].valid;
             input.firstPersonHandWorld = g_service.firstPersonInput[hand].world;
-            // Around a scope edge the first-person tree carries the native
-            // scope reset: reconstruct through the last sound relation and
-            // never calibrate on it.
             input.firstPersonInputCorrected =
                 g_service.scopeEdgeFramesRemaining > 0 || g_service.scopeResults[hand].corrected;
             input.bodyHandNodeWorld = sample.bodyHandNodeWorld;
@@ -746,8 +671,6 @@ namespace rock::frik_hand_world_authority
                     g_service.rockFrameSequence, handName(isLeft), input.bodyHandNodeValid,
                     transform_math::isNonCollapsedTransform(input.bodyHandNodeWorld), input.claimConsumed);
             }
-            // Include later resolves: the body tree can fail after the first
-            // sample of the frame, before the weapon consumes this result.
             if (!state.result.valid && logger::isWarnEnabled() &&
                 logger::internal::shouldEmitSample(isLeft ? "hand-input-isolation-left" : "hand-input-isolation-right",
                     2000)) {
@@ -776,9 +699,6 @@ namespace rock::frik_hand_world_authority
             if (!firstResolveThisFrame) {
                 continue;
             }
-            // The scope-edge guard (noteScopeEdge) is a backstop for the native
-            // tree reset; say when it engaged so a guard that hides a real
-            // input fault stays visible.
             if (input.firstPersonInputCorrected && !input.claimConsumed &&
                 state.result.source == isolation_policy::RawHandSource::Reconstructed &&
                 g_service.scopeEdgeFramesRemaining == kScopeEdgeGuardFrames) {
@@ -841,9 +761,6 @@ namespace rock::frik_hand_world_authority
                 frik_visual_authority::getHandSolveResult(frik_visual_authority::handFromBool(isLeft), solved) !=
                     HandSolveState::NoClaim;
             if (g_service.scopeResults[hand].corrected && wrist.valid && !otherClaim && !externalClaim) {
-                // A free hand needs the same correction as the weapon inputs.
-                // End-of-ROCK publication is still inside AfterArmSolve; FRIK
-                // re-solves it this frame. Grip/collision claims remain owners.
                 if (!publish(kScopeRecoveryTag, isLeft, wrist.world, kScopeRecoveryPriority)) {
                     ROCK_LOG_SAMPLE_WARN(Hand, 2000,
                         "Scope input recovery hand={} could not publish the corrected wrist", handName(isLeft));
@@ -882,8 +799,6 @@ namespace rock::frik_hand_world_authority
         g_service.weaponFilters = {};
         g_service.weaponFilteredWands = {};
         g_service.weaponFilteringEnabled = false;
-        // A guard armed on an edge that coincides with the rebuild still covers
-        // the new skeleton's first calibration frames.
         g_service.scopeStateKnown = false;
         g_service.driverFrame = {};
         g_service.firstPersonInput = {};

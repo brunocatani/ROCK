@@ -42,14 +42,12 @@ namespace rock::native_object_placement
 
         struct Native
         {
-            // Raw VR setter witnesses: 1403F4370/1403F4080, and callers
-            // 141483930/1403F7210. Both setters mark CHANGE_REFR_MOVE (2).
+            // FO4VR 1.2.72: 0x3F4370 SetPosition, 0x3F4080 SetAngle (mark CHANGE_REFR_MOVE).
             PoseSetter position =
                 checkedEntry<PoseSetter>(0x3F4370, std::array<std::uint8_t, 6>{ 0x48, 0x89, 0x5C, 0x24, 0x18, 0x56 });
             PoseSetter rotation =
                 checkedEntry<PoseSetter>(0x3F4080, std::array<std::uint8_t, 6>{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57 });
-            // Papyrus SetMotionType's native worker 1414B22B0 holds this
-            // hknpWorld write lock around the recursive motion change and AddChange(4).
+            // FO4VR 1.2.72: 0x1DF5FB0 / 0x1DF5FD0 hknpWorld write lock/unlock (Papyrus SetMotionType 0x1414B22B0).
             WorldLock lock = checkedEntry<WorldLock>(0x1DF5FB0,
                 std::array<std::uint8_t, 7>{ 0x48, 0x81, 0xC1, 0xD8, 0x06, 0x00, 0x00 });
             WorldLock unlock = checkedEntry<WorldLock>(0x1DF5FD0,
@@ -78,10 +76,7 @@ namespace rock::native_object_placement
 
     ScriptPreparation prepareLoadScript(RE::TESObjectREFR* ref, bool start)
     {
-        // Vanilla DefaultDisableHavokOnLoad otherwise calls MoveToMyEditorLocation
-        // on reload. Mark this deliberately placed reference as already simulated,
-        // through the engine's property setter, never by editing VM variable memory.
-        // Object type +8 and variable readback are witnessed by 142703060/142703C60.
+        // Stop vanilla DefaultDisableHavokOnLoad from resetting position on reload (VM type+8/var readback 0x142703060/C60).
         auto reject = [&](const char* stage) {
             ROCK_LOG_WARN(Hand, "Held placement rejected ref={:08X} stage={}", ref ? ref->GetFormID() : 0, stage);
             return ScriptPreparation::Rejected;
@@ -103,8 +98,6 @@ namespace rock::native_object_placement
             if (!bound.vm->SetPropertyValue(bound.script, "BeenSimmed", simulated, {}))
                 return reject("load-script-setter");
         }
-        // The VM may execute its setter later. The game-thread caller keeps the
-        // grab intact and reads back completion on a later frame, with a deadline.
         return ScriptPreparation::Pending;
     }
 
@@ -151,8 +144,6 @@ namespace rock::native_object_placement
                 movableOwners.begin() + movableOwnerCount)
                 movableOwners[movableOwnerCount++] = body.ownerNode;
         }
-        // A native command operates on one collision owner. Reject a mixed owner
-        // rather than converting an authored static body along with a movable one.
         for (std::size_t i = 0; i < bodyIds.size(); ++i) {
             if (originalMotion[i] == BodyMotionType::Static &&
                 std::find(movableOwners.begin(), movableOwners.begin() + movableOwnerCount, owners[i]) !=
@@ -174,8 +165,6 @@ namespace rock::native_object_placement
                 return false;
             }
         }
-        // The validated scan covers the whole object. Address its movable collision
-        // owners individually so existing static parts retain their motion state.
         for (std::size_t i = 0; i < movableOwnerCount; ++i)
             physics_recursive_wrappers::setMotionRecursive(movableOwners[i], MotionPreset::Keyframed, false, false,
                 false);
@@ -210,9 +199,7 @@ namespace rock::native_object_placement
             ref->AddChange(4);
             return false;
         }
-        // Matches native SetMotionType worker 1414B23B2..1414B23BD. Native
-        // SaveHavokData writes the keyframe bit (1403D8CEA); LoadHavokData
-        // restores preset 2 from that bit (1403D982F..1403D983C).
+        // AddChange(4) matches SetMotionType (0x1414B23B2); Save/LoadHavokData (0x1403D8CEA/982F) persists the keyframe bit.
         native().position(ref, pose.translate);
         native().rotation(ref, angles);
         ref->AddChange(4);

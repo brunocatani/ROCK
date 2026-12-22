@@ -29,11 +29,9 @@ namespace rock::debug::controller_model
     {
         namespace world_draw = rpsui::api::world_draw;
 
-        // Distinct from the debug overlay's shape and proxy mesh ids.
         constexpr std::uint64_t kMeshIdBase = 0x524F434B'43544C00ull; // "ROCKCTL"
         constexpr float kColor[4]{ 0.1f, 0.95f, 1.0f, 0.55f };
 
-        // A render model converted to wand-node axes, in metres.
         struct Mesh
         {
             std::vector<float> positions;
@@ -48,7 +46,7 @@ namespace rock::debug::controller_model
 
         struct Snapshot
         {
-            std::array<Placed, 2> hands{}; // left, right; empty mesh = not drawn
+            std::array<Placed, 2> hands{}; // [0] left, [1] right
         };
 
         std::atomic<std::shared_ptr<const Snapshot>> s_snapshot{};
@@ -56,19 +54,13 @@ namespace rock::debug::controller_model
         struct Loaded
         {
             std::shared_ptr<const Mesh> mesh;
-            std::string detail; // the file read, or why nothing was
+            std::string detail;
         };
 
-        /*
-         * Frame thread: one slot per physical hand. The model file is read on a
-         * std::async worker that only parses its copied name into a new Mesh;
-         * the frame thread polls the future without waiting. A name change
-         * during a read waits for that read to finish, then reads again.
-         */
         struct Slot
         {
-            std::string name;    // the device's current render model name
-            std::string loading; // the name the pending read is for
+            std::string name;
+            std::string loading;
             std::future<Loaded> pending;
             std::shared_ptr<const Mesh> mesh;
             bool done{};
@@ -76,7 +68,6 @@ namespace rock::debug::controller_model
         std::array<Slot, 2> s_slots{};
         bool s_unavailableReported{};
 
-        // The OpenVR runtime folders registered on this PC, in their listed order.
         std::vector<std::filesystem::path> runtimeFolders()
         {
             wchar_t localAppData[MAX_PATH]{};
@@ -94,7 +85,6 @@ namespace rock::debug::controller_model
             return folders;
         }
 
-        // The 1-based (or negative, relative) vertex index of an OBJ face corner.
         bool cornerIndex(std::string_view corner, const std::size_t vertexCount, std::uint32_t& index)
         {
             corner = corner.substr(0, corner.find('/'));
@@ -108,8 +98,6 @@ namespace rock::debug::controller_model
             return true;
         }
 
-        // Positions and triangles (faces fanned) of a render model OBJ. Its
-        // coordinates are the device frame in metres, as SteamVR loads them.
         std::shared_ptr<const Mesh> parseObj(std::istream& input)
         {
             auto mesh = std::make_shared<Mesh>();
@@ -145,9 +133,7 @@ namespace rock::debug::controller_model
             return mesh;
         }
 
-        // Worker thread: the controller's model from the first runtime folder
-        // that has it. OpenComposite answers OpenVR's render model request
-        // with a hand, so the file SteamVR loads for that name is read instead.
+        // Read SteamVR's OBJ directly: OpenComposite answers OpenVR render model requests with a hand.
         Loaded read(const std::string name)
         {
             try {
@@ -264,7 +250,6 @@ namespace rock::debug::controller_model
 
     void appendInstances(std::vector<world_draw::MeshInstance>& out) noexcept
     {
-        // Frame-callback thread only: the meshes RPS UI currently holds.
         static std::array<std::shared_ptr<const Mesh>, 2> registered{};
         const auto snapshot = s_snapshot.load(std::memory_order_acquire);
         try {
@@ -296,7 +281,6 @@ namespace rock::debug::controller_model
                 out.push_back(instance);
             }
         } catch (...) {
-            // push_back could not allocate: the controllers skip this frame.
         }
     }
 }

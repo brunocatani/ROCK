@@ -18,9 +18,9 @@ namespace rock::world_draw_client
         std::atomic<const rpsui::api::world_draw::Api*> g_api{ nullptr };
         std::atomic<std::uint64_t> g_owner{ 0 };
         std::atomic<FrameHandler> g_handler{ nullptr };
-        rps_ui::BindGate g_bindGate; // Guarded by g_bindMutex.
-        bool g_absentReported{ false }; // Guarded by g_bindMutex.
-        bool g_refusalReported{ false }; // Guarded by g_bindMutex.
+        rps_ui::BindGate g_bindGate;
+        bool g_absentReported{ false };
+        bool g_refusalReported{ false };
 
         void RPSUI_CALL onFrame(void*, std::uint64_t) noexcept
         {
@@ -82,8 +82,6 @@ namespace rock::world_draw_client
             g_owner.store(owner, std::memory_order_release);
         }
 
-        // The owner stays registered for the process lifetime: the callback and
-        // its handler are static, so RPS UI never calls into released state.
         g_handler.store(handler, std::memory_order_release);
         if (const auto result = draw->setFrameCallback(owner, &onFrame, nullptr); result != Result::Ok) {
             reportRefusal("frame callback registration", result);

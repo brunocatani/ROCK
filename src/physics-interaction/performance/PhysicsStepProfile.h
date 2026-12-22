@@ -4,10 +4,6 @@
 
 namespace rock::performance_profiler
 {
-    // Owned by the existing world-listener callback state, under its whole-update
-    // lease. No native pointers or TLS attribution survive a callback. Whole
-    // update time includes listeners and waits; the collide/solve intervals begin
-    // after ROCK's preceding callback and end before its following callback.
     class PhysicsStepProfile
     {
     public:

@@ -1,12 +1,5 @@
 #pragma once
 
-/*
- * Shoulder stash policy keeps the small pure decision surfaces together:
- * eligibility, haptic feedback exposure, and user-facing notifications. The
- * runtime detector/transfer files own stateful work; this header owns the
- * compact rules future readers usually need side-by-side.
- */
-
 #include "physics-interaction/feedback/HapticPolicy.h"
 
 #include <algorithm>
@@ -42,9 +35,6 @@ namespace rock::shoulder_stash
         ActorBaseForm,
         NonPlayableBase,
         UntakeableBook,
-        // An activator is not an inventory item; activating one runs whatever
-        // it does (a movable prop such as a pre-war mug starts a quest scene).
-        // Loot activators (see lootActivatorScript) are the one exception.
         ActivatorBaseForm,
     };
 
@@ -54,7 +44,6 @@ namespace rock::shoulder_stash
         bool peerHoldingSameObject = false;
         RE::TESObjectREFR* heldRef = nullptr;
         const SavedObjectState* savedState = nullptr;
-        // Bound loot script of an activator, from resolveLootActivatorScript.
         const char* lootActivatorScript = nullptr;
     };
 
@@ -66,15 +55,6 @@ namespace rock::shoulder_stash
         const char* lootActivatorScript = nullptr;
     };
 
-    /*
-     * A loot activator is a world prop whose activation hands the activating
-     * actor an item and removes the prop: the vanilla caps stash tin and the
-     * placed caps of the bottlecap mine and Money Shot use bobbyPinBoxSCRIPT
-     * (leveled caps, then disable and delete); DefaultAddItemOnActivate with
-     * bDisableWhenDone set does the same for a single item. Stashing one is
-     * taking it, so the shoulder stash activates it like a pickup. The answer
-     * is fixed for one grab, so the frame loop asks the VM once per grab.
-     */
     struct LootActivatorMemo
     {
         std::uint64_t grabIdentity = 0;
@@ -82,8 +62,6 @@ namespace rock::shoulder_stash
         const char* script = nullptr;
     };
 
-    // Game thread. Returns the bound loot script name, or null for any other
-    // reference, including an activator whose scripts cannot be read.
     [[nodiscard]] const char* resolveLootActivatorScript(LootActivatorMemo& memo, std::uint64_t grabIdentity,
         RE::TESObjectREFR* heldRef);
 
@@ -122,8 +100,6 @@ namespace rock::shoulder_stash_notification_policy
         return message;
     }
 
-    // An equipped weapon stashed at the shoulder returns to the inventory;
-    // Stashed keeps it distinct from a picked-up item's Collected.
     [[nodiscard]] inline std::string formatStashedNotification(std::string_view itemName, std::uint32_t formID)
     {
         std::string message = "Stashed ";

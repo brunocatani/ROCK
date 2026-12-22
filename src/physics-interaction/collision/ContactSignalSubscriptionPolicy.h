@@ -4,14 +4,6 @@
 
 namespace rock::contact_signal_subscription_policy
 {
-    /*
-     * FO4VR exposes contact notifications through an hkSignal slot on the hknp
-     * world. The subscription decision is kept as a pure policy so runtime code
-     * can avoid duplicate slots, reject callbacks from stale worlds, and avoid
-     * mutating the native hkSignal slot list while Havok may be dispatching
-     * contact events on worker threads.
-     */
-
     enum class ContactSignalSubscriptionAction : std::uint32_t
     {
         IgnoreNullSignal = 0,

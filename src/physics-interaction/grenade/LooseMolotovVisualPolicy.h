@@ -15,9 +15,6 @@ namespace rock::loose_molotov_visual_policy
         return name && std::string_view(name) == kVisualShapeName;
     }
 
-    // Both vanilla models use the same wick vertices in different local frames.
-    // Matching topology and bounds admits that geometry without guessing the tip
-    // of an unrelated replacement mesh from its name alone.
     template <class Bound>
     [[nodiscard]] bool compatibleWick(std::uint32_t vertices, std::uint32_t triangles, const Bound& candidate,
         const Bound& authored) noexcept

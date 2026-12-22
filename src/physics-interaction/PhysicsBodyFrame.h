@@ -1,5 +1,3 @@
-// Havok body frames: which frame (body/shape or motion center of mass) a body
-// transform comes from, body-id sentinels, and readability limits for body ids.
 #pragma once
 
 #include <cmath>
@@ -11,20 +9,9 @@
 
 namespace rock::body_frame
 {
-    /*
-     * ROCK keeps the hknp body/shape frame separate from the motion frame
-     * because FO4VR exposes both and they are not interchangeable: the motion's
-     * origin is the center of mass and its axes are the principal inertia axes.
-     */
+    // Body/shape frame != motion frame (motion origin is COM, axes are principal inertia).
     inline constexpr std::uint32_t kFreeMotionIndex = 0x7FFF'FFFF;
     inline constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFF;
-    /*
-     * Long FO4VR sessions can push the hknp body array past 8192 while valid
-     * generated keyframed bodies still live in the same world. The readability
-     * guard only needs to reject invalid/sentinel indices and implausible body
-     * array corruption; capping at 8192 made ROCK falsely tear down hands,
-     * body bones, and weapon hulls once the native high-water mark grew.
-     */
     inline constexpr std::uint32_t kMaxReadableBodyIndex = 0x000F'FFFF;
 
     enum class BodyFrameSource : std::uint8_t
@@ -44,8 +31,6 @@ namespace rock::body_frame
 
     inline bool hasUsableMotionIndex(std::uint32_t motionIndex)
     {
-        // Busy exterior worlds allocate valid motions above 4096. This checks
-        // identity only; dereferences must also check the live motion array.
         return motionIndex > 0 && motionIndex < kFreeMotionIndex;
     }
 

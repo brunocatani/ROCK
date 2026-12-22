@@ -18,8 +18,6 @@ namespace rock::immersive_aid
         Serum
     };
 
-    // Explicit Fallout4.esm ALCH identities. Syringer ammunition, inhalers,
-    // oral chems, and unknown forms never acquire an injection gesture.
     [[nodiscard]] constexpr Injector classify(std::string_view plugin, std::uint32_t localFormId)
     {
         if (plugin != "Fallout4.esm") {
@@ -68,8 +66,6 @@ namespace rock::immersive_aid
         bool committed = false;
     };
 
-    // Only consecutive, observed gameplay frames count. A pause, hitch, lost
-    // body provider, new grab, or rebuilt collider set starts a fresh gesture.
     [[nodiscard]] inline bool advanceContact(ContactState& state, bool touching, std::uint64_t grabIdentity,
         std::uint64_t collisionGeneration, const game_frame_timing_policy::GameFrameTiming& timing)
     {

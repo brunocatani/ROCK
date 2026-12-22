@@ -36,17 +36,12 @@ namespace rock::debug_overlay_shape
         std::size_t maxBytes{ debug_overlay_runtime::kDefaultMaxShapeCacheBytes };
     };
 
-    // Hands finished meshes to the display host (RPS UI world drawing) and
-    // takes them back. Both run on the host's frame-callback thread or, for
-    // release, wherever the last cache reference drops.
     struct MeshSink
     {
         bool (*registerMesh)(std::uint64_t meshId, const MeshData& mesh) noexcept { nullptr };
         void (*releaseMesh)(std::uint64_t meshId) noexcept { nullptr };
     };
 
-    // A mesh registered with the display host. Releasing the last reference
-    // releases the host copy, so eviction and invalidation free it.
     struct RegisteredShape
     {
         RegisteredShape() = default;
@@ -67,7 +62,6 @@ namespace rock::debug_overlay_shape
         std::size_t approximateBytes{ 0 };
     };
 
-    // Ids below this value are reserved for meshes the overlay registers itself.
     inline constexpr std::uint64_t kFirstPipelineMeshId = 0x100;
 
     struct ShapeReservation

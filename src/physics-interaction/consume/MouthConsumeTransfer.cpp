@@ -117,18 +117,11 @@ namespace rock::mouth_consume
             result.reason = ConsumeReason::ActivateRefFailed;
             return result;
         }
-        // Native pickup now owns the item. Do not keep the consumed world ref
-        // alive while the following inventory-use dispatch runs.
         result.untransferredRef.reset();
 
         if (useAsInventoryObject) {
             RE::BGSObjectInstance objectInstance(result.baseForm, nullptr);
-            // FO4VR Ghidra verification: ActorEquipManager::EquipObject at 0x140e6fea0
-            // dispatches consumables through UseObject at 0x140e712d0 when forceEquip is false.
-            // A null instance pointer lets native code resolve the stack from player inventory
-            // after ActivateRef has transferred the loose reference.
-            // The wrapper can return false for that use path, so activation success is the
-            // transfer boundary and the use call is a best-effort inventory consume dispatch.
+            // FO4VR 0x140E6FEA0 EquipObject dispatches consumables via UseObject (0x140E712D0) when forceEquip=false and instance=nullptr; return may be false.
             static_cast<void>(
                 equipManager->EquipObject(player, objectInstance, 0, 1, nullptr, false, false, true, false, false));
             result.success = true;

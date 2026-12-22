@@ -7,18 +7,12 @@
 
 namespace rock::body_collider
 {
-    /*
-     * The generated body collider set: one capsule-like hull per bone segment,
-     * from a start bone to an end bone. Roles name the segment kind; zones
-     * (BodyZone.h) are the stable gameplay identities. Role values reach the
-     * provider's BodyContact and player collider records.
-     */
     enum class Role : int
     {
         UpperArmSegment = 0,
         ForearmSegment = 1,
         HandSegment = 2,
-        // 3 was a finger segment the body set never used; never reuse it.
+        // 3 retired; do not reuse.
         TorsoSegment = 4,
     };
 
@@ -46,7 +40,6 @@ namespace rock::body_collider
         std::string_view endBone{};
         float radiusGameUnits = 1.0f;
         float convexRadiusGameUnits = 0.25f;
-        // The part of the start-to-end bone span the hull covers.
         float startFraction = 0.0f;
         float endFraction = 1.0f;
     };
@@ -98,9 +91,7 @@ namespace rock::body_collider
             "RArm_ForeArm3", "RArm_Hand", 2.1f, 0.25f }
     };
 
-    // The armor rig has coincident ForeArm1/ForeArm2 positions (observed at runtime).
-    // Split the nonzero ForeArm1->ForeArm3 span into adjacent upper/lower zones;
-    // keep the wrist segment separate and the merged forearm's total length intact.
+    // Power armor rig has coincident ForeArm1/ForeArm2; split ForeArm1->ForeArm3.
     inline constexpr std::array<Descriptor, 15> kPowerArmorDescriptors{
         Descriptor{ Role::TorsoSegment, body_zone::BodyZoneKind::Pelvis, body_zone::BodyZoneSide::Center, "Pelvis",
             "SPINE1", 6.5f, 0.65f },

@@ -11,11 +11,6 @@
 
 namespace rock::skeleton_bone_debug_math
 {
-    // ROCK needs a skeleton map that can stand on its own instead of depending
-    // on the FRIK API for every bone. This layer makes live FO4VR root-flattened
-    // bone state visible. Body collider descriptors live in
-    // body/BodyColliderDescriptors.h.
-
     enum class DebugSkeletonBoneMode : int
     {
         Off = 0,

@@ -198,12 +198,6 @@ namespace rock::loose_grenade_runtime
                 return false;
             }
 
-            /*
-             * WEAPON_TYPE only says "grenade". Molotov identity is authored on
-             * the weapon/instance records and, for modded variants, the active
-             * OMOD list. Keep the check local and token-based so unknown
-             * records fail closed to normal timed-fuse behavior.
-             */
             if (containsMolotovToken(weapon->fullName.c_str()) || keywordFormHasMolotovToken(weapon)) {
                 return true;
             }
@@ -257,7 +251,6 @@ namespace rock::loose_grenade_runtime
                     ? configuredFuseSeconds
                     : projectile->data.explosionTimer;
             } else if (mode == GrenadeDetonationMode::Proximity) {
-                // For placed mines this is an arming delay, not a detonation deadline.
                 fuseSeconds = std::isfinite(projectile->data.explosionTimer) && projectile->data.explosionTimer > 0.0f
                     ? projectile->data.explosionTimer
                     : 0.0f;
@@ -287,7 +280,6 @@ namespace rock::loose_grenade_runtime
             std::uint32_t stackId, const RE::NiPoint3& dropLocation)
         {
             DropResult result{};
-            // Release the inventory read lock before the engine mutates its stacks.
             RE::TESObjectREFR::RemoveItemData removeData(object, 1);
             removeData.reason = RE::ITEM_REMOVE_REASON::KDropping;
             removeData.dropLoc = &dropLocation;
@@ -307,7 +299,6 @@ namespace rock::loose_grenade_runtime
         if (!weapon) {
             return false;
         }
-        // WEAPON_TYPE is single-valued. Explicit equality keeps guns from aliasing thrown types.
         return isSupportedThrowableType(weapon->weaponData.type.get());
     }
 
@@ -384,20 +375,13 @@ namespace rock::loose_grenade_runtime
         auto* object = form ? form->As<RE::TESBoundObject>() : nullptr;
         auto* model = object ? object->As<RE::TESModel>() : nullptr;
         const char* modelPath = model ? model->GetModel() : nullptr;
-        /*
-         * Ordinary items carry their ground model as a TESModel. Armor keeps its male
-         * and female ground models in its biped form instead, which is not a TESModel,
-         * so armor is admitted without reading that VR-unverified layout: one without a
-         * ground model gets no physics body, and the pending grab then times out and
-         * returns it to inventory.
-         */
+        // Armor keeps ground models on its biped form rather than TESModel.
         const bool hasGroundModel = (modelPath && *modelPath) || (object && object->Is(RE::ENUM_FORM_ID::kARMO));
         if (!player || !player->inventoryList || !object || !object->GetPlayable(object->GetBaseInstanceData()) ||
             !hasGroundModel) {
             result.reason = "unsupported-inventory-item";
             return result;
         }
-        // inventory_drop_stack_policy: never the copy the player wears.
         constexpr std::uint32_t kMaxStacks = 64;
         std::array<inventory_drop_stack_policy::StackFacts, kMaxStacks> facts{};
         std::uint32_t factCount = 0;
@@ -483,8 +467,6 @@ namespace rock::loose_grenade_runtime
             result.reason = "no-equipped-throwable";
             return result;
         }
-        // Resolve and remove the exact equipped stack in this frame-thread call.
-        // No cached form choice, first-owned-stack substitution or equip mutation.
         return dropInventoryStackToWorld(*player, selected, selectedStack, dropLocation);
     }
 
@@ -538,11 +520,6 @@ namespace rock::loose_grenade_runtime
             return false;
         }
 
-        /*
-         * Native activation is the same locally established loose-weapon
-         * pickup transfer used by ROCK's equip path. It moves this exact
-         * reference (including its instance data) back into player inventory.
-         */
         return ref->ActivateRef(player, nullptr, 1, false, false, false);
     }
 

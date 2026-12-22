@@ -80,8 +80,6 @@ namespace rock::mouth_consume
             if (!runtime.hasLastProbePoint || input.deltaSeconds <= 0.000001f) {
                 return 0.0f;
             }
-            // Match back stash: common HMD translation is locomotion, not an
-            // eating gesture. Keep relative hand motion in the speed check.
             const auto relativePoint = sub(probe->pointGame, input.hmdPositionWorld);
             return length(sub(relativePoint, runtime.lastProbePointRelativeToHmdGame)) / input.deltaSeconds;
         }

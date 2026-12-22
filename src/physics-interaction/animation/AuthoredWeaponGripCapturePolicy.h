@@ -7,9 +7,6 @@
 
 namespace rock::authored_weapon_grip_capture_policy
 {
-    // These values intentionally match the public ROCK V1 native-animation
-    // authority mask. Authored grip application must yield whenever an addon
-    // owns any overlapping hand/weapon animation authority.
     inline constexpr std::uint32_t kArms = 1u << 0;
     inline constexpr std::uint32_t kHands = 1u << 1;
     inline constexpr std::uint32_t kWeapon = 1u << 2;
@@ -98,12 +95,6 @@ namespace rock::authored_weapon_grip_capture_policy
         std::uint64_t snapshotWeaponOwnershipKey{ 0 };
         std::uint64_t currentWeaponGenerationKey{ 0 };
         std::uint64_t snapshotWeaponGenerationKey{ 0 };
-        // True when the current authored canonical is the same authored pose
-        // the snapshot was captured against: equal capture sequence, or the
-        // hand-in-weapon relation matches by value. A sequence alone is not
-        // identity - the same authored idle is republished under new
-        // sequences when its source changes (live capture superseded by the
-        // preharvest library).
         bool canonicalRelationMatches{ false };
         bool powerArmorMatches{ false };
         std::uint64_t snapshotSupportGripCaptureSequence{ 0 };
@@ -123,21 +114,12 @@ namespace rock::authored_weapon_grip_capture_policy
         bool snapshotWeaponInstanceContentKnown{ false };
         std::uint64_t currentWeaponInstanceContentKey{ 0 };
         std::uint64_t snapshotWeaponInstanceContentKey{ 0 };
-        // See StableAuthoredSupportGripReuseInput.
         bool canonicalRelationMatches{ false };
         bool powerArmorMatches{ false };
         std::uint64_t snapshotSupportGripCaptureSequence{ 0 };
         std::uint16_t snapshotFingerLocalTransformMask{ 0 };
     };
 
-    /*
-     * A sheath/retrieve or re-equip replaces the Weapon node and equipped
-     * ownership while the authored support relation - a weapon-local value -
-     * stays valid for the identical instance content. Adoption rebinds the
-     * snapshot's scene witnesses to the new identity; anything unknown or
-     * changed (content, power-armor topology, authored canonical) fails
-     * closed and requires a fresh native-right capture.
-     */
     struct StableAuthoredSupportGripAdoptInput
     {
         bool snapshotValid{ false };
@@ -154,16 +136,6 @@ namespace rock::authored_weapon_grip_capture_policy
         std::uint16_t snapshotFingerLocalTransformMask{ 0 };
     };
 
-    /*
-     * A live support capture is a per-frame read of the animation graph's
-     * logical pose. During an equip or draw blend that pose sweeps from the
-     * previous state toward the idle, so one frame is not evidence of the
-     * authored relation: the takeover frame of a direct physical-left equip
-     * read the left hand at the shoulder and froze it as "authored". Only a
-     * run of consecutive frames that value-match the run's anchor may enter
-     * the stable snapshot or the authored library. The per-frame candidate
-     * itself stays unconditional, so a native-right carry behaves as before.
-     */
     inline constexpr std::uint32_t kStableAuthoredSupportCaptureFrames = 3;
 
     [[nodiscard]] constexpr std::uint32_t advanceStableAuthoredSupportCaptureWitness(const std::uint32_t agreeingFrames,
@@ -218,11 +190,6 @@ namespace rock::authored_weapon_grip_capture_policy
             };
         }
 
-        // The two-hand solver replaces weapon transforms but consumes the
-        // same authored firing fingers. Keep that pose registered instead of
-        // clearing it here and republishing it in the later grip update.
-        // The retention path still validates canonical weapon identity and
-        // rejects detached or occupied firing hands before publication.
         if (commonReady && input.weaponDrawn && input.weaponVisible &&
             input.conflictingWeaponTransformAuthorityActive) {
             return {
@@ -317,16 +284,6 @@ namespace rock::authored_weapon_grip_capture_policy
         return "unknown";
     }
 
-    /*
-     * The authored firing pose belongs to a hand that holds the firing grip.
-     * A ROCK object grab owns the occupied physical hand's fingers: the
-     * equipped weapon may keep its independent transform/carry authority,
-     * but its persistent authored firing pose must not compete with the
-     * ROCK_Grab pose for that same hand. A detached firing hand (part carry)
-     * holds nothing and returns to hFRIK's controller-driven fingers until a
-     * hand re-takes the grip; the physical-left canonical path republishes
-     * every frame and would otherwise keep the detached hand curled.
-     */
     [[nodiscard]] constexpr bool shouldPublishAuthoredFiringFingerPose(const bool targetHandHoldingObject,
         const bool firingHandDetached) noexcept
     {
@@ -346,12 +303,6 @@ namespace rock::authored_weapon_grip_capture_policy
             input.authoredCanonicalAvailable;
     }
 
-    /*
-     * Bethesda may omit the paired support-arm pass during transient firing
-     * animation frames. Reuse is safe only for the last fully validated pose
-     * while every equipped-weapon and canonical identity witness still
-     * matches; reload and weapon boundaries clear the snapshot separately.
-     */
     [[nodiscard]] constexpr bool shouldReuseStableAuthoredSupportGrip(
         const StableAuthoredSupportGripReuseInput& input) noexcept
     {
@@ -364,15 +315,6 @@ namespace rock::authored_weapon_grip_capture_policy
             input.snapshotFingerLocalTransformMask == kCompleteAuthoredSupportFingerLocalTransformMask;
     }
 
-    /*
-     * A generated-collision rebuild does not change a support pose when the
-     * exact Weapon node, equipped owner, instance-content fingerprint and
-     * authored canonical all remain the same. Physical-left carry cannot ask
-     * Bethesda's native right-primary arm pass to recapture that relation, so
-     * it may rebind the validated value snapshot to the new nonzero generation
-     * only under all of those witnesses. Unknown or changed content fails
-     * closed and requires a fresh native-right capture.
-     */
     [[nodiscard]] constexpr bool shouldRebindStableAuthoredSupportGrip(
         const StableAuthoredSupportGripRebindInput& input) noexcept
     {
@@ -388,22 +330,11 @@ namespace rock::authored_weapon_grip_capture_policy
             input.snapshotFingerLocalTransformMask == kCompleteAuthoredSupportFingerLocalTransformMask;
     }
 
-    // Presentation starts at unit scale. A fresh animation graph value is
-    // applied on top, including zero scale used by an animation to hide a mesh.
     [[nodiscard]] inline float resolveWeaponPresentationScale(bool animationAvailable, float animationScale) noexcept
     {
         return animationAvailable && std::isfinite(animationScale) ? animationScale : 1.0f;
     }
 
-    /*
-     * Tolerance of the position-only hold identity check. The check recovers
-     * the palm pivot from the solved weapon world and the tracked hand world
-     * and compares it with the authored pivot; equal in real arithmetic, in
-     * float the recovered pivot carries the rounding of the world coordinates
-     * it passed through: one ulp is 0.008 gu near 76000 and 0.010-0.013 gu
-     * was measured there, so the tolerance follows the coordinate magnitude
-     * above a floor that covers small coordinates.
-     */
     inline constexpr float kPositionOnlyHoldGripErrorFloorGameUnits = 0.01f;
     inline constexpr float kPositionOnlyHoldGripErrorUlps = 4.0f;
 

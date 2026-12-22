@@ -27,8 +27,7 @@ namespace rock::performance_profiler
 
     struct ContactPair
     {
-        // Opaque log identity only. Never converted back to an engine pointer.
-        std::uintptr_t world = 0;
+        std::uintptr_t world = 0; // Identity only; never dereference.
         std::uint32_t bodyA = kUnknownContactDetail, bodyB = kUnknownContactDetail;
         std::uint32_t shapeA = kUnknownContactDetail, shapeB = kUnknownContactDetail;
         std::uint32_t layerA = kUnknownContactDetail, layerB = kUnknownContactDetail;
@@ -52,10 +51,6 @@ namespace rock::performance_profiler
         bool layerChanged = false;
     };
 
-    // Physics workers only try a single bucket lease; they never wait, allocate,
-    // format text, or retain engine objects. The frame thread drains into the
-    // existing profiler writer. A busy bucket carries to the next window;
-    // rejected writes and carried buckets are reported explicitly.
     template <std::size_t Capacity>
     class ContactPairTable
     {
@@ -100,7 +95,7 @@ namespace rock::performance_profiler
             }
             if (bucket.generation > generation) {
                 bucket.busy.clear(std::memory_order_release);
-                return false; // In-flight observation from before a settings reset.
+                return false;
             }
             if (bucket.generation != generation) {
                 bucket.slots = {};

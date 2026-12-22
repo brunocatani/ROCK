@@ -54,10 +54,7 @@ namespace rock::debug
     namespace
     {
         constexpr std::uintptr_t kBodyMotionPropertiesOffset = 0x72;
-        // Concrete scaled/compound layouts are absent from CommonLibF4VR.
-        // These FO4VR offsets were independently verified in the constructors,
-        // alloc/copy helpers, key-mask code, and shape consumers recorded in
-        // DEBUG_OVERLAY_MODERNIZATION_PROGRESS.md.
+        // FO4VR 1.2.72 hknpScaledConvexShape / compound offsets (absent from CommonLibF4VR).
         constexpr std::uintptr_t kScaledConvexInnerShapeOffset = 0x30;
         constexpr std::uintptr_t kScaledConvexScaleOffset = 0x40;
         constexpr std::uintptr_t kScaledConvexTranslationOffset = 0x50;
@@ -82,7 +79,6 @@ namespace rock::debug
         static_assert(kBodyInstanceCapacity <= rpsui::api::world_draw::kMaxMeshInstances);
         static_assert(debug_overlay_policy::kMaxLineVertexBudget / 2 <= rpsui::api::world_draw::kMaxLines);
         constexpr std::uint64_t kCanonicalSphereGeometryFingerprint = 0x5350'4845'5245'0001ull;
-        // Host mesh ids below the shape pipeline's range belong to the overlay.
         constexpr std::uint64_t kAabbProxyMeshId = 1;
         static_assert(kAabbProxyMeshId < debug_overlay_shape::kFirstPipelineMeshId);
 
@@ -91,8 +87,6 @@ namespace rock::debug
         using ShapeKey = debug_overlay_shape::ShapeKey;
         using RegisteredShape = debug_overlay_shape::RegisteredShape;
 
-        // Frame-callback scratch for one composed publication; capacity is kept
-        // between frames.
         struct WorldDrawScratch
         {
             debug_overlay_line_batch::LineBatch lines;
@@ -100,8 +94,6 @@ namespace rock::debug
             std::vector<rpsui::api::world_draw::Line> worldLines;
             std::vector<rpsui::api::world_draw::Text> texts;
             std::vector<rpsui::api::world_draw::MeshInstance> instances;
-            // Keeps each drawn cache entry, and so its host mesh, alive until
-            // the publication naming it has been submitted.
             std::vector<std::shared_ptr<const RegisteredShape>> heldShapes;
             std::vector<float> meshPositions;
             std::vector<std::uint32_t> meshIndices;
@@ -295,13 +287,6 @@ namespace rock::debug
         static PhysicsPhaseCaptureRequest s_physicsPhaseCaptureRequest{};
         static CompletedBodyPhaseFrame s_completedBodyPhaseFrame{};
 
-        /*
-         * Post-solve phase-capture diagnostics. The capture chain crosses
-         * three threads (game publish, physics capture, render consume) and
-         * previously failed silently; these counters attribute a body drawn
-         * at its pre-solve pose to the exact gate that refused. Read in a
-         * rate-limited game-thread log line.
-         */
         struct PhaseCaptureDiagnostics
         {
             std::atomic<std::uint32_t> storedFrames{ 0 };
@@ -323,7 +308,6 @@ namespace rock::debug
         static std::atomic<bool> s_overlayExceptionReported{ false };
         static std::atomic<bool> s_snapshotPoolExhaustionReported{ false };
         static std::atomic<bool> s_shapeWorkerInitFailureReported{ false };
-        // Frame-callback thread only.
         static bool s_scratchFailureReported = false;
         static bool s_submitFailureReported = false;
         static bool s_screenTextSkipReported = false;
@@ -362,14 +346,6 @@ namespace rock::debug
             const OverlayRenderSettings& settings, int depth = 0, int* rootShapeType = nullptr,
             float* rootConvexRadius = nullptr)
         {
-            /*
-             * Debug collider meshes are cached on the VR submit path, but
-             * generated ROCK bodies are destroyed and recreated when profiles
-             * such as power armor change. Havok can reuse the same shape
-             * address for different support geometry, so the cache key must
-             * include a small geometry fingerprint instead of trusting the
-             * pointer alone.
-             */
             if (!shapeAddress || depth > static_cast<int>(settings.limits.maxCompoundDepth)) {
                 return 0;
             }
@@ -564,13 +540,7 @@ namespace rock::debug
 
         DirectX::XMMATRIX niStoredBodyAxesToWorldMatrix(const RE::NiTransform& transform)
         {
-            /*
-             * Grab BODY targets use the same stored-axis contract as hknp BODY
-             * readback: each NiMatrix row is one physical local axis. Do not
-             * transpose these targets through the generated-collider write
-             * convention. bodyToWorldMatrix copies the corresponding native
-             * BODY axis blocks into these same D3D matrix rows.
-             */
+            // NiMatrix rows are local axes (matching hknp BODY readback); copy directly into D3D matrix rows.
             const DirectX::XMMATRIX rotation = DirectX::XMMatrixSet(transform.rotate.entry[0][0],
                 transform.rotate.entry[0][1], transform.rotate.entry[0][2], 0.0f, transform.rotate.entry[1][0],
                 transform.rotate.entry[1][1], transform.rotate.entry[1][2], 0.0f, transform.rotate.entry[2][0],
@@ -594,11 +564,6 @@ namespace rock::debug
 
         bool usesBodyArrayFrame(BodyOverlayRole role)
         {
-            /*
-             * Target colliders are grab diagnostics. Draw them from the hknp
-             * BODY array transform, matching body-B authority, instead of the
-             * generic live MOTION/COM frame used by non-target body readback.
-             */
             return role == BodyOverlayRole::Target;
         }
 
@@ -645,9 +610,6 @@ namespace rock::debug
             return true;
         }
 
-        // Reads the body's motion-record world-space linear velocity (Havok
-        // units/s). Same guarded walk as extractBody; fails closed on any
-        // missing array, freed motion, or non-finite component.
         void stagePhysicsPhaseCapture(const PublishedOverlayFrame& frame) noexcept
         {
             s_physicsPhaseCaptureEnabled.store(false, std::memory_order_release);
@@ -697,8 +659,6 @@ namespace rock::debug
                 destination.role = source.role;
                 destination.useBodyArrayTransform = usesBodyArrayFrame(source.role);
             }
-            // Body axes can be enabled without collider shells. Capture their
-            // physical frame too, sharing a request when the shell is present.
             for (const auto& axis : frame.axes) {
                 if (axis.entry.source != AxisOverlaySource::Body || axis.entry.bodyId.value == kInvalidBodyId)
                     continue;
@@ -766,11 +726,7 @@ namespace rock::debug
         bool captureBodyWorldAabb(RE::hknpWorld* world, RE::hknpBodyId bodyId, DirectX::XMFLOAT3& outMin,
             DirectX::XMFLOAT3& outMax)
         {
-            // FO4VR 1.2.72 function 0x141539120 (CommonLibF4VR ID 249572)
-            // zero-extends the body's eight compressed 16-bit AABB components,
-            // decompresses them in Havok space, then writes min[0..3] followed
-            // by max[0..3]. Keep this engine wrapper instead of duplicating the
-            // version-sensitive raw world/body offsets or signed decoding.
+            // FO4VR 1.2.72 0x141539120 (ID 249572): decompresses 16-bit body AABB into min[4]/max[4] (Havok units).
             struct alignas(16) RawBodyAabb
             {
                 float minimum[4]{};
@@ -1243,9 +1199,6 @@ namespace rock::debug
                     continue;
                 }
 
-                // Held-object presentation advances the complete solved pose.
-                // Use that same immutable frame for the ordinary collider shell,
-                // while phase diagnostics retain the unmodified physics sample.
                 RE::NiTransform presentedBody{};
                 const bool hasPresentation = held_scene_presentation::tryGetPresentedBodyWorld(source.world,
                     entry.bodyId.value, source.gameFrameIndex, presentedBody);
@@ -1272,10 +1225,7 @@ namespace rock::debug
                             published.childLocalMatrix = compoundChildLocalMatrix(child);
                             published.hasChildLocalMatrix = true;
                             published.role = entry.role;
-                            // Keep the array-index id, not the +0x6C
-                            // self-reported id: the post-solve phase capture
-                            // feeds this value back into extractBody, whose
-                            // index guard rejects the serial bits.
+                            // Keep array-index id, not +0x6C self-reported id (extractBody rejects serial bits).
                             published.bodyId = entry.bodyId.value;
                             published.detailUniformScale = childIdentity.detailUniformScale;
                             published.hasValidWorldAabb = aabbValid;
@@ -1294,9 +1244,7 @@ namespace rock::debug
                 published.physicsWorldMatrix = body.worldMatrix;
                 published.hasHeldPresentation = hasPresentation;
                 published.role = entry.role;
-                // Keep the array-index id, not the +0x6C self-reported id:
-                // the post-solve phase capture feeds this value back into
-                // extractBody, whose index guard rejects the serial bits.
+                // Keep array-index id, not +0x6C self-reported id (extractBody rejects serial bits).
                 published.bodyId = entry.bodyId.value;
                 published.detailUniformScale = shapeIdentity.detailUniformScale;
                 published.hasValidWorldAabb =
@@ -1678,8 +1626,6 @@ namespace rock::debug
             return true;
         }
 
-        // RPS UI rejects a whole publication for one non-finite record, so each
-        // record is checked here and skipped alone.
         void emitLineBatch(const debug_overlay_line_batch::LineBatch& batch, WorldDrawScratch& out,
             OverlayRuntimeStats& stats)
         {
@@ -1853,7 +1799,6 @@ namespace rock::debug
             }
         }
 
-        // Probe spheres share RPS UI's sphere budget after the gameplay grip-zone markers.
         void appendProbeSpheres(const PublishedOverlayFrame& frame, WorldDrawScratch& out)
         {
             if (!frame.drawProbes) {
@@ -1877,8 +1822,6 @@ namespace rock::debug
             }
         }
 
-        // Text is drawn by RPS UI next to its world anchor in both eyes.
-        // Screen-positioned text has no VR placement and is not drawn.
         void appendTexts(const PublishedOverlayFrame& frame, WorldDrawScratch& out, OverlayRuntimeStats& stats)
         {
             if (!frame.drawText) {
@@ -1913,7 +1856,6 @@ namespace rock::debug
             }
         }
 
-        // Gameplay markers: solid white unit spheres scaled to the marker size, and white outline lines.
         void appendGripZoneIndicators(const grip_zone_indicators::Frame& frame, WorldDrawScratch& out)
         {
             const std::uint32_t lineCount = (std::min)(frame.lineCount, static_cast<std::uint32_t>(frame.lines.size()));
@@ -1952,7 +1894,6 @@ namespace rock::debug
             }
         }
 
-        // Frame-callback thread. Copies one finished mesh into RPS UI.
         bool registerMeshData(std::uint64_t meshId, const MeshData& mesh) noexcept
         {
             auto& scratch = worldDrawScratch();
@@ -1971,7 +1912,6 @@ namespace rock::debug
                 static_cast<std::uint32_t>(scratch.meshIndices.size()));
         }
 
-        // Any thread: the shape cache drops entries on the game thread too.
         void releaseMeshData(std::uint64_t meshId) noexcept { world_draw_client::releaseMesh(meshId); }
 
         constexpr debug_overlay_shape::MeshSink kMeshSink{ &registerMeshData, &releaseMeshData };
@@ -2045,9 +1985,6 @@ namespace rock::debug
                                 model;
                         }
                     } else {
-                        // The cached world AABB belongs to the physics sample.
-                        // Carry its proxy by the same pose delta as the detailed
-                        // shape, including while that shape is still building.
                         DirectX::XMVECTOR determinant{};
                         const auto inversePhysics = DirectX::XMMatrixInverse(&determinant, entry.physicsWorldMatrix);
                         const float determinantValue = DirectX::XMVectorGetX(determinant);
@@ -2094,7 +2031,6 @@ namespace rock::debug
             performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::DebugOverlayRender);
 
             auto frame = s_publishedFrame.load(std::memory_order_acquire);
-            // Invalid diagnostic worlds must not suppress gameplay markers.
             if (frame && !frame->worldIdentity)
                 frame.reset();
             const auto gripZoneIndicatorFrame = grip_zone_indicators::Snapshot();
@@ -2104,7 +2040,7 @@ namespace rock::debug
                 return;
             }
 
-            // Frame-callback thread only; too large for the host's render stack.
+            // Static: too large for the host's render stack.
             static CompletedBodyPhaseFrame completedPhaseFrame{};
             const bool hasCompletedPhaseFrame = frame && tryCopyCompletedBodyPhaseFrame(*frame, completedPhaseFrame);
 
@@ -2168,8 +2104,6 @@ namespace rock::debug
                 appendTexts(*frame, scratch, stats);
             }
 
-            // One frame: the next drawn frame either receives a fresh
-            // composition or shows nothing, as when ROCK drew directly.
             rpsui::api::world_draw::Publication publication{};
             publication.leaseFrames = 1;
             publication.sphereCount = static_cast<std::uint32_t>(scratch.spheres.size());
@@ -2256,9 +2190,6 @@ namespace rock::debug
             } catch (...) {}
         }
 
-        // RPS UI frame callback (render thread). Draws at most once per ROCK
-        // publication, like the former direct renderer: a frame with no fresh
-        // publication shows nothing rather than repeating stale poses.
         void composeWorldDrawFrame() noexcept
         {
             if (!s_standardFrameEnabled.load(std::memory_order_acquire) && !grip_zone_indicators::Snapshot()) {
@@ -2302,18 +2233,12 @@ namespace rock::debug
 
         bool enabled = false;
         {
-            // All native shape data is copied into recipes before this lock
-            // ends. The worker and renderer retain no borrowed engine pointers.
             havok_world_lock::ScopedWorldReadLock readLock(frame.world);
             enabled = buildPublishedFrame(frame, *next);
         }
         if (enabled && (!next->bodies.empty() || !next->axes.empty())) {
             stagePhysicsPhaseCapture(*next);
 
-            // Publish-thread-only counter; ~7 s cadence at 90 Hz. Leaves
-            // log evidence of which phase-capture gate refused, so a body
-            // drawn without its post-solve pose is attributable from the
-            // session log.
             static std::uint32_t s_phaseDiagPublishCounter = 0;
             if (++s_phaseDiagPublishCounter >= 600) {
                 s_phaseDiagPublishCounter = 0;

@@ -140,11 +140,7 @@ namespace rock::authored_weapon_grip_capture
                 return false;
             }
 
-            // BSFlattenedBoneTree_UpdateBoneArray at FO4VR 0x141C214B0
-            // proves that `world` is presentation cache: when refNode exists,
-            // the engine copies refNode->world into it. It is therefore the
-            // wrong source for the controller-independent authored pose.
-            // Walk parPos and compose only graph-local transforms instead.
+            // FO4VR 0x141C214B0 copies refNode->world into flattened world; compose graph-local transforms via parPos instead.
             std::array<int, kMaxFlattenedTransforms> chain{};
             std::size_t chainLength = 0;
             int currentIndex = leafIndex;
@@ -294,9 +290,6 @@ namespace rock::authored_weapon_grip_capture
                 return;
             }
 
-            // The published support candidate must be frame-fresh. This early
-            // graph snapshot is paired later in the same player update with
-            // Bethesda's exact primary hand-in-weapon capture.
             invalidateAuthoredSupportGraphPose();
             invalidateAuthoredSupportGripCapture();
 
@@ -310,7 +303,6 @@ namespace rock::authored_weapon_grip_capture
                 return;
             }
 
-            // Weapon scale does not require support-hand bones or fingers.
             const int weaponIndex = s_primaryFiringGripBoneCache.weaponIndex;
             auto* equipped = f4vr::getEquippedWeaponItem();
             if (weaponIndex >= 0 && weaponIndex < source->numTransforms && source->transforms[weaponIndex].refNode &&
@@ -430,9 +422,6 @@ namespace rock::authored_weapon_grip_capture
                 return false;
             }
 
-            // The primary call immediately precedes this paired support call.
-            // Its per-weapon native hand relation is the calibrated Weapon
-            // anchor; do not fall back to the generic flattened Weapon local.
             if (!s_primaryFiringGripCaptureValid.load(std::memory_order_acquire) ||
                 s_primaryFiringGripHandNode.load(std::memory_order_acquire) != primaryHandTransform.refNode ||
                 s_primaryFiringGripWeaponNode.load(std::memory_order_acquire) != weaponTransform.refNode ||
@@ -522,14 +511,6 @@ namespace rock::authored_weapon_grip_capture
             return true;
         }
 
-        /*
-         * The graph-output phase is FRIK's NativeGraphOutput frame phase (API
-         * v2.3), which FRIK runs from its own detour of the player
-         * post-animation vfunc: inside the native game update, between the
-         * previous frame's Complete and the next frame's BeforeRock. It
-         * attributes no elapsed time: consumers order against it, they do not
-         * integrate it, so the dispatched timing is zero-duration and invalid.
-         */
         [[nodiscard]] game_frame_timing_policy::GameFrameTiming makeGraphOutputPhaseTiming()
         {
             game_frame_timing_policy::GameFrameTiming timing = game_timing::currentFrameTiming();
@@ -541,10 +522,7 @@ namespace rock::authored_weapon_grip_capture
 
         void onNativeGraphOutputPhase()
         {
-            // FRIK's detour can run on a loading thread during a load (FRIK's
-            // engineering backlog). The capture rebuilds bone caches the game
-            // thread reads and the dispatch serves frame-thread consumers, so
-            // any thread but the one FRIK's FrameBegin runs on is refused.
+            // FRIK's detour can fire on a loading thread during loads; refuse any non-frame thread.
             const auto frameThread = provider::frameThread();
             if (frameThread == 0 || frameThread != GetCurrentThreadId()) {
                 if (frameThread != 0) {
@@ -556,9 +534,6 @@ namespace rock::authored_weapon_grip_capture
             }
 #if defined(_MSC_VER)
             __try {
-                // Animation addons capture first and may publish their ROCK V1
-                // authority before the local authored-grip capture decides
-                // whether it must yield for this exact graph sample.
                 provider::dispatchAnimationPhaseCallbacks(::rock::api::animation::AnimationPhase::NativeGraphOutput,
                     makeGraphOutputPhaseTiming());
                 captureAuthoredSupportGraphPose();
@@ -653,13 +628,7 @@ namespace rock::authored_weapon_grip_capture
                 return false;
             }
 
-            // The native graph-output point is FRIK's NativeGraphOutput frame
-            // phase since API v2.3 (FRIK owns the detour at that vfunc);
-            // ROCKMain forwards it to onNativeGraphOutput(). Only the
-            // first-person arm capture below is ROCK's own detour.
-            // MOV RAX,RSP; PUSH RBP; PUSH RBX; PUSH R14;
-            // LEA RBP,[RAX-0x108]. All stolen instructions are position
-            // independent and were verified against FO4VR 1.2.72.
+            // FO4VR 1.2.72: MOV RAX,RSP; PUSH RBP; PUSH RBX; PUSH R14; LEA RBP,[RAX-0x108].
             constexpr std::array<std::uint8_t, 14> kExpectedUpdateFirstPersonArmPrefix{
                 0x48,
                 0x8B,
@@ -798,11 +767,6 @@ namespace rock::authored_weapon_grip_capture
             return false;
         }
 
-        // Publish the exact captured RArm_Hand-in-Weapon relation alongside
-        // the world solve. ROCK's ambidextrous firing path generation-binds
-        // this same datum and mirrors it only when the physical left hand
-        // takes the firing role; it must never reconstruct the canonical from
-        // presentation-world transforms after hFRIK has moved the weapon.
         outAuthoredPrimaryHandInWeapon = s_authoredPrimaryHandInWeapon;
         outCaptureSequence = sequence;
         return true;
@@ -843,15 +807,6 @@ namespace rock::authored_weapon_grip_capture
             expectedWeaponNode->parent != capturedPrimaryHandNode || !transform_math::isNonCollapsedTransform(s_authoredSupportHandInWeapon)) {
             return false;
         }
-
-        /*
-         * The live resolver is valid only while the scene still has the
-         * right-primary topology whose world transforms produced this value.
-         * AuthoredPrimaryFiringGripRuntime copies the value before physical-
-         * left takeover and republishes that generation-bound snapshot after
-         * ROCK reparents Weapon. Accepting a new capture after that reparent
-         * converts ROCK's presentation world into an enormous false local.
-         */
 
         for (const auto& fingerLocal : s_authoredSupportFingerLocals) {
             if (!transform_math::isNonCollapsedTransform(fingerLocal)) {

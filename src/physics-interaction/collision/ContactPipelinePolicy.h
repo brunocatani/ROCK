@@ -6,15 +6,6 @@
 
 namespace rock::contact_pipeline_policy
 {
-    /*
-     * Contact handling is split into capture, classification, and routing so
-     * ROCK can keep Havok event decoding narrow while giving every consumer a
-     * stable semantic contract. ROCK first decides whether a body pair belongs
-     * to hand, weapon, held-object or body contact handling, then routes
-     * haptics, semantic state, and ignored-contact behavior through separate
-     * FO4VR hknp policy outputs.
-     */
-
     inline constexpr std::uint32_t kInvalidContactBodyId = 0x7FFF'FFFFu;
     inline constexpr std::uint32_t kInvalidContactBodyIdAllBits = 0xFFFF'FFFFu;
     inline constexpr std::uint32_t kUnknownLayer = 0xFFFF'FFFFu;
@@ -32,8 +23,6 @@ namespace rock::contact_pipeline_policy
         DynamicProp,
         Actor,
         QueryOnly,
-        // Layer-53 hulls of the second equipped weapon. Not a contact source:
-        // they produce no hand, provider, push or support evidence.
         SecondaryWeapon,
     };
 
@@ -68,7 +57,6 @@ namespace rock::contact_pipeline_policy
         bool recordHandSemanticContact = false;
         bool recordBodyContact = false;
         bool drivesWeaponSupportContact = false;
-        // A hand touched a non-world object: drives the hand touch state.
         bool recordHandTouch = false;
     };
 
@@ -242,7 +230,6 @@ namespace rock::contact_pipeline_policy
         const ContactEndpoint rock = aRock ? a : b;
         const ContactEndpoint other = aRock ? b : a;
 
-        // Only the primary's hulls (44) reach the second weapon's row (53).
         if (other.kind == ContactEndpointKind::SecondaryWeapon) {
             return makeClassification(ContactRoute::RockInternal, rock, other);
         }

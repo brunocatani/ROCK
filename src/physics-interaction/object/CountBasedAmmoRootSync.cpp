@@ -17,10 +17,7 @@ namespace rock::count_based_ammo
 {
     namespace
     {
-        // The root body may drift this far from the branch body before a
-        // resting round gets a write; writes wake the bodies.
         constexpr float kSyncToleranceGameUnits = 0.25f;
-        // Branch-body speed below which the round counts as resting.
         constexpr float kRestSpeedGameUnitsPerSecond = 1.5f;
 
 
@@ -32,13 +29,6 @@ namespace rock::count_based_ammo
             return std::sqrt(dx * dx + dy * dy + dz * dz);
         }
 
-        /*
-         * The root body's frame in the branch body's frame when the round is
-         * whole: the root node frame equals the branch node frame
-         * (CountBasedAmmo.h), so only each body's fixed frame inside its own
-         * node remains. Each body drives its node, so body and node world
-         * agree up to the node's one-frame lag on a moving round.
-         */
         bool measureRootFromBranch(RE::hknpWorld* world, const Assembly& assembly, const AssemblyBodies& bodies,
             RE::NiTransform& outRootFromBranch)
         {
@@ -81,8 +71,6 @@ namespace rock::count_based_ammo
                 mostRested = &entry;
             }
         }
-        // Full: the round resting longest gives way; its bodies are together
-        // or very nearly so.
         auto* slot = freeSlot ? freeSlot : mostRested;
         if (!slot) {
             return;
@@ -125,7 +113,6 @@ namespace rock::count_based_ammo
                 }
                 entry.measured = true;
             }
-            // The holding or pulling hand carries the root body itself.
             if (held) {
                 entry.restSeconds = 0.0f;
                 continue;

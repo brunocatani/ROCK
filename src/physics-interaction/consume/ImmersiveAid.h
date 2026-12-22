@@ -19,10 +19,6 @@ namespace rock::immersive_aid
 {
     [[nodiscard]] Injector classify(RE::TESBoundObject* base);
 
-    // The body zones whose colliders the mesh of the loose object hand holds
-    // overlaps (bit 1 << zone; never the holding hand's own zone). available
-    // is false without a held contact mesh or ready body colliders.
-    // stopAtFirst ends at the first touched zone.
     struct HeldMeshBodyTouch
     {
         bool available = false;

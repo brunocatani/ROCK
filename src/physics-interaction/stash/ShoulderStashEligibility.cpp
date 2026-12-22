@@ -14,8 +14,6 @@ namespace rock::shoulder_stash
     namespace
     {
         constexpr std::uint8_t kFo4BookCantBeTakenFlag = 1u << 1;
-        // Vanilla loot scripts; Fallout4.esm binds the first to the caps stash
-        // tin (0003000C), BottleCapMinePlacedCaps and MoneyShotPlacedCaps.
         constexpr const char* kLootScriptTakeAll = "bobbyPinBoxSCRIPT";
         constexpr const char* kLootScriptAddItem = "DefaultAddItemOnActivate";
     }
@@ -149,8 +147,6 @@ namespace rock::shoulder_stash
         }
 
         if (baseForm->Is(RE::ENUM_FORM_ID::kACTI)) {
-            // Activators carry no playable flag; a loot activator is taken by
-            // activation, every other activator stays refused.
             if (!input.lootActivatorScript) {
                 result.reason = EligibilityReason::ActivatorBaseForm;
                 return result;

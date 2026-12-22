@@ -111,11 +111,6 @@ namespace rock::shoulder_stash
         {
             const Probe& probe = hmdKinematicProbe(input);
             if (input.hasHmdFrame && finitePoint(input.hmdPositionWorld)) {
-                /*
-                 * The speed ceiling protects against a fast hand gesture, not
-                 * player locomotion. Removing the HMD's common translation
-                 * keeps stick movement and crouching out of the measurement.
-                 */
                 return {
                     .pointGame = probePointRelativeToHmdTranslation(probe.pointGame, input.hmdPositionWorld),
                     .hmdRelative = true,
@@ -157,13 +152,6 @@ namespace rock::shoulder_stash
             return true;
         }
 
-        /*
-         * Sustained stash contact is anchored to the held body because the grab
-         * pivot can move away from the back while another point on the object
-         * remains pressed into the shoulder collider. Widening the shoulder
-         * capsule would make the gesture imprecise; reprojecting the original
-         * contact point keeps the decision tied to the actual object surface.
-         */
         void captureSustainedContactAnchor(const DetectorInput& input, const Candidate& contact, RuntimeState& runtime)
         {
             if (!contact.valid || !input.world || !validStashBodyId(contact.shoulderBodyId) ||
@@ -189,8 +177,6 @@ namespace rock::shoulder_stash
 
         [[nodiscard]] Candidate makeSustainedMissToleranceCandidate(const DetectorInput& input, RuntimeState& runtime)
         {
-            // Measured elapsed time only: an unmeasurable frame holds the
-            // miss tolerance instead of advancing it.
             runtime.sustainedMissSeconds +=
                 std::isfinite(input.deltaSeconds) && input.deltaSeconds > 0.0f ? input.deltaSeconds : 0.0f;
             if (!runtime.hasSustainedPointGame ||
@@ -275,12 +261,6 @@ namespace rock::shoulder_stash
         [[nodiscard]] BodyCandidateSearchResult findBodyColliderCandidate(const DetectorInput& input,
             const RuntimeState& runtime)
         {
-            /*
-             * Body-zone evidence is retained as a backup for shoulder stash and
-             * as the precise authority future holsters need. It no longer vetoes
-             * the HMD-relative back volume; the caller only selects this result
-             * when the HMD path has no candidate.
-             */
             BodyCandidateSearchResult result{};
             if (!input.config.useBodyZoneColliders || !input.world || !input.bodyColliders ||
                 !input.bodyColliders->hasBodies()) {
@@ -512,8 +492,6 @@ namespace rock::shoulder_stash
         runtime.source = best.source;
         runtime.shoulderBodyId = best.shoulderBodyId;
 
-        // Releasing a held object anywhere inside a stash zone stashes it,
-        // regardless of hand speed or time spent in the zone.
         decision.candidate = true;
         decision.confirmedForCommit = true;
         decision.enteredCandidate = !wasCandidate;

@@ -102,8 +102,6 @@ namespace rock::feedback_haptics
 
     std::size_t FeedbackHaptics::update(float deltaSeconds, HapticOutput* outputs, std::size_t outputCapacity) noexcept
     {
-        // Unmeasurable frames advance no envelope time: active events hold
-        // their intensity instead of progressing by a fabricated rate.
         const float delta = (std::isfinite(deltaSeconds) && deltaSeconds > 0.0f) ? deltaSeconds : 0.0f;
         std::size_t outputCount = 0;
 
@@ -149,8 +147,6 @@ namespace rock::feedback_haptics
                     output.pulseDurationSeconds =
                         std::max(output.pulseDurationSeconds, std::min(remaining, std::clamp(delta, 0.005f, 0.02f)));
                 }
-                // A long frame advances the phase once; never replay missed
-                // bursts or enqueue a tail that could vibrate after release.
                 pulse.phaseSeconds = std::fmod(pulse.phaseSeconds + delta, kArmedPulsePeriodSeconds);
             }
 

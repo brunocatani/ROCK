@@ -188,10 +188,6 @@ namespace rock::object_physics_body_set
                 native_memory::tryReadField(context.collisionObject, 0, sourceVtable) &&
                 sourceVtable == REL::Offset(collision_system_owner::kProxy).address();
             if (bodyTarget || proxySource) {
-                // A shared physics system is discovery, not ownership. Its first
-                // encountered wrapper must never own every enumerated limb.
-                // A scene proxy likewise delegates to the actual body owner;
-                // never store the proxy as that body's native collision object.
                 auto* owner = havok_runtime::getCollisionObjectFromBody(hknpWorld, bodyId);
                 RE::hknpWorld* ownerWorld = nullptr;
                 RE::hknpBodyId ownerId{ INVALID_BODY_ID };
@@ -225,14 +221,6 @@ namespace rock::object_physics_body_set
                 ++out.diagnostics.unresolvedRefBodySkips;
                 return true;
             } else {
-                /*
-                 * Weapon and multipart loose-object systems can expose body ids
-                 * that are valid under the selected scene tree but do not map
-                 * back through bhkWorld owner lookup. Keep them for activation
-                 * and lifecycle tracking, but mark the ownership as unresolved
-                 * so diagnostics and future policy do not treat rootRef as a
-                 * verified native owner.
-                 */
                 ++out.diagnostics.unresolvedRefBodiesAccepted;
             }
 
@@ -407,9 +395,7 @@ namespace rock::object_physics_body_set
 
             auto& children = niNode->GetRuntimeData().children;
             const auto firstChild = pendingNodes.size();
-            // Use the same sparse slot walk as generated weapon geometry.
-            // size() is a populated count: stopping there left native bodies
-            // active in attachment branches beyond a hole (e.g. P-Bipod).
+            // NiTArray::size() is populated count, not capacity; walk sparse slots to reach attachments past holes.
             visitWeaponChildSlots(children, [&](auto* child, auto) {
                 ObjectPhysicsBodyScanCursorEntry entry{};
                 entry.node.reset(child);
@@ -417,7 +403,6 @@ namespace rock::object_physics_body_set
                 pendingNodes.push_back(std::move(entry));
                 return true;
             });
-            // The incremental scanner pops a stack; preserve recursive order.
             std::reverse(pendingNodes.begin() + firstChild, pendingNodes.end());
         }
 
@@ -550,8 +535,6 @@ namespace rock::object_physics_body_set
             if (record && record->accepted && record->owningNode == bone &&
                 record->collisionObject == bone->collisionObject.get())
                 return record;
-            // A collision-bearing ancestor is the ownership boundary, including
-            // fixed/disabled bodies. Do not jump past it to a different limb.
             return nullptr;
         }
         return nullptr;
@@ -563,10 +546,6 @@ namespace rock::object_physics_body_set
             return nullptr;
         }
 
-        // The nearest owning ancestor wins. A model whose root carries its own
-        // body (count-based ammo, weapon receivers) also contains every child
-        // body's geometry; taking the first containing record in scan order
-        // would hand the surface to the root body instead of the part touched.
         for (auto* ancestor = ownerNode; ancestor; ancestor = ancestor->parent) {
             for (const auto& record : records) {
                 if (record.accepted && record.owningNode == ancestor) {
@@ -829,8 +808,6 @@ namespace rock::object_physics_body_set
             return result;
         }
 
-        // This scan only reads; native activation/restoration occurs after it returns.
-        // The lock (or physics-step ownership) fixes system/body membership for ID reuse.
         havok_world_lock::ScopedWorldReadLock worldReadLock(hknpWorld);
         havok_runtime::PhysicsSystemBodyScanCache systems;
         std::unordered_set<std::uint32_t> seenBodyIds;
@@ -839,7 +816,6 @@ namespace rock::object_physics_body_set
                 options.seedHitNode ? options.seedHitNode : result.rootNode, nullptr, &options, &result, &seenBodyIds };
             appendBodyRecord(seedContext, options.seedBodyId, true);
             if (grab_target::requiresNativeBodyOwnership(options.targetKind) && options.seedHitNode) {
-                // Detached systems may no longer be under the actor's current 3D.
                 scanNode(bhkWorld, hknpWorld, ref, options.seedHitNode, 0, options, result, seenBodyIds, systems);
             }
         }

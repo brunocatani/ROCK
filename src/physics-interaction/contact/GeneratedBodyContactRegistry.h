@@ -251,8 +251,6 @@ namespace rock::generated_body_contact_registry
             return classification;
         }
 
-        // Only the existing publication owner accesses ordering bookkeeping.
-        // Readers continue using atomic slots, count and the publication version.
         std::array<std::size_t, Capacity> _order{};
         std::array<std::uint32_t, Capacity> _inputBodyIds{};
         std::size_t _orderedInputCount = 0;
