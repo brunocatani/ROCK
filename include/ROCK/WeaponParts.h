@@ -1,10 +1,7 @@
 #pragma once
 #include "Abi.h"
 
-// Weapon parts of the equipped weapons, addressed by weapon slot: contacts,
-// evidence, part targets and drives, grip state, poses, sources, collision
-// suppression, grab points, authored state for loose weapon items, and the
-// models loose item references show (2.1).
+// See docs/api/WeaponParts.md.
 #pragma pack(push, 8)
 namespace rock::api::weaponparts {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::WeaponParts;
@@ -20,13 +17,8 @@ namespace rock::api::weaponparts {
     inline constexpr std::uint32_t kMaxCollisionSources = 16;
     inline constexpr std::uint32_t kMaxGrabPoints = 32;
     inline constexpr std::uint32_t kMaxItemParts = 96;
-    // 2.1. Entries one owner's setLooseItemModels accepts.
     inline constexpr std::uint32_t kMaxLooseItemModels = 32768;
     inline constexpr std::uint32_t kNoBody = 0x7FFF'FFFF;
-
-    // ------------------------------------------------------------------
-    // Part vocabulary
-    // ------------------------------------------------------------------
 
     enum class PartKind : std::uint32_t
     {
@@ -82,10 +74,6 @@ namespace rock::api::weaponparts {
         AttachmentEvidence = 3,
     };
 
-    // ------------------------------------------------------------------
-    // Contacts and evidence
-    // ------------------------------------------------------------------
-
     struct ContactQuery
     {
         std::uint32_t size{ sizeof(ContactQuery) };
@@ -95,8 +83,6 @@ namespace rock::api::weaponparts {
         std::uint32_t flags{ 0 };
     };
 
-    // The weapon part nearest the query point. Keys are opaque source keys of
-    // the weapon generation.
     struct ContactResult
     {
         std::uint32_t size{ sizeof(ContactResult) };
@@ -115,7 +101,6 @@ namespace rock::api::weaponparts {
         float probeDistanceGame{ 0.0f };
     };
 
-    // One generated collider and how ROCK classified its part.
     struct EvidenceDetail
     {
         std::uint32_t size{ sizeof(EvidenceDetail) };
@@ -138,10 +123,6 @@ namespace rock::api::weaponparts {
         char sourceName[64]{};
     };
 
-    // ------------------------------------------------------------------
-    // Part targets and drives
-    // ------------------------------------------------------------------
-
     enum class GrabMode : std::uint32_t
     {
         None = 0,
@@ -163,7 +144,6 @@ namespace rock::api::weaponparts {
         NonExclusive = 1u << 8,
     };
 
-    // Selects which parts the owner's group may grab, and how.
     struct Target
     {
         std::uint32_t size{ sizeof(Target) };
@@ -189,7 +169,6 @@ namespace rock::api::weaponparts {
         SourceParentLocal = 1,
     };
 
-    // Poses one part source for 1..kMaxDriveLeaseFrames frames.
     struct DriveTarget
     {
         std::uint32_t size{ sizeof(DriveTarget) };
@@ -221,7 +200,6 @@ namespace rock::api::weaponparts {
         char sourceName[64]{};
     };
 
-    // Which owner's target wins for the queried part.
     struct ResolutionResult
     {
         std::uint32_t size{ sizeof(ResolutionResult) };
@@ -264,10 +242,6 @@ namespace rock::api::weaponparts {
         char sourceName[64]{};
     };
 
-    // ------------------------------------------------------------------
-    // Grip state and poses
-    // ------------------------------------------------------------------
-
     enum class GripKind : std::uint32_t
     {
         None = 0,
@@ -284,7 +258,6 @@ namespace rock::api::weaponparts {
         PartSourceLocal = 1,
     };
 
-    // What one hand grips on which weapon slot's part.
     struct GripState
     {
         std::uint32_t size{ sizeof(GripState) };
@@ -342,11 +315,6 @@ namespace rock::api::weaponparts {
         char sourceName[64]{};
     };
 
-    // ------------------------------------------------------------------
-    // Sources
-    // ------------------------------------------------------------------
-
-    // One node of the weapon model. parentKey 0 is the weapon root.
     struct Source
     {
         std::uint32_t size{ sizeof(Source) };
@@ -373,18 +341,6 @@ namespace rock::api::weaponparts {
         Transform world{};
     };
 
-    // ------------------------------------------------------------------
-    // Collision suppression
-    // ------------------------------------------------------------------
-
-    /*
-     * Stops the weapon's generated bodies whose source is one of sourceKeys,
-     * or a descendant, from colliding. Visibility, transforms and body
-     * existence are unchanged. One owner per weapon; the owner's whole
-     * selection is replaced atomically. 1..kMaxCollisionSources sources, lease
-     * 1..2 frames, sample at most one frame old. Clear, expiry, owner,
-     * generation or weapon loss restores the bodies. Renew each frame.
-     */
     struct CollisionSuppression
     {
         std::uint32_t size{ sizeof(CollisionSuppression) };
@@ -396,20 +352,7 @@ namespace rock::api::weaponparts {
         std::uint64_t sourceKeys[kMaxCollisionSources]{};
     };
 
-    // ------------------------------------------------------------------
-    // Grab points
-    // ------------------------------------------------------------------
-
-    /*
-     * A point in a part source where a hand may take an AttachOnly target of
-     * the owner's group. The palm or the index, middle or pinky finger probes
-     * select the nearest point within both its radius and the hand-probe
-     * radius; the hand seats at the nearest collider surface of the group's
-     * part within the radius, using the currently driven pose, keeping the
-     * approaching hand rotation, and the relation follows the moving part.
-     * No matching surface means no acquisition. Configured groups never
-     * acquire through whole-part surfaces. handMask: left 1, right 2.
-     */
+    // handMask: left = 1, right = 2.
     struct GrabPoint
     {
         std::uint32_t size{ sizeof(GrabPoint) };
@@ -423,12 +366,6 @@ namespace rock::api::weaponparts {
         Point3 pointInSource{};
     };
 
-    // ------------------------------------------------------------------
-    // Loose weapon item state
-    // ------------------------------------------------------------------
-
-    // Exact native item identity: weapon form, plus the inventory owner and
-    // ExtraUniqueID, or the dropped reference and 0.
     struct ItemKey
     {
         std::uint32_t weapon{ 0 };
@@ -437,8 +374,6 @@ namespace rock::api::weaponparts {
         bool operator==(const ItemKey&) const = default;
     };
 
-    // path is relative to the model's Weapon node; local is the parent-local
-    // transform. hidden applies to the subtree and its generated collision.
     struct ItemPart
     {
         char path[256]{};
@@ -454,12 +389,6 @@ namespace rock::api::weaponparts {
         ItemPart parts[kMaxItemParts]{};
     };
 
-    /*
-     * 2.1. Every loose reference of baseFormId (a misc item, such as the loose
-     * mod an object mod becomes when it is taken off) shows the model of the
-     * object mod modelFormId in place of its own geometry, centred on the
-     * reference, and collides with hulls ROCK generates from that model.
-     */
     struct LooseItemModel
     {
         std::uint32_t size{ sizeof(LooseItemModel) };
@@ -468,64 +397,41 @@ namespace rock::api::weaponparts {
         std::uint32_t modelFormId{ 0 };
     };
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1, Write = 2 };
     inline constexpr std::uint32_t kSupportedPermissions = 3;
 
-    /*
-     * Per-weapon calls take weaponSlot < kMaxWeaponSlots (InvalidArgument
-     * otherwise). A slot ROCK does not publish yet returns TargetUnavailable;
-     * clearing it is a no-op. Slot 1 serves copyEvidenceDetails, copySources,
-     * querySourcePose and source-parent-local drives by source key of the bones
-     * its animation graph writes; a source pose of a driven bone reports what
-     * the graph evaluated, before the drive. Copy calls report the total in
-     * outCount and copy min(capacity, total). Game thread unless noted.
-     */
+    // Game thread unless noted.
     struct Api
     {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Read.
         Status(ROCK_CALL* queryContact)(OwnerToken owner, std::uint32_t weaponSlot, const ContactQuery* query, ContactResult* outResult) noexcept;
         Status(ROCK_CALL* copyEvidenceDetails)(OwnerToken owner, std::uint32_t weaponSlot, EvidenceDetail* outDetails, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* copyEvidencePoints)(OwnerToken owner, std::uint32_t weaponSlot, std::uint32_t bodyId, Point3* outPoints, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
-        // Write. Replaces the owner's whole selection on the slot.
         Status(ROCK_CALL* setPartTargets)(OwnerToken owner, std::uint32_t weaponSlot, const Target* targets, std::uint32_t count) noexcept;
         Status(ROCK_CALL* clearPartTargets)(OwnerToken owner, std::uint32_t weaponSlot) noexcept;
         Status(ROCK_CALL* setDriveTargets)(OwnerToken owner, std::uint32_t weaponSlot, const DriveTarget* targets, std::uint32_t count) noexcept;
         Status(ROCK_CALL* clearDriveTargets)(OwnerToken owner, std::uint32_t weaponSlot) noexcept;
-        // Read, any thread. The latest published grip of a hand.
+        // Any thread.
         Status(ROCK_CALL* getGripState)(OwnerToken owner, Hand hand, GripState* outState) noexcept;
-        // Read.
         Status(ROCK_CALL* queryTargetResolution)(OwnerToken owner, std::uint32_t weaponSlot, const ResolutionQuery* query, ResolutionResult* outResult) noexcept;
         Status(ROCK_CALL* copyPartPoses)(OwnerToken owner, std::uint32_t weaponSlot, PartPose* outPoses, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* copyDriveResults)(OwnerToken owner, std::uint32_t weaponSlot, DriveResult* outResults, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* copySources)(OwnerToken owner, std::uint32_t weaponSlot, std::uint64_t weaponGenerationKey, Source* outSources, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* querySourcePose)(OwnerToken owner, std::uint32_t weaponSlot, std::uint64_t weaponGenerationKey, std::uint64_t sourceKey, SourcePose* outPose) noexcept;
         Status(ROCK_CALL* querySourcePath)(OwnerToken owner, std::uint32_t weaponSlot, std::uint64_t weaponGenerationKey, std::uint64_t sourceKey, std::uint64_t* outParentKey, std::uint32_t* outChildIndex) noexcept;
-        // Write.
         Status(ROCK_CALL* setCollisionSuppression)(OwnerToken owner, std::uint32_t weaponSlot, const CollisionSuppression* request) noexcept;
         Status(ROCK_CALL* clearCollisionSuppression)(OwnerToken owner, std::uint32_t weaponSlot) noexcept;
-        // Write. Register the AttachOnly targets first; 1..kMaxGrabPoints,
-        // ids unique within a group, replaced atomically. A grip in progress
-        // keeps its baseline.
         Status(ROCK_CALL* setGrabPoints)(OwnerToken owner, std::uint32_t weaponSlot, const GrabPoint* points, std::uint32_t count) noexcept;
         Status(ROCK_CALL* clearGrabPoints)(OwnerToken owner, std::uint32_t weaponSlot) noexcept;
-        // Write, any thread (also native serialization callbacks). A state
-        // stays until moved, removed (move to owner 0), cleared or its owner
-        // is lost; republish after a load.
+        // Any thread.
         Status(ROCK_CALL* setItemState)(OwnerToken owner, const ItemKey* key, const ItemState* state) noexcept;
         Status(ROCK_CALL* moveItemState)(OwnerToken owner, const ItemKey* from, const ItemKey* to) noexcept;
         Status(ROCK_CALL* clearItemStates)(OwnerToken owner) noexcept;
         // Any thread.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
-        // 2.1. Write, any thread (also native serialization callbacks, so a
-        // load registers them before its cells load). Replaces the owner's loose item models
-        // (count 0 clears). A base another owner registered: OwnerConflict; a
-        // base listed twice: InvalidArgument; a base that is not a misc item
-        // or a model that is not an object mod with a model: TargetInvalid.
-        // References already in the world change at their next model load.
+        // Any thread.
         Status(ROCK_CALL* setLooseItemModels)(OwnerToken owner, const LooseItemModel* models, std::uint32_t count) noexcept;
         Status(ROCK_CALL* clearLooseItemModels)(OwnerToken owner) noexcept;
     };

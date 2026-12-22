@@ -4,8 +4,6 @@
 #include <cstring>
 
 namespace rock::api {
-    // Consumer-side helper only. It is not part of the DLL ABI and imports no
-    // feature tables beyond Core. Pass the query export resolved from ROCK.dll.
     class Client {
         QueryInterfaceV1 _query{};
         const core::Api* _core{};
@@ -14,8 +12,6 @@ namespace rock::api {
         Client()=default;
         Client(const Client&)=delete;
         Client& operator=(const Client&)=delete;
-        // Close on the game thread before destroying callback userdata. Plugin
-        // DLL unload with live callbacks is outside this process-lifetime API.
         Status connect(QueryInterfaceV1 query,const char* name) noexcept {
             if (_owner) return Status::Busy;
             if (!query || !name) return Status::InvalidArgument;

@@ -6,18 +6,7 @@
 
 namespace rock::transform_math
 {
-    /*
-     * Shared transform convention:
-     * ROCK keeps grab and collision frames as NiTransform relationships. FO4VR's
-     * compose helper at 0x1401A8D60 confirms that child-local vectors are applied
-     * through the stored Ni basis as Transpose()*v. Centralizing that here
-     * prevents hand grabs, debug markers, two-handed grip, and mesh weapon
-     * bodies from drifting back into the older row-vector/wand math.
-     *
-     * Intermediate arithmetic intentionally promotes to double before writing
-     * back to Ni's float storage, preserving the established native transform
-     * convention without changing engine types.
-     */
+    // FO4VR NiTransform stores local axes in matrix rows (applied as Transpose()*v, 0x1401A8D60).
 
     namespace detail
     {
@@ -109,11 +98,6 @@ namespace rock::transform_math
         return result;
     }
 
-    /*
-     * Largest deviation of a stored rotation from an orthonormal basis: the
-     * worst |row.row - 1| or |row_i.row_j| over its rows. Scene bone worlds
-     * drift ~1e-4 from orthonormal after long float chains.
-     */
     template <class Matrix>
     inline double storedRotationOrthonormalityError(const Matrix& matrix)
     {
@@ -130,13 +114,6 @@ namespace rock::transform_math
         return worst;
     }
 
-    /*
-     * Gram-Schmidt on the stored rows in double precision, keeping the
-     * input's handedness. Required before any transform is inverted as a
-     * transpose or fed back through a renderer: a basis with scale drift
-     * does not cancel against its transpose, and a product that returns
-     * one frame later as an input squares the drift every frame.
-     */
     template <class Matrix>
     inline Matrix orthonormalizeStoredRotation(const Matrix& matrix)
     {
@@ -323,10 +300,7 @@ namespace rock::transform_math
         return result;
     }
 
-    // Native reference Euler radians reconstruct the stored matrix as Rz*Ry*Rx.
-    // The XYZ extractor above gives a different pose for combined rotations.
-    // Confirmed against equipped-drop request/loose-root telemetry; keep this
-    // conversion at the reference-spawn boundary, outside Ni/body composition.
+    // Native reference Euler reconstructs as Rz*Ry*Rx (differs from matrixToEulerRadians).
     template <class Matrix, class Vector>
     inline Vector matrixToReferenceEulerRadians(const Matrix& matrix)
     {
@@ -340,21 +314,11 @@ namespace rock::transform_math
                 pitch,
                 std::atan2(static_cast<double>(matrix.entry[1][0]), static_cast<double>(matrix.entry[0][0])));
         }
-        // At either vertical pole, choose zero roll and retain the combined
-        // yaw/roll orientation. atan2 avoids asin losing near-pole precision.
         return detail::makeVector<Vector>(0.0, pitch,
             std::atan2(-static_cast<double>(matrix.entry[0][1]), static_cast<double>(matrix.entry[1][1])));
     }
 
-    /*
-     * FO4VR hknp BODY slots store the three local axes as 4-float blocks:
-     * [0,1,2], [4,5,6], [8,9,10]. ROCK's grab-space NiTransform helpers also
-     * store local axes as rows, because localVectorToWorld applies x*row0 +
-     * y*row1 + z*row2. BODY readback and deferred BODY writes must therefore
-     * copy those axis blocks directly. The older column transpose helpers below
-     * remain available for native helpers that intentionally build a column-axis
-     * NiMatrix before passing it across the hkTransform boundary.
-     */
+    // hknp BODY slots store local axes as 4-float blocks [0..2], [4..6], [8..10], matching Ni stored rows.
     template <class Matrix>
     inline Matrix hknpBodyColumnsToNiStoredAxes(const float* bodyFloats)
     {
@@ -397,8 +361,6 @@ namespace rock::transform_math
         return result;
     }
 
-    // Transpose between ROCK stored rows and native helpers that deliberately
-    // use NiMatrix columns as physical axes before building an hkTransformf.
     template <class Matrix>
     inline Matrix niRowsToHavokColumns(const Matrix& matrix)
     {

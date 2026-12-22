@@ -1,6 +1,7 @@
 #pragma once
 #include "Abi.h"
 
+// See docs/api/Touch.md.
 #pragma pack(push, 8)
 namespace rock::api::touch {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::Touch;
@@ -10,13 +11,6 @@ namespace rock::api::touch {
     inline constexpr std::uint32_t kMaxScopes = 64;
     inline constexpr std::uint32_t kMaxLeaseFrames = 120;
 
-    /*
-     * A touch-grab target turns a body or surface into something a hand can
-     * hold instead of a loose-object grab. Limited mechanisms name one live
-     * dynamic or keyframed body. FixedAnchor may instead match a bounded
-     * collision layer/motion mask without changing that body's motion type;
-     * this is the hand-to-surface latch primitive climbing consumers use.
-     */
     enum class TouchGrabKind : std::uint32_t
     {
         FixedAnchor = 0,
@@ -35,14 +29,8 @@ namespace rock::api::touch {
         MatchStaticMotion = 1u << 5,
         MatchKeyframedMotion = 1u << 6,
         MatchDynamicMotion = 1u << 7,
-        // Wildcard FixedAnchor only. Considered after explicit bodies, native
-        // authored points, close objects and ordinary wildcard registrations.
         FallbackOnly = 1u << 8,
-        // Exclude native power-armor furniture and power-armor actors.
         ExcludePowerArmor = 1u << 9,
-        // Wildcard FixedAnchor only. A grip that is already held latches the
-        // moment that hand touches a matching surface; without this flag a
-        // target is taken only on the grip press.
         AcquireWhileGripHeld = 1u << 10,
     };
 
@@ -98,8 +86,6 @@ namespace rock::api::touch {
         Left = 1u << 1,
     };
 
-    // The generations must match the current publication; leaseFrames is
-    // 1..kMaxLeaseFrames and the target expires unless set again.
     struct TouchGrabTarget
     {
         std::uint32_t size{ sizeof(TouchGrabTarget) };
@@ -123,7 +109,6 @@ namespace rock::api::touch {
         float currentCoordinate{ 0.0f };
     };
 
-    // sequence increases on every change of this target's state.
     struct TouchGrabState
     {
         std::uint32_t size{ sizeof(TouchGrabState) };
@@ -158,18 +143,6 @@ namespace rock::api::touch {
         Attached = 4,
     };
 
-    /*
-     * One lease per physical hand; a competing owner is rejected. Refresh it
-     * every frame (leaseFrames 1..3), with sample taken from the current
-     * publication. Indicator shows ROCK's authored marker at contactWorldGame.
-     * ReserveGrab consumes new ROCK grabs before static/climbing acquisition;
-     * it does not revoke an existing object or climbing hold. Attached
-     * requires ReserveGrab and suppresses only the owned dynamic hand's
-     * simulation pairs against world-surface layers; the other hand, actors,
-     * tools and queries are unaffected. Clear, expiry, owner loss and
-     * generation or lifecycle loss remove the lease. The caller owns reach and
-     * occupancy checks, the grip pose and the mechanism's movement.
-     */
     struct AuthoredHand
     {
         std::uint32_t size{ sizeof(AuthoredHand) };
@@ -182,25 +155,22 @@ namespace rock::api::touch {
         Point3 contactWorldGame{};
     };
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1, Write = 2 };
     inline constexpr std::uint32_t kSupportedPermissions = 3;
 
+    // Game thread unless noted.
     struct Api
     {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Game thread. Replaces the scope's targets (Write).
         Status(ROCK_CALL* setTouchGrabTargetsForScope)(OwnerToken owner, std::uint64_t scopeToken, const TouchGrabTarget* targets, std::uint32_t targetCount) noexcept;
         Status(ROCK_CALL* clearTouchGrabTargetsForScope)(OwnerToken owner, std::uint64_t scopeToken) noexcept;
-        // Game thread (Read). Writes up to maxStates states and the count copied.
         Status(ROCK_CALL* copyTouchGrabStatesForScope)(OwnerToken owner, std::uint64_t scopeToken, TouchGrabState* outStates, std::uint32_t maxStates, std::uint32_t* outStateCount) noexcept;
         Status(ROCK_CALL* requestTouchGrabYield)(OwnerToken owner, std::uint64_t scopeToken, std::uint64_t targetId, std::uint32_t targetGeneration) noexcept;
-        // Game thread, including BeforeRock (Write).
         Status(ROCK_CALL* setAuthoredHand)(OwnerToken owner, const AuthoredHand* request) noexcept;
         Status(ROCK_CALL* clearAuthoredHand)(OwnerToken owner, Hand hand) noexcept;
-        // Any thread. Identity of the current publication.
+        // Any thread.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
     };
 }

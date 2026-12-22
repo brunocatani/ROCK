@@ -1,6 +1,7 @@
 #pragma once
 #include "Abi.h"
 
+// See docs/api/PlayerController.md.
 #pragma pack(push, 8)
 namespace rock::api::playercontroller {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::PlayerController;
@@ -22,8 +23,7 @@ namespace rock::api::playercontroller {
         Supported = 2,
     };
 
-    // Bits 7 (penetration checked) and 8 (penetrating) are retired; never
-    // reuse them.
+    // Bits 7 and 8 retired; never reuse.
     enum class PlayerControllerStateFlag : std::uint32_t
     {
         None = 0,
@@ -38,8 +38,6 @@ namespace rock::api::playercontroller {
         RigidBody = 1u << 10,
     };
 
-    // The generations must match the current publication (read them from a
-    // state's sample); a stale request is refused with GenerationMismatch.
     struct PlayerControllerJumpRequest
     {
         std::uint32_t size{ sizeof(PlayerControllerJumpRequest) };
@@ -50,7 +48,6 @@ namespace rock::api::playercontroller {
         std::uint32_t providerGeneration{ 0 };
     };
 
-    // The player's native character controller, in game units.
     struct PlayerControllerState
     {
         std::uint32_t size{ sizeof(PlayerControllerState) };
@@ -66,20 +63,18 @@ namespace rock::api::playercontroller {
         float heightGame{ 0.0f };
     };
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1, Write = 2 };
     inline constexpr std::uint32_t kSupportedPermissions = 3;
 
+    // Game thread unless noted.
     struct Api
     {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Game thread, Read.
         Status(ROCK_CALL* getPlayerControllerState)(OwnerToken owner, PlayerControllerState* outState) noexcept;
-        // Game thread, Write. Height in (0, kMaxNativeJumpHeightGame].
         Status(ROCK_CALL* requestPlayerControllerJump)(OwnerToken owner, const PlayerControllerJumpRequest* request) noexcept;
-        // Any thread. Identity of the current publication.
+        // Any thread.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
     };
 }

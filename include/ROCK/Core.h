@@ -1,6 +1,7 @@
 #pragma once
 #include "Abi.h"
 
+// See docs/api/Core.md.
 #pragma pack(push, 8)
 namespace rock::api::core {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::Core;
@@ -43,7 +44,6 @@ namespace rock::api::core {
         Shutdown = 15,
     };
 
-    // modName: nonempty UTF-8, NUL-terminated within the array.
     struct Registration
     {
         std::uint32_t size{ sizeof(Registration) };
@@ -59,9 +59,6 @@ namespace rock::api::core {
         std::uint32_t providerGeneration{ 0 };
     };
 
-    // ROCK's lifecycle state for one publication. The readiness fields are the
-    // provider's own view this frame; lifecycleFlags (LifecycleFlag) is the
-    // lifecycle state machine, which can lag them during transitions.
     struct Snapshot
     {
         std::uint32_t size{ sizeof(Snapshot) };
@@ -77,13 +74,8 @@ namespace rock::api::core {
         float deltaSeconds{ 0.0f };
     };
 
-    // Game thread, once per ROCK publication. The snapshot is borrowed for the
-    // call. Unregister stops future calls but does not wait for one already
-    // started; callback and userData must stay valid through it. A faulting
-    // callback revokes everything its owner holds.
     using FrameCallback = void(ROCK_CALL*)(const Snapshot*, void*);
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1, Callbacks = 4 };
     inline constexpr std::uint32_t kSupportedPermissions = 5;
 
@@ -92,23 +84,18 @@ namespace rock::api::core {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Any thread (Read). outValue stays valid for the process lifetime.
+        // Any thread.
         Status(ROCK_CALL* getModVersion)(OwnerToken owner, const char** outValue) noexcept;
         Status(ROCK_CALL* isProviderReady)(OwnerToken owner, std::uint32_t* outValue) noexcept;
-        // Any thread (Read). The latest publication's lifecycle state.
         Status(ROCK_CALL* getSnapshot)(OwnerToken owner, Snapshot* outSnapshot) noexcept;
-        // Any thread outside a ROCK callback. One owner per mod name; a name
-        // already registered is refused with OwnerConflict.
+        // Any thread outside a ROCK callback.
         Status(ROCK_CALL* registerConsumer)(const Registration* registration, Owner* outOwner) noexcept;
-        // Game thread. Releases every resource and callback of the owner.
+        // Game thread.
         Status(ROCK_CALL* unregisterConsumer)(OwnerToken owner) noexcept;
-        // Game thread (Callbacks).
         Status(ROCK_CALL* registerFrameCallback)(OwnerToken owner, FrameCallback callback, void* userData, std::uint64_t* outCallbackToken) noexcept;
         Status(ROCK_CALL* unregisterFrameCallback)(OwnerToken owner, std::uint64_t callbackToken) noexcept;
-        // Binds an interface major discovered through ROCKAPI_QueryInterfaceV1
-        // to the owner with the requested permission bits.
         Status(ROCK_CALL* bindInterface)(OwnerToken owner, InterfaceId interfaceId, std::uint32_t exactMajor, std::uint32_t permissions) noexcept;
-        // Any thread. Identity of the current publication.
+        // Any thread.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
     };
 }

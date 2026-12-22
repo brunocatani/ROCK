@@ -4,7 +4,6 @@
 #include <type_traits>
 #define ROCK_CALL __cdecl
 
-// Frozen common value vocabulary. Feature records belong to their own headers.
 #pragma pack(push, 8)
 namespace rock::api {
     enum class Hand : std::uint32_t
@@ -14,9 +13,6 @@ namespace rock::api {
         Left = 2,
     };
 
-    // A weapon slot is the native equipment index: 0 is the first equipped
-    // weapon, 1 the second. Which hand fires or supports a weapon is data in
-    // its slot's state, never implied by the slot.
     inline constexpr std::uint32_t kMaxWeaponSlots = 2;
 
     enum class Status : std::uint32_t
@@ -40,8 +36,6 @@ namespace rock::api {
         RequestNotFound = 16,
         WrongThread = 17,
         AlreadyCommitted = 18,
-        // The player has turned off the ROCK feature the request needs.
-        // Nothing was queued; do it the game's own way.
         FeatureDisabled = 19,
         UnknownInterface = 100,
         UnsupportedMajor = 101,
@@ -84,13 +78,11 @@ namespace rock::api {
     };
 
     using OwnerToken = std::uint64_t;
+    // 10, 12, 13 retired; never reuse.
     enum class InterfaceId : std::uint32_t {
         Core=1, Hands=2, Collision=3, Grab=4, Touch=5, Weapon=6,
         WeaponParts=7, Animation=8, Input=9,
-        // 10 (References) is retired: its queries are part of Grab. Never reuse.
         References=10,
-        // 12 (Diagnostics) is retired: other mods draw through RPS UI Framework. Never reuse.
-        // 13 (Configuration) is retired: ROCK's settings are edited in Mods Config FO4 VR. Never reuse.
         PlayerController=11, Diagnostics=12, Configuration=13, NativeInteraction=14, Storage=15
     };
     struct ReferenceKey {

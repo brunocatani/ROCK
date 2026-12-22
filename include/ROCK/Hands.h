@@ -1,6 +1,7 @@
 #pragma once
 #include "Abi.h"
 
+// See docs/api/Hands.md.
 #pragma pack(push, 8)
 namespace rock::api::hands {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::Hands;
@@ -8,8 +9,7 @@ namespace rock::api::hands {
     inline constexpr std::uint32_t kMinor = 0;
     inline constexpr std::uint32_t kFingerLocalTransformCount = 15;
 
-    // Bits 2 (primary role), 3 (offhand role) and 4 (scene node) are retired;
-    // never reuse them.
+    // Bits 2, 3, and 4 retired; never reuse.
     enum class HandFrameFlag : std::uint32_t
     {
         None = 0,
@@ -28,9 +28,6 @@ namespace rock::api::hands {
         RootFlattenedReadback = 1u << 3,
     };
 
-    // One hand's world transform. getHandFrame copies ROCK's control
-    // publication; getPresentedHandFrame copies the last completed
-    // presentation joined to the control publication captured with it.
     struct HandFrame
     {
         std::uint32_t size{ sizeof(HandFrame) };
@@ -41,9 +38,6 @@ namespace rock::api::hands {
         Sample sample{};
     };
 
-    // The rendered wrist and the 15 finger joints (thumb, index, middle, ring,
-    // pinky; three joints each), each local to its parent joint. Bit N of
-    // fingerLocalTransformMask marks fingerLocalTransforms[N] as captured.
     struct PresentedHandPose
     {
         std::uint32_t size{ sizeof(PresentedHandPose) };
@@ -79,9 +73,6 @@ namespace rock::api::hands {
 
     inline constexpr std::uint32_t kNoWeaponSlot = 0xFFFFFFFFu;
 
-    // A hand's grip on an equipped weapon. Firing: that weapon's firing grip.
-    // Support: any other grip of that weapon (its support grip or another
-    // part grip). None: no equipped-weapon grip.
     enum class HandRole : std::uint32_t
     {
         None = 0,
@@ -91,14 +82,10 @@ namespace rock::api::hands {
 
     struct HandWeaponRole
     {
-        // The weapon slot whose grip the hand holds; kNoWeaponSlot for None.
         std::uint32_t weaponSlot{ kNoWeaponSlot };
         HandRole role{ HandRole::None };
     };
 
-    // What each physical hand holds of the equipped weapons in this
-    // publication. A hand holds at most one grip of one weapon. Roles follow
-    // grip transfers; they are not the player's configured default hand.
     struct Roles
     {
         std::uint32_t size{ sizeof(Roles) };
@@ -108,27 +95,22 @@ namespace rock::api::hands {
         HandWeaponRole left{};
     };
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1 };
     inline constexpr std::uint32_t kSupportedPermissions = 1;
 
+    // Any thread unless noted.
     struct Api
     {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Any thread. Copied control publication; check flags and sample.
         Status(ROCK_CALL* getHandFrame)(OwnerToken owner, Hand hand, HandFrame* outFrame) noexcept;
-        // Game thread. Last completed presentation with its own frame and
-        // generations. Early phases may return the preceding frame; before the
-        // first completed capture the result is NotReady.
+        // Game thread.
         Status(ROCK_CALL* getPresentedHandFrame)(OwnerToken owner, Hand hand, HandFrame* outFrame) noexcept;
+        // Game thread.
         Status(ROCK_CALL* getPresentedHandPose)(OwnerToken owner, Hand hand, PresentedHandPose* outPose) noexcept;
-        // Any thread. Copied control publication.
         Status(ROCK_CALL* getHeadPose)(OwnerToken owner, HeadPose* outPose) noexcept;
         Status(ROCK_CALL* getRoles)(OwnerToken owner, Roles* outRoles) noexcept;
-        // Any thread. Identity of the current publication; compare it with a
-        // record's sample before combining readbacks.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
     };
 }

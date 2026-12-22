@@ -1,6 +1,7 @@
 #pragma once
 #include "Abi.h"
 
+// See docs/api/Collision.md.
 #pragma pack(push, 8)
 namespace rock::api::collision {
     inline constexpr InterfaceId kInterfaceId = InterfaceId::Collision;
@@ -40,12 +41,10 @@ namespace rock::api::collision {
         RightForearmUpper = 13,
         RightForearmLower = 14,
         RightHand = 15,
-        // 16-23 were the retired leg and foot zones; never reuse them.
+        // 16-23 retired; never reuse.
     };
 
-    // 5 (External) is retired with external body registration; 1 (Hand) and
-    // 4 (Body) are retired because body colliders never touch hands or each
-    // other. Never reuse them.
+    // 1, 4, 5 retired; never reuse.
     enum class BodyContactTargetKind : std::uint32_t
     {
         Unknown = 0,
@@ -56,10 +55,6 @@ namespace rock::api::collision {
         Actor = 8,
         QueryOnly = 9,
     };
-
-    // ------------------------------------------------------------------
-    // Hand and body contacts
-    // ------------------------------------------------------------------
 
     enum class SemanticHandContactFlag : std::uint32_t
     {
@@ -79,8 +74,6 @@ namespace rock::api::collision {
         End = 3,
     };
 
-    // One hand collider's contact: role, finger and segment name the part of
-    // the hand that touched.
     struct SemanticHandContact
     {
         std::uint32_t size{ sizeof(SemanticHandContact) };
@@ -102,7 +95,6 @@ namespace rock::api::collision {
         std::uint32_t collisionGeneration{ 0 };
     };
 
-    // A contact of one of the player's body colliders.
     struct BodyContact
     {
         std::uint32_t size{ sizeof(BodyContact) };
@@ -121,10 +113,6 @@ namespace rock::api::collision {
         std::uint32_t hasContactPointGame{ 0 };
         Point3 contactPointGame{};
     };
-
-    // ------------------------------------------------------------------
-    // Player colliders
-    // ------------------------------------------------------------------
 
     enum class PlayerColliderKind : std::uint32_t
     {
@@ -205,10 +193,6 @@ namespace rock::api::collision {
         std::uint32_t filterKnownBodyCount{ 0 };
     };
 
-    // ------------------------------------------------------------------
-    // World raycast
-    // ------------------------------------------------------------------
-
     enum class WorldRaycastResultFlag : std::uint32_t
     {
         None = 0,
@@ -216,19 +200,12 @@ namespace rock::api::collision {
         NormalValid = 1u << 1,
     };
 
-    // What a world raycast can hit.
     enum class WorldRaycastFilter : std::uint32_t
     {
-        // The item-picking ray: world geometry, objects and actor bodies.
         Selection = 0,
-        // Visible solid surfaces only (static and animated world geometry,
-        // terrain, trees, clutter, props, debris, glass); never actors,
-        // weapons, projectiles, triggers or invisible collision. For things
-        // that land on the scene, such as blood. Costs a small sweep.
         Surfaces = 1,
     };
 
-    // Nonzero generation fields guard the request.
     struct WorldRaycastRequest
     {
         std::uint32_t size{ sizeof(WorldRaycastRequest) };
@@ -242,9 +219,6 @@ namespace rock::api::collision {
         WorldRaycastFilter filter{ WorldRaycastFilter::Selection };
     };
 
-    // frameIndex and the generations are those at the time of the cast.
-    // hitLayer is the Fallout 4 collision layer of the hit body for the
-    // Surfaces filter; 0 without a hit and for Selection.
     struct WorldRaycastResult
     {
         std::uint32_t size{ sizeof(WorldRaycastResult) };
@@ -262,24 +236,10 @@ namespace rock::api::collision {
         std::uint32_t hitLayer{ 0 };
     };
 
-    // ------------------------------------------------------------------
-    // Surface triangles (2.1)
-    // ------------------------------------------------------------------
-
     inline constexpr float kMaxSurfaceTriangleRadiusGame = 128.0f;
     inline constexpr std::uint32_t kMaxSurfaceTriangles = 512;
     inline constexpr std::uint32_t kMaxSurfaceTriangleQueriesPerOwnerPerFrame = 2;
 
-    /*
-     * 2.1. The collision triangles of the surfaces queryWorldRaycast's Surfaces
-     * filter can hit (visible solid world geometry, terrain, clutter; never
-     * actors, weapons, projectiles, triggers or invisible collision) within
-     * radiusGame of centreGame, in game units, as they lie this frame. For
-     * code that tests many short paths against the scene, such as flying blood,
-     * with one query instead of a raycast per path per frame. Convex bodies
-     * are their hulls, without the rounding of their convex radius. Nonzero
-     * generation fields guard the request.
-     */
     struct SurfaceTrianglesRequest
     {
         std::uint32_t size{ sizeof(SurfaceTrianglesRequest) };
@@ -291,8 +251,7 @@ namespace rock::api::collision {
         std::uint32_t providerGeneration{ 0 };
     };
 
-    // a, b, c wind counter-clockwise seen from the side normalGame faces.
-    // layer is the Fallout 4 collision layer of the body it belongs to.
+    // Winding is CCW seen from normalGame.
     struct SurfaceTriangle
     {
         Point3 aGame{};
@@ -305,11 +264,9 @@ namespace rock::api::collision {
 
     enum class SurfaceTrianglesFlag : std::uint32_t
     {
-        // More triangles lay in the sphere than capacity or ROCK's own limit.
         Truncated = 1u << 0,
     };
 
-    // frameIndex and the generations are those at the time of the query.
     struct SurfaceTrianglesResult
     {
         std::uint32_t size{ sizeof(SurfaceTrianglesResult) };
@@ -323,11 +280,6 @@ namespace rock::api::collision {
         std::uint32_t reserved{ 0 };
     };
 
-    // ------------------------------------------------------------------
-    // Environment
-    // ------------------------------------------------------------------
-
-    // The generated bodies of one weapon slot (bodyCount 0 without one).
     struct WeaponBodies
     {
         std::uint64_t weaponGenerationKey{ 0 };
@@ -335,9 +287,6 @@ namespace rock::api::collision {
         std::uint32_t bodyIds[8]{};
     };
 
-    // Physics scale and each weapon slot's generated bodies for the
-    // publication named by sample. Both slots are published; a slot without
-    // generated bodies has bodyCount 0.
     struct Environment
     {
         std::uint32_t size{ sizeof(Environment) };
@@ -349,27 +298,11 @@ namespace rock::api::collision {
         WeaponBodies weapons[kMaxWeaponSlots]{};
     };
 
-    // ------------------------------------------------------------------
-    // Ejection clearance
-    // ------------------------------------------------------------------
-
     enum class EjectionClearanceFlag : std::uint32_t
     {
-        // Also exclude the object's contacts with both physical hands.
         IncludeHands = 1u << 0,
     };
 
-    /*
-     * For one second after the reference's bodies become available (up to
-     * 1.5 s waiting for them to load), the reference does not collide with
-     * the weapon in weaponSlot, nor with the hands under IncludeHands. World
-     * and other objects still collide; ray queries and grabbing are
-     * unaffected. reference names the object; expectedBase its base form;
-     * weaponFormId and weaponGenerationKey witness the slot's weapon. Repeating the same request
-     * observes it and never extends the deadline: RequestQueued while waiting,
-     * Ok once active or completed. At most kMaxEjectionClearances references;
-     * owner, generation or weapon changes revoke a clearance.
-     */
     struct EjectionClearanceRequest
     {
         std::uint32_t size{ sizeof(EjectionClearanceRequest) };
@@ -382,22 +315,8 @@ namespace rock::api::collision {
         std::uint32_t flags{ 0 };
     };
 
-    // ------------------------------------------------------------------
-    // Object rest
-    // ------------------------------------------------------------------
-
     enum class ObjectRestState : std::uint32_t { Waiting, Watching, Resting };
 
-    /*
-     * Watches a dropped MISC reference until it rests. RequestQueued admits a
-     * watch (at most kMaxObjectRestWatches); poll with the same request: Ok
-     * reports Watching or Resting. Resting acknowledges completion and frees
-     * the watch. Retry CapacityFull, NotReady or TargetUnavailable later. Held
-     * items cannot rest. Two seconds of supported rest freezes the native
-     * bodies and saves their final pose; ordinary grabbing wakes them. Owner,
-     * lifecycle or scene loss cancels unfinished watches; submit again after a
-     * regrab, drop or load. A completed placement is not undone.
-     */
     struct ObjectRestRequest
     {
         std::uint32_t size{ sizeof(ObjectRestRequest) };
@@ -406,35 +325,28 @@ namespace rock::api::collision {
         std::uint32_t expectedBase{ 0 };
     };
 
-    // Permission bits are local to this interface major. Discovery grants none.
     enum class Permission : std::uint32_t { Read = 1, Write = 2 };
     inline constexpr std::uint32_t kSupportedPermissions = 3;
 
+    // Game thread unless noted.
     struct Api
     {
         static constexpr InterfaceId interfaceId = kInterfaceId;
         static constexpr std::uint32_t majorVersion = kMajor;
         static constexpr std::uint32_t minorVersion = kMinor;
-        // Game thread (Read). Contacts no older than maxFramesSinceContact.
         Status(ROCK_CALL* copySemanticHandContacts)(OwnerToken owner, Hand hand, std::uint32_t maxFramesSinceContact, SemanticHandContact* outContacts, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* copyPlayerColliderDescriptors)(OwnerToken owner, PlayerColliderDescriptor* outDescriptors, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* copyBodyContacts)(OwnerToken owner, BodyContact* outContacts, std::uint32_t capacity, std::uint32_t* outCount) noexcept;
         Status(ROCK_CALL* getHandCollisionAvailability)(OwnerToken owner, Hand hand, HandCollisionAvailability* outState) noexcept;
-        // Game thread (Read); at most kMaxRaycastsPerOwnerPerFrame per frame.
         Status(ROCK_CALL* queryWorldRaycast)(OwnerToken owner, const WorldRaycastRequest* request, WorldRaycastResult* outResult) noexcept;
-        // Any thread (Read).
+        // Any thread.
         Status(ROCK_CALL* getEnvironment)(OwnerToken owner, Environment* outEnvironment) noexcept;
-        // Game thread; Write to request, owner only to cancel. reference 0
-        // cancels all of the owner's clearances or watches.
         Status(ROCK_CALL* requestEjectionClearance)(OwnerToken owner, const EjectionClearanceRequest* request) noexcept;
         Status(ROCK_CALL* cancelEjectionClearance)(OwnerToken owner, std::uint32_t referenceFormId) noexcept;
         Status(ROCK_CALL* watchObjectRest)(OwnerToken owner, const ObjectRestRequest* request, ObjectRestState* outState) noexcept;
         Status(ROCK_CALL* cancelObjectRest)(OwnerToken owner, std::uint32_t referenceFormId) noexcept;
-        // Any thread. Identity of the current publication.
+        // Any thread.
         Status(ROCK_CALL* getSample)(OwnerToken owner, Sample* outSample) noexcept;
-        // 2.1. Game thread (Read); at most
-        // kMaxSurfaceTriangleQueriesPerOwnerPerFrame per frame. capacity is at
-        // most kMaxSurfaceTriangles; outResult->count triangles are written.
         Status(ROCK_CALL* queryWorldSurfaceTriangles)(OwnerToken owner, const SurfaceTrianglesRequest* request,
             SurfaceTriangle* outTriangles, std::uint32_t capacity, SurfaceTrianglesResult* outResult) noexcept;
     };
