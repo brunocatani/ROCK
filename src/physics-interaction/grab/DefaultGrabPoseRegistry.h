@@ -7,8 +7,6 @@
 
 namespace rock::saved_grab_offset
 {
-    // Value-only policy. SavedGrabOffsetStore owns this registry and serializes
-    // every operation with its existing mutex, including consumer fault cleanup.
     class DefaultGrabPoseRegistry
     {
     public:

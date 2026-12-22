@@ -74,8 +74,6 @@ namespace rock
             if (!provider::hasTouchGrabTargetFlag(target.flags, Flag::ExcludePowerArmor))
                 return true;
             auto* ref = reference_interaction::resolveBody(world, bodyId);
-            // Reference-less terrain remains eligible. ANIMSTATIC can be a PA
-            // frame, so an unresolved identity on that layer cannot pass this filter.
             if (!ref)
                 return layer != collision_layer_policy::FO4_LAYER_ANIMSTATIC;
             bool known = false;
@@ -147,8 +145,6 @@ namespace rock
                 !outAcquisition.extraction.triangleBudgetExceeded) {
                 auto* ref = reference_interaction::resolveBody(world, targetBodyId);
                 auto* root = ref ? ref->Get3D() : nullptr;
-                // PA/fridge collision helpers can have no render descendants.
-                // Search only their resolved reference root, with the same budget.
                 if (root && root != ownerNode && reference_interaction::resolveNode(root) == ref) {
                     worldTriangles.clear();
                     surfaceTriangles.clear();
@@ -217,8 +213,6 @@ namespace rock
             if (snapshot.motionIndex == 0) {
                 return provider::TouchGrabMotionClass::Static;
             }
-            // Doors and drawers carry their own motion properties, so the properties id says nothing
-            // about how the body moves.
             using physics_body_classifier::BodyMotionType;
             switch (physics_body_classifier::motionTypeFromBodyFlags(snapshot.body->flags)) {
             case BodyMotionType::Static:
@@ -299,11 +293,7 @@ namespace rock
             cinfo.bodyIdB = bodyIdB;
             std::uint32_t constraintId = kInvalidConstraintId;
             world->CreateConstraint(&constraintId, cinfo);
-            /*
-             * FO4VR's hknp world takes its own hkpConstraintData reference.
-             * The runtime retains only the constraint ID; DestroyConstraints
-             * owns the matching final release.
-             */
+            // hknpWorld takes its own hkpConstraintData ref; release ours here.
             havok_ref_count::release(constraintData);
             return constraintId;
         }
@@ -363,12 +353,7 @@ namespace rock
             return createStockConstraint(world, data, bodyIdA, bodyIdB);
         }
 
-        /*
-         * Both limits at one value make the constraint itself hold the body at
-         * that coordinate, so a hand that leaves the arc never pulls the body
-         * off its axis. The physics step reads the limits while the frame
-         * thread writes them; the order keeps minimum at or below maximum.
-         */
+        // Write order keeps min <= max while physics thread reads.
         void moveLimits(void* data, const std::ptrdiff_t minimumOffset, const std::ptrdiff_t maximumOffset,
             const float value) noexcept
         {
@@ -414,8 +399,6 @@ namespace rock
         probe.stage = 1;
         physics_query_resources::AllHitsCollector ownedHits;
         auto& hits = ownedHits.get();
-        // Selection caches native sphere shapes by exact radius. Quantize this
-        // broadphase-only radius so arbitrary consumer distances cannot grow it.
         const float broadphaseRadius = std::ceil(radius) + 16.0f;
         if (!physics_shape_cast::castSelectionSphere(world,
                 { .startGame = { handPosition.x, handPosition.y, handPosition.z - 0.5f },
@@ -525,7 +508,6 @@ namespace rock
         outReport.referenceFormId = active->target.referenceFormId;
         outReport.referenceNativeHandle = active->target.referenceNativeHandle;
         if (active->globalSurface) {
-            // Optional reference metadata must describe the current body owner.
             auto* ref = reference_interaction::resolveBody(_activeHknpWorld, active->bodyId);
             outReport.referenceFormId = ref ? ref->GetFormID() : 0;
             outReport.referenceNativeHandle = ref ? ref->GetHandle().native_handle() : 0;
@@ -667,8 +649,6 @@ namespace rock
         }
         if (authoredPowerArmor && providerMatched)
             return false;
-        // Without a press, only a target that asked for it is taken: ROCK's
-        // built-in surface grab and every other target wait for the press.
         if (heldGrip &&
             (!providerMatched ||
                 !provider::hasTouchGrabTargetFlag(match.target.flags,
@@ -714,8 +694,6 @@ namespace rock
             _lastAttemptReport.failure = AttemptFailure::MotionUnsupported;
             return false;
         }
-        // A fixed anchor latches the dynamic hand. A mechanism takes either contact: a keyframed door
-        // or drawer touches only the dynamic hand, because two keyframed bodies make no contact.
         if (fixedAnchor && contactSource != ContactSource::DynamicSurface) {
             _lastAttemptReport.failure = AttemptFailure::ContactKindMismatch;
             return false;
@@ -732,8 +710,6 @@ namespace rock
             return false;
         }
 
-        // Apply close-object priority after resolving either source so provider
-        // wildcard surfaces (including climbing) cannot bypass the fallback rule.
         if (global_surface_grab_policy::shouldYieldToCloseObject(match.wildcard, closeObjectCandidate)) {
             _lastAttemptReport.failure = AttemptFailure::CloseObjectPriority;
             return false;
@@ -891,8 +867,6 @@ namespace rock
 
         if (active.originalMotionClass == provider::TouchGrabMotionClass::Keyframed) {
             active.collisionObject->SetMotionType(RE::hknpMotionPropertiesId::Preset::DYNAMIC);
-            // The engine makes a body dynamic only when its file gives it a mass; animated doors and
-            // drawers have none.
             const auto snapshot = havok_runtime::snapshotBodyIdentity(world, RE::hknpBodyId{ active.bodyId });
             if (snapshot.valid && classifyMotion(snapshot) == provider::TouchGrabMotionClass::Keyframed &&
                 !havok_runtime::setBodyMass(world, active.bodyId, kMasslessMechanismMass)) {
@@ -910,7 +884,6 @@ namespace rock
             return false;
         }
 
-        // Havok measures a limit as body A relative to body B.
         if (active.target.kind == ::rock::api::touch::TouchGrabKind::LimitedHinge) {
             active.mechanismConstraintId = createLimitedHingeConstraint(world, active.bodyId,
                 active.anchor.getBodyId().value, liveBodyWorld, anchorWorld, toNiPoint(active.target.pivotWorldGame), active.axisWorld,
@@ -1041,7 +1014,6 @@ namespace rock
             attachment->gripInTrackedHand = transform_math::worldPointToLocal(trackedHandWorld, contactPoint);
             attachment->lastGripWorld = contactPoint;
             attachment->gripCoordinate = active.lastCoordinate;
-            // The hand is drawn on the body it moves.
             const dynamic_hand_surface_contact_state::ContactSource latchSource{
                 .valid = true,
                 .isLeft = isLeft,
@@ -1113,8 +1085,6 @@ namespace rock
             return;
         }
 
-        // Successful PA commands own only their attached hand. Unregistering a
-        // consumer releases that attachment without releasing a manual peer.
         for (const bool isLeft : { false, true }) {
             const auto* target = findTargetForHand(isLeft);
             if (!target)
@@ -1275,9 +1245,7 @@ namespace rock
             if (active.target.kind != ::rock::api::touch::TouchGrabKind::FixedAnchor) {
                 havok_runtime::activateBody(hknpWorld, active.bodyId);
                 driveMechanism(active, rightTrackedHandWorld, leftTrackedHandWorld);
-                // The engine writes a dynamic body onto its node only when the node updates, and
-                // nothing updates a fixed prop's node. It skips the world transform when no matrix
-                // element moved by 0.01 (0x1E06B00), so the world is taken from the local it wrote.
+                // Engine skips world update when no matrix element moved by 0.01 (0x1E06B00).
                 if (auto* node = active.collisionObject->sceneObject) {
                     RE::NiUpdateData update{};
                     node->UpdateTransforms(update);
@@ -1316,7 +1284,6 @@ namespace rock
         if (count == 0 || !active.mechanismData) {
             return;
         }
-        // Two hands share the mechanism.
         const float relative = std::clamp(sum / static_cast<float>(count), active.target.minimumCoordinate,
                                    active.target.maximumCoordinate) -
             active.initialCoordinate;
@@ -1405,8 +1372,6 @@ namespace rock
                 state.flags |=
                     static_cast<std::uint32_t>(::rock::api::touch::TouchGrabStateFlag::MeshCollisionFallback);
             }
-            // Fixed anchors use an authored climbing pose, so they do not
-            // advertise MeshFingerPose even when the anchor is mesh-derived.
             if (hand.hasContactPoint) {
                 state.contactPointGame = { hand.contactPointGame.x, hand.contactPointGame.y, hand.contactPointGame.z };
                 state.flags |= static_cast<std::uint32_t>(::rock::api::touch::TouchGrabStateFlag::ContactPointValid);

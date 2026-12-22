@@ -1,8 +1,3 @@
-// Hand::grabSelectedObject: the grab of a selected object, end to end. It
-// validates the selection, prepares the object's bodies and the grab authority
-// proxy, captures the grab surface and seat (HandGrabCapture.cpp,
-// HandGrabSeat.cpp) and commits the constraint and finger pose
-// (HandGrabCommit.cpp). Any failure rolls the preparation back.
 #include "physics-interaction/grab/GrabPinchSpan.h"
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
@@ -69,8 +64,6 @@ namespace rock
             const std::vector<GrabLocalTriangle>& localTriangles, const grab_pinch_span::TriangleCull& spanCull,
             const RE::NiTransform& objectWorld, const RE::NiTransform& handWorld, bool isLeft, const Hand& hand);
 
-        // The object's span along the pinch axis through the pinch surface: the
-        // mesh between the two pads. False when no span can be measured.
         bool measurePinchSpanGameUnits(const std::vector<GrabLocalTriangle>& localTriangles,
             const grab_pinch_span::TriangleCull& spanCull, const RE::NiTransform& objectWorld,
             const RE::NiPoint3& surfacePointWorld, const RE::NiPoint3& axisWorld, float maxDepthGameUnits,
@@ -120,10 +113,8 @@ namespace rock
                             acceptsSelectedOwnerlessVisualMesh(selection, bodySet, resolvedBodyId,
                                 surfaceHit.sourceNode, ownerRecord);
                     }
-                    // Is the object between the live pads: its span along the live pinch axis.
                     float spanGameUnits = 0.0f;
                     if (candidate.meshExtents.valid) {
-                        // Built once here: the closure solve below measures the span again for every opening.
                         spanCull.build(localMeshTriangles);
                         if (measurePinchSpanGameUnits(localMeshTriangles, spanCull, objectWorldTransform,
                                 surfaceHit.position, pinchFrame.axis,
@@ -134,9 +125,6 @@ namespace rock
                 }
             }
 
-            // Count-based loose ammo is one rigid object: its root body is carried
-            // on the visible body (restoreCountBasedAmmoAssembly), so it does not
-            // make the round a multi-body object for the pinch.
             const std::uint32_t carriedAnchorBodyId = hand.countBasedAmmoAnchorBodyId();
             const std::size_t movingBodyCount = bodySet.acceptedCount() -
                 ((carriedAnchorBodyId != object_physics_body_set::INVALID_BODY_ID &&
@@ -171,11 +159,6 @@ namespace rock
 
         constexpr float kGrabFrameMismatchRawProxyRotationWarnDegrees = 20.0f;
 
-        /*
-         * Pinch thickness uses the existing circular pad footprint on both
-         * sides of the pinch axis. Palm seating uses the created palm hull
-         * footprint above; finger reach must not widen that support area.
-         */
         GrabSeatDepthStopResult computeGrabSeatDepthStop(const std::vector<GrabLocalTriangle>& localTriangles,
             const grab_pinch_span::TriangleCull& spanCull, const RE::NiTransform& objectNodeWorld,
             const RE::NiPoint3& gripPointWorld, const RE::NiPoint3& palmNormalWorld, float footprintRadiusGameUnits,
@@ -233,7 +216,6 @@ namespace rock
             const RE::NiPoint3& surfacePointWorld, const RE::NiPoint3& axisWorld, float maxDepthGameUnits,
             float& outSpanGameUnits)
         {
-            // The pad footprint on both sides of the axis, as the pinch closure measures thickness.
             constexpr float footprintRadius = 2.5f;
             const auto towardIndex = computeGrabSeatDepthStop(localTriangles, spanCull, objectWorld,
                 surfacePointWorld, axisWorld * -1.0f, footprintRadius, maxDepthGameUnits);
@@ -310,9 +292,6 @@ namespace rock
                 sample.fingers = pinch::makeFingerFrame(tips[0], tips[1]);
                 return measure(sample);
             };
-            // Thumb and index open as far as the object is thick, up to the
-            // fully open pose; a cap here left a 0.7 gu gap at most, so the
-            // pads closed through anything thicker than paper.
             candidate.closure = pinch::solveClosure(g_rockConfig.rockGrabFingerMinValue, 1.0f, evaluate);
             if (!candidate.closure.valid) {
                 ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
@@ -360,29 +339,6 @@ namespace rock
         const bool looseWeaponGrab = validatedSelection.looseWeaponGrab;
         const bool handPocketOnlyGrab = validatedSelection.handPocketOnlyGrab;
 
-        /*
-         * A close grab holds the object where the hand found it only when a
-         * finger probe touches the visual mesh (GrabFingerProbePreview.h).
-         * Object collision often sits well off the visible surface, and
-         * grabbing from it held objects no finger was touching. ROCK-placed
-         * arrivals (pull catch, force grab, weapon transfers) move the mesh
-         * onto the palm themselves and are exempt.
-         *
-         * Without that contact the grab is not refused: whatever a pull could
-         * bring comes the last units to the hand and seats like a pull that
-         * has just arrived (reachArrival). A loose object takes its authored
-         * or library pose, a gun or melee weapon its authored grip, anything
-         * else its nearest mesh point on the palm. Refusing these left the
-         * player pressing the grip beside a gun with nothing happening until
-         * a finger found the mesh.
-         *
-         * A body (an actor's limb, a corpse, a severed part) cannot be brought
-         * by a pull: the grab takes its mesh point nearest the palm within
-         * close reach, and the hold closes the gap (handReach).
-         *
-         * Any other object the other hand holds is not pulled out of that
-         * hand: that grab waits and retries while the grip is held.
-         */
         const bool probeContactRequired = !sel.isFarSelection && !grabbedFromPullCatch && !sel.forcedArrival &&
             !sel.equippedWeaponTransfer && transferPose == nullptr;
         bool reachArrival = false;
@@ -414,10 +370,6 @@ namespace rock
                     stateCode(4), probeContact.triangleCount);
             } else if (!probeContact.touching && probeContact.triangleCount > 0 &&
                 grab_target::requiresNativeBodyOwnership(sel.targetKind)) {
-                // Bodies only (an actor's limb, a corpse, a severed part): one
-                // cannot come to the hand, and its collision stops the hand
-                // short of the mesh. Refusing made those grabs land late or
-                // not at all.
                 handReach = true;
                 ROCK_LOG_DEBUG(Hand,
                     "{} hand GRAB hand reach: no finger probe touches the mesh, the grab takes the nearest mesh point "
@@ -425,8 +377,6 @@ namespace rock
                     handName(), sel.refr ? sel.refr->GetFormID() : 0, grab_target::name(sel.targetKind),
                     probeContact.triangleCount);
             } else if (!probeContact.touching) {
-                // The hand may be stopped by collision that sits off the mesh;
-                // let it through this object until it reaches the mesh.
                 if (probeContact.triangleCount > 0) {
                     beginMeshReachLease(validatedSelection.bhkWorld, world);
                 }
@@ -447,7 +397,6 @@ namespace rock
         }
         validatedSelection.reachArrival = reachArrival;
         validatedSelection.handReach = handReach;
-        // The seat treats a reach arrival as a pull that has just arrived.
         const bool seatedArrival = grabbedFromPullCatch || reachArrival;
         saved_grab_offset::HandOffset savedGrabOffset{};
         bool hasSavedGrabOffset = false;
@@ -506,8 +455,7 @@ namespace rock
 
         GrabBodyPreparation bodyPreparation{};
         prepareSelectedGrabBodies(world, sharedContext, validatedSelection, bodyPreparation);
-        // Only the unconstrained root body moves, so this is also safe when the
-        // peer hand already holds the object; both hands then carry it.
+        // Safe when peer hand holds the object: only the unconstrained root body moves.
         (void)restoreCountBasedAmmoAssembly(world, count_based_ammo::resolve(sel.refr),
             bodyPreparation.preparedBodySet, "grab");
         auto& activeLifecycle = bodyPreparation.activeLifecycle;
@@ -564,12 +512,6 @@ namespace rock
                     }
                 }
             }
-            /*
-             * Some setup failures occur after body resolution has staged a saved
-             * object state but before ROCK owns a live grab constraint. Clear it
-             * here so a rejected strict-authority grab cannot look held or block
-             * later reset cleanup.
-             */
             _savedObjectState.clear();
         };
         GrabPreparationTransaction grabPreparationTransaction{ restoreFailedGrabPrep };
@@ -593,11 +535,6 @@ namespace rock
         const auto& grabPalmBasisDelta = proxyPreparation.palmBasisDelta;
         const char* proxyFrameSourceAtGrab = proxyPreparation.proxyFrameSourceAtGrab;
         const float palmPocketToProxyDeltaGameUnits = proxyPreparation.palmPocketToProxyDeltaGameUnits;
-        /*
-         * Live proxy motion and close-grab pocket acquisition both resolve the
-         * configured seat offset in generated/proxy local space. The generated
-         * collision body path and hidden proxy seat now agree at startup.
-         */
         if (grabPalmBasisDelta.rotationDegrees > kGrabFrameMismatchRawProxyRotationWarnDegrees) {
             ROCK_LOG_SAMPLE_WARN(Hand, g_rockConfig.rockLogSampleMilliseconds,
                 "{} PROXY GRAB PALM BASIS MISMATCH: ref='{}' formID={:08X} source={} rawToProxy={:.1f}deg "
@@ -707,10 +644,8 @@ namespace rock
             surface.pointMode = "authoredWeaponSeat";
             surface.pointAuthoritySource = GrabPivotAuthoritySource::LooseWeaponPrimaryAttach;
             surface.gripReason = "authoredArrival";
-            // No mesh hit is fabricated: the authored pose is the position authority.
         };
 
-        // Hand-owned buffers, reset by extractGrabMeshEvidence below.
         auto& meshExtraction = _grabMeshExtraction;
         auto& grabMeshTriangles = meshExtraction.meshTriangles;
         auto& grabSurfaceTriangles = meshExtraction.surfaceTriangles;
@@ -718,8 +653,6 @@ namespace rock
         extractGrabMeshEvidence(world, objectBodyId, rootNode, collidableNode, meshSourceNode, handPocketOnlyGrab,
             !authoredBodyOwnerVerified, meshExtraction);
         meshSourceNode = meshExtraction.meshSourceNode;
-        // A seated arrival of an object without a pose of its own borrows one
-        // from the library (a pull already solved it at its start).
         if ((seatedArrival || sel.forcedArrival) && sel.targetKind == grab_target::Kind::LooseObject &&
             !joiningPeerHeldObject) {
             performance_profiler::ScopedTimer libraryTimer(performance_profiler::Scope::GrabLibraryPose);
@@ -746,8 +679,6 @@ namespace rock
                 return owner;
             };
             auto mapSurfaceOwners = [&] {
-                // Triangles share their shape's influence table; map each
-                // table's bones to ragdoll owners once.
                 std::vector<const GrabSurfaceSkin*> mappedSkins;
                 for (auto& triangle : grabSurfaceTriangles) {
                     if (triangle.skin &&
@@ -777,9 +708,7 @@ namespace rock
             };
             mapSurfaceOwners();
             if (grabSurfaceTriangles.empty() && sel.targetKind == grab_target::Kind::DetachedBody) {
-                // The actor's 3D is not necessarily the detached part's render root.
-                // Choose the nearest bounded ancestor with surfaces owned by this
-                // exact native component. Never accept the actor's unrelated mesh.
+                // Detached body's render root may differ from actor's 3D; walk up to 8 parents.
                 auto* candidate = sel.hitNode;
                 for (int level = 0; candidate && level < 8 && grabSurfaceTriangles.empty();
                     ++level, candidate = candidate->parent) {
@@ -818,8 +747,6 @@ namespace rock
             if (authoredSeatPrepared && !surfaceEvidence.meshGrabFound)
                 seedAuthoredPoint(surfaceEvidence);
         }
-        // The held point is a mesh point or an authored weapon seat, never the
-        // object's collision (resolveGrabSurfaceEvidence).
         if (!surfaceEvidence.meshGrabFound && !authoredBodyOwnerVerified && !authoredSeatPrepared) {
             ROCK_LOG_SAMPLE_DEBUG(Hand, g_rockConfig.rockLogSampleMilliseconds,
                 "{} hand GRAB refused: no mesh point to hold ref={:08X} reason={} pullCatch={} forced={} reach={}",
@@ -879,8 +806,6 @@ namespace rock
             mechanicalScope.driveDecision.includeConnectedMass ? "bodySet" : "primaryOnly");
 
         if (hasMeshSurfaceContact && !surfaceOwnerMatchesResolvedBody && !relaxedArticulatedAuthority) {
-            // A mesh point on a sibling branch still lies on this object; hold it
-            // there instead of refusing the grab.
             ROCK_LOG_SAMPLE_DEBUG(Hand, g_rockConfig.rockLogSampleMilliseconds,
                 "{} hand GRAB mesh owner differs from resolved body for '{}' formID={:08X}; selectedBody={} "
                 "resolvedBody={} sourceNode='{}'",
@@ -920,9 +845,7 @@ namespace rock
         collidableNode = resolvedBodyCapture.collidableNode;
         objectWorldTransform = resolvedBodyCapture.objectWorldTransform;
         if (grab_target::requiresNativeBodyOwnership(sel.targetKind)) {
-            // Skin weights may resolve to a different bone than the cast hit.
-            // Later frame/constraint capture reads this setup, so it must use
-            // the resolved owner's frame just like the local mesh cache above.
+            // Skin weights may resolve to a different bone than the cast hit; update meshCaptureSetup to match.
             meshCaptureSetup.collidableNode = collidableNode;
             meshCaptureSetup.objectWorldTransform = objectWorldTransform;
             ROCK_LOG_SAMPLE_DEBUG(Hand, 2000,
@@ -982,8 +905,6 @@ namespace rock
                 pinchPocketCandidate.meshExtents.middleExtentGameUnits,
                 pinchPocketCandidate.meshExtents.maxExtentGameUnits);
         } else if (!authoredSeatPrepared && !sel.isFarSelection && !seatedArrival) {
-            // Why this close grab seats in the palm instead; the span against the
-            // gap is the between-the-fingers test (grab_pinch_pocket_policy).
             ROCK_LOG_DEBUG(Hand, "{} hand PINCH POCKET candidate rejected: reason={} gap={:.2f}gu span={:.2f}gu dist={:.2f}gu",
                 handName(), pinchPocketCandidate.decision.reason, pinchPocketCandidate.thumbIndexGapGameUnits,
                 pinchPocketCandidate.pinchSpanGameUnits, pinchPocketCandidate.pocketToSurfaceDistanceGameUnits);
@@ -1126,9 +1047,6 @@ namespace rock
         _grabFrame.equippedWeaponTransfer = sel.equippedWeaponTransfer;
         _grabFrame.handReach = handReach;
         if (sel.equippedWeaponTransfer && rootNode) {
-            // Seed presentation from the constraint's initial physical target.
-            // The same-frame held update can then carry the measured body pose
-            // onto the queued hand target instead of discarding its first sample.
             const auto& initialTarget = _grabOffsetAcquisition.active ? _grabFrame.authority.bodyWorldAtGrab
                                                                       : _grabFrame.authority.desiredBodyWorldAtGrab;
             (void)held_scene_presentation::publishTargetTransport(_isLeft, world, objectBodyId.value,

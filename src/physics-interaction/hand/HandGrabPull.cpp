@@ -1,7 +1,3 @@
-// Far grabs: the dynamic pull that flies a selected object toward the hand
-// (startDynamicPull, updateDynamicPull) and the pull-preparation state an
-// object keeps while it is pulled, restored or handed to a physical drop when
-// the pull ends without a grab.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
 #include "physics-interaction/hand/HandGrabHeldBodyMotion.h"
@@ -46,7 +42,6 @@ namespace rock
             });
         }
 
-        // The pulled mesh point in Havok units, carried by the primary body.
         bool resolvePulledMeshPointHavok(RE::hknpWorld* world, std::uint32_t primaryBodyId,
             const RE::NiPoint3& meshPointBodyLocal, RE::NiPoint3& outHavok)
         {
@@ -59,8 +54,6 @@ namespace rock
             return std::isfinite(outHavok.x) && std::isfinite(outHavok.y) && std::isfinite(outHavok.z);
         }
 
-        // The visual mesh point a pull brings to the palm: the surface point
-        // nearest the mesh's bounds centre, or nearest the aimed hit.
         bool choosePulledMeshPoint(const std::vector<TriangleData>& triangles, bool useAimedPoint,
             const RE::NiPoint3& aimedPointWorld, RE::NiPoint3& outPointWorld)
         {
@@ -92,15 +85,8 @@ namespace rock
             return bestDistanceSquared < (std::numeric_limits<float>::max)();
         }
 
-        // Below this remaining flight time the seat turn runs at 1/this rate.
         constexpr float kPullSeatMinTurnSeconds = 0.1f;
 
-        /*
-         * Shortest rotation turning current into target, in world space. Built
-         * from the world images of each frame's local axes (world = M * local),
-         * so it assumes no row/column storage convention: R = D * C^T maps the
-         * current axes onto the target axes. False when already aligned.
-         */
         bool shortestRotationWorld(const RE::NiTransform& current, const RE::NiTransform& target,
             RE::NiPoint3& outAxis, float& outAngle)
         {
@@ -260,9 +246,6 @@ namespace rock
             return;
         }
 
-        // The node the catch will place, by the same rule as the seat: the
-        // root, or the grabbed body's node for an offset saved against it.
-        // An object whose bodies move apart has no root seat to fly to.
         const RE::NiAVObject* frameNode = rootNode;
         const bool bodiesMoveApart = _pulledBodyIds.size() > 1 &&
             count_based_ammo::resolve(_currentSelection.refr).variant == count_based_ammo::Variant::None;
@@ -306,8 +289,6 @@ namespace rock
         if (!_pullSeat.valid || !tryComputeGrabProxyFrameForRawHand(rawHandWorld, proxyWorld)) {
             return false;
         }
-        // The same placement the catch makes (tryResolveSavedGrabOffsetAttach,
-        // resolveLooseWeaponPrimaryAttachFrame), on the live palm.
         auto frameWorld = grab_frame_math::objectFromGeneratedProxyLocalSpace(proxyWorld, _pullSeat.objectProxyLocal);
         frameWorld.scale = _pullSeat.frameScale;
         outBodyWorld = transform_math::composeTransforms(frameWorld, _pullSeat.bodyInFrame);
@@ -316,14 +297,6 @@ namespace rock
 
     bool Hand::startDynamicPull(RE::hknpWorld* world, const RE::NiTransform& handWorldTransform)
     {
-        /*
-         * Long-range pull remains a dynamic-object operation. ROCK promotes the
-         * selected object tree through FO4VR's recursive wrappers, scans the
-         * resulting dynamic body set, and then sets a guided velocity on the
-         * accepted motions every frame until arrival (PullFlightPolicy.h). It
-         * avoids a keyframed object path that would conflict with the dynamic
-         * grab constraint used after arrival.
-         */
         if (!world || _state != HandState::SelectionLocked || !_currentSelection.isValid() ||
             !_currentSelection.isFarSelection) {
             return false;
@@ -429,8 +402,6 @@ namespace rock
         if (preparedScanCacheHit && !preparedBodySetPostPrepComplete) {
             pullLifecycle.markIncompleteNativeScan();
         }
-        // Count-based loose ammo flies as one rigid object led by its visible
-        // branch body; the arrival grab restores the relation again.
         const bool carriedAmmoAssembly = restoreCountBasedAmmoAssembly(world, count_based_ammo::resolve(selectedRef),
             preparedBodySet, "pull");
         _pullDriveDecision = classifyHeldBodySetDrive(beforePrepBodySet, preparedBodySet,
@@ -524,23 +495,7 @@ namespace rock
         const bool hasPrimaryBodyWorld =
             tryGetBodyWorldTransform(world, RE::hknpBodyId{ _pulledPrimaryBodyId }, primaryBodyWorld);
 
-        /*
-         * The pull brings the visual mesh to the palm, never the collision:
-         * object collision often sits well off the visible surface, so flying
-         * its centre of mass to the hand left the mesh short of the fingers.
-         * The pulled point is the mesh surface point nearest the mesh's bounds
-         * centre (PullToObjectCenterEnabled; a ray hit at selection range is aim
-         * noise) or nearest the aimed hit, stored in the primary body's BODY
-         * frame so it turns with the object. Arrival hands that point to the
-         * catch as its selection hit, and the catch seats a mesh point on the
-         * palm. An object without a visual mesh is not pulled.
-         *
-         * A weapon's mesh is the geometry its collision is generated from. Its
-         * effect shapes (laser and flashlight beams, dots, reticles, glows)
-         * reach metres past the gun; a bounds centre taken over them put the
-         * pulled point in mid-air, and the gun flew past the hand to bring
-         * that point to the palm.
-         */
+        // Exclude weapon effect shapes (laser/flashlight beams) whose bounds extend meters past the gun.
         RE::NiAVObject* pulledMeshNode = _currentSelection.visualNode ? _currentSelection.visualNode : rootNode;
         std::vector<TriangleData> pulledMeshTriangles;
         MeshExtractionStats pulledMeshStats;
@@ -564,12 +519,6 @@ namespace rock
         }
         _pullFlight.meshPointBodyLocal = transform_math::worldPointToLocal(primaryBodyWorld, pulledMeshPointWorld);
 
-        /*
-         * Long-object presentation capture: PCA of the same mesh at pull
-         * start. The axis is frozen in primary-body local space so the flight
-         * servo in updateDynamicPull can re-derive it from the live body pose
-         * without touching nodes per frame.
-         */
         _pullPresentation.axisBodyLocal = {};
         _pullPresentation.valid = false;
         if (g_rockConfig.rockPullLongAxisPresentationEnabled && hasPrimaryBodyWorld) {
@@ -589,8 +538,6 @@ namespace rock
                 longAxis.reason, _pullPresentation.axisBodyLocal.x, _pullPresentation.axisBodyLocal.y,
                 _pullPresentation.axisBodyLocal.z);
         }
-        // An object without a pose of its own borrows one from the library, so
-        // it flies to a seat like an authored object.
         prepareLibraryGrabPose(selectedRef, rootNode, pulledMeshTriangles,
             _pulledBodyIds.size() <= 1 || carriedAmmoAssembly);
         capturePullSeat(world, rootNode, pulledMeshPointWorld);
@@ -674,12 +621,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * With an authored seat the pulled mesh point flies to where the catch
-         * will seat it on the live palm, and the body turns toward its seated
-         * orientation for the whole flight. Without one it flies to the palm
-         * pivot and the catch seats it dynamically.
-         */
         RE::NiTransform seatBodyWorld{};
         const bool seatTracked = tryComputePullSeatBodyWorld(handWorldTransform, seatBodyWorld);
         RE::NiPoint3 flightTargetHavok = grabPivotHavok;
@@ -694,7 +635,6 @@ namespace rock
             seatTurnNeeded = tryGetGrabAuthorityBodyWorldTransform(world, RE::hknpBodyId{ _pulledPrimaryBodyId }, bodyWorld) &&
                 shortestRotationWorld(bodyWorld, seatBodyWorld, seatTurnAxisWorld, seatTurnAngle);
         }
-        // The target's own motion: arm, walking, turning. The flight leads it.
         pull_motion_math::updateTargetVelocity(_pullFlight.targetVelocity, flightTargetHavok, deltaTime);
 
         const float distanceGameUnits = (flightTargetHavok - objectPointHavok).Length() * havokToGameScale();
@@ -714,8 +654,7 @@ namespace rock
         _pullFlight.hasPreviousObjectPoint = true;
         RE::NiPoint3 arrivalPointHavok = objectPointHavok;
         if (distanceGameUnits > arrivalDistance && closestApproachGameUnits <= arrivalDistance) {
-            // The object crossed the catch sphere between frames. Put it back at
-            // its closest approach, where a faster frame would have caught it.
+            // Crossed the catch sphere between frames; step back to closest approach.
             auto passBack = transform_math::makeIdentityTransform<RE::NiTransform>();
             passBack.translate = (closestApproachHavok - objectPointHavok) * havokToGameScale();
             const auto moved = moveBodySetRigidly(world, _pulledPrimaryBodyId, _pulledBodyIds, passBack);
@@ -734,13 +673,6 @@ namespace rock
                 arrivalPointHavok.z * havokToGameScale(),
             };
             _currentSelection.hasHitPoint = true;
-            /*
-             * Arrival ends the flight at the hand: the object keeps the hand's
-             * own motion and loses the homing speed (up to the flight's 10 m/s
-             * cap at a 0.1 s time to go). Grab held now catches it as before;
-             * without grab it falls free from the hand, inside the catch radius
-             * for the catch window, instead of coasting on across the room.
-             */
             setHeldVelocity(world, RE::hknpBodyId{ _pulledPrimaryBodyId }, _pulledBodyIds,
                 _pullFlight.targetVelocity.velocityHavok, RE::NiPoint3{}, true, 1.0f,
                 _pullDriveDecision.includeConnectedLinearVelocity, _pullDriveDecision.includeConnectedAngularVelocity);
@@ -757,7 +689,6 @@ namespace rock
             return true;
         }
 
-        // A flight that stops closing in on the hand is blocked by the world.
         const float distanceHavok = (flightTargetHavok - objectPointHavok).Length();
         if (pull_motion_math::updatePullProgress(_pullFlight.progress, distanceHavok, deltaTime)) {
             ROCK_LOG_INFO(Hand,
@@ -795,13 +726,6 @@ namespace rock
             flight.timeToGoSeconds, pull_motion_math::vectorLength(_pullFlight.targetVelocity.velocityHavok),
             pull_motion_math::vectorLength(flight.velocityHavok), _pullFlight.elapsedSeconds, _pullFlight.durationSeconds);
 
-        /*
-         * Seat turn: the angular velocity is SET each frame to cover the
-         * remaining angle in the flight's time to go, never slower than the
-         * presentation gain and capped by the presentation speed limit.
-         * Recomputed from the live body and the live palm each frame, so it
-         * follows the hand and cannot overshoot (rate * frame < 1).
-         */
         RE::NiPoint3 seatAngularVelocity{};
         if (seatTurnNeeded) {
             const float timeToGo = flight.timeToGoSeconds;
@@ -815,29 +739,13 @@ namespace rock
                 seatTurnAngle * 57.29578f, angularSpeed, timeToGo, distanceGameUnits);
         }
 
-        /*
-         * Long-object presentation (flight only): servo the mesh principal
-         * axis toward the hand's cross-palm (thumb->pinky) line while the pull
-         * drive owns the object, so long props arrive oriented for the grab.
-         * The angular velocity is SET each frame from the remaining angle
-         * (kinematic servo with exponential decay), so it cannot overshoot.
-         * This path ends at pull arrival, before capture freezes the relation;
-         * held objects keep the no-rotate rule.
-         */
         RE::NiPoint3 presentationAngularVelocity = seatAngularVelocity;
         bool presentationActive = seatTurnNeeded;
-        // An authored seat owns the orientation; the long-axis presentation is
-        // for objects the catch will seat dynamically.
         if (!_pullSeat.valid && _pullPresentation.valid && g_rockConfig.rockPullLongAxisPresentationEnabled) {
             RE::NiTransform pulledBodyWorld{};
             if (tryGetBodyWorldTransform(world, RE::hknpBodyId{ _pulledPrimaryBodyId }, pulledBodyWorld)) {
                 const RE::NiPoint3 currentAxisWorld = normalizeOrZero(
                     transform_math::localVectorToWorld(pulledBodyWorld, _pullPresentation.axisBodyLocal));
-                /*
-                 * The grip line is not pure cross-palm Z: the thumb sits in the
-                 * way, so the natural long-object hold tilts a few degrees
-                 * toward the fingers-forward X axis (tuned via settings).
-                 */
                 const RE::NiPoint3 crossPalmWorld =
                     transformHandspaceDirection(handWorldTransform, RE::NiPoint3{ 0.0f, 0.0f, 1.0f }, _isLeft);
                 const RE::NiPoint3 fingerForwardWorld =

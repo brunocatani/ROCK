@@ -1,13 +1,5 @@
 #pragma once
 
-/*
- * Hidden grab authority proxies are keyframed solver anchors, not contact
- * evidence. Linear telemetry can be derived from the queued palm-target delta,
- * but angular velocity must stay on FO4VR's native hard-keyframe boundary. The
- * removed manual matrix-column angular helper was one of the stale convention
- * paths that could reintroduce world-direction-dependent rotation.
- */
-
 #include "physics-interaction/native/havok/HavokPhysicsTiming.h"
 
 #include "RE/NetImmerse/NiTransform.h"

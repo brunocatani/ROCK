@@ -82,10 +82,6 @@ namespace rock
                 }
             }
 
-            /*
-             * If this ever happens, leaking one retired payload is safer than
-             * freeing memory that the native solver may still read.
-             */
             ROCK_LOG_ERROR(GrabConstraint,
                 "Retired grab constraint payload queue full; intentionally leaking constraint {} payload to avoid "
                 "native use-after-free",
@@ -100,11 +96,7 @@ namespace rock
         const auto body = havok_runtime::snapshotBody(world, bodyId);
         if (!body.valid || !body.body || !body.motion)
             return out;
-        // The native Jacobian builder (141979EF0) expands these same packed
-        // inverse principal moments; 141A58D83..DDF uses them in angular rows.
-        // Their maximum moment is rotation-invariant, so this shared-capacity
-        // policy requires neither an assumed motor/world axis map nor a rigid
-        // aggregate tensor for articulated body sets.
+        // Native Jacobian builder (141979EF0) expands these packed inverse principal moments.
         float minimumInverseInertia = std::numeric_limits<float>::max();
         for (int axis = 0; axis < 3; ++axis) {
             const float inverse = unpackBfloat16(body.motion->packedInverseInertia[axis]);
@@ -265,13 +257,7 @@ namespace rock
             s_customVtable[i] = ragdollVtable[i];
         }
 
-        /*
-         * FO4VR's stock hkpRagdollConstraintData vtable contains several
-         * methods that read/write stock-only fields at this+0x190..0x198 or
-         * release motors from this+0x100..0x110 in the destructor. ROCK owns a
-         * smaller custom atom contract, so those slots must not fall through to
-         * stock code.
-         */
+        // Stock hkpRagdollConstraintData vtable accesses fields at +0x100..0x198 absent from our smaller custom atom layout.
         s_customVtable[VTABLE_SLOT_DESTRUCTOR] = reinterpret_cast<void*>(&destructorCallback);
         s_customVtable[VTABLE_SLOT_SET_SOLVING_METHOD] = reinterpret_cast<void*>(&noOpIntCallback);
         s_customVtable[VTABLE_SLOT_GET_INERTIA_STABILIZATION] = reinterpret_cast<void*>(&returnZeroFloatCallback);
@@ -532,11 +518,6 @@ namespace rock
             }
         }
 
-        /*
-         * Dynamic grab rotation is solver-owned. The type-19 ragdoll motor atom
-         * is always active so there is no alternate direct angular velocity
-         * writer competing with the constraint target.
-         */
         setGrabMotorAtomsActive(header, true, true);
 
         ROCK_LOG_DEBUG(GrabConstraint,
@@ -755,8 +736,7 @@ namespace rock
                         bodyId.value, motionIndex, mass, normalizedMass, savedMotionState.savedPackedMass, packed[3]);
                 } else if (mass > 0.0f) {
                     if (inertiaModified) {
-                        // hknp can recompute packed mass when inertia is rebuilt. Loose weapons keep the
-                        // pre-rebuild mass unless the weapon mass cap intentionally replaces it.
+                        // hknp can recompute packed mass when inertia is rebuilt.
                         desiredPackedMass = packed[3];
                         savedMotionState.massModified = true;
                         ROCK_LOG_DEBUG(GrabConstraint,

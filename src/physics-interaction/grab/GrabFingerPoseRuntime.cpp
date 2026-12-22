@@ -647,9 +647,6 @@ namespace rock::grab_finger_pose_runtime
                     high += (std::max)(a, b);
                     magnitude += (std::max)(std::abs(a), std::abs(b));
                 }
-                // Widen only the rejection test for float world-coordinate
-                // and exact-predicate rounding. Extra candidates cannot alter
-                // results; non-finite bounds deliberately do not reject.
                 const double padding = 0.001 + magnitude * 0.00001;
                 if (std::isfinite(low) && std::isfinite(high) &&
                     (high + padding < axisValue(minimum, axis) || low - padding > axisValue(maximum, axis))) {
@@ -754,7 +751,6 @@ namespace rock::grab_finger_pose_runtime
                 grab_finger_pose_math::triangleNormal(_triangles[bestTriangleIndex]));
             normalWorld = normalizedOrFallback(normalWorld, RE::NiPoint3{});
             const RE::NiPoint3 pointWorld = transform_math::localPointToWorld(objectWorldTransform, bestPointLocal);
-            // Unoriented, the normal keeps the mesh winding (outward), so a caller can tell inside from outside.
             if (orientNormalTowardCenter && dotPoint(normalWorld, centerWorld - pointWorld) < 0.0f) {
                 normalWorld = normalWorld * -1.0f;
             }
@@ -850,7 +846,6 @@ namespace rock::grab_finger_pose_runtime
             spatialIndex->triangleCount() == triangles.size();
         FingerPoseTriangleSpatialIndex::CandidateMask candidates;
         if (indexed) {
-            // Union of the closest-point sphere and the finite capsule probe.
             const float radius = (std::max)(options.closestSurfaceMaxDistanceGameUnits, options.probeRadiusGameUnits);
             const auto& end = result.endWorld;
             candidates = spatialIndex->collectWorldBoundsCandidates(*spatialObjectWorldTransform,
@@ -977,17 +972,6 @@ namespace rock::grab_finger_pose_runtime
         }
         return result;
     }
-
-    /*
-     * The proximity-scaled pad "open bias" (and its thumb over-open variant)
-     * was removed deliberately: it mutated PUBLISHED values from live
-     * pad-to-surface distance AFTER the held-re-solve deadband, forming a
-     * publish->pad-moves->bias-changes feedback loop with no hysteresis -
-     * the in-game finger twitch. Over-open is now a first-class swept-arc
-     * result (baked rows past 1.0, capped per call), deterministic against
-     * the mesh instead of reactive to the skeleton. Do not reintroduce a
-     * live-skeleton-driven value mutation on the publish path.
-     */
 
     bool refineGrabFingerPoseWithPadProbes(SolvedGrabFingerPose& pose,
         const std::vector<TriangleData>& worldTriangles, const GrabFingerPoseTargetSet& poseTargets,
@@ -1153,12 +1137,6 @@ namespace rock::grab_finger_pose_runtime
             const auto& live = liveLandmarks.fingers[finger];
             const float maxCurlAngle =
                 grab_finger_pose_math::bakedCalibratedFingerMaxAngleRadians(finger, isLeft, inPowerArmor);
-            /*
-             * The indexed regular-grab path already queries triangles at the
-             * frozen commanded seat, so its curve pivot must remain the live
-             * proximal bone. Current-geometry consumers (the support-hand
-             * solver) retain the explicit virtual-seat translation.
-             */
             const RE::NiPoint3 baseWorld = resolveFingerSweepBaseWorld(live.base, poseTargets.seatPointWorld,
                 grabAnchorWorld, poseTargets.useWholeMeshForMissingTargets, poseTargets.targetCount, meshRelation);
             const bool hasFingerTarget = poseTargets.targetValid[finger] != 0;
@@ -1170,29 +1148,7 @@ namespace rock::grab_finger_pose_runtime
             const RE::NiPoint3 fingerTargetNormalWorld =
                 hasFingerTargetNormal ? poseTargets.targetNormals[finger] : poseTargets.seatNormalWorld;
             const float fingerOpenLengthWorld = live.length;
-            /*
-             * The live chord (pad - base) is rotated by the chain's CURRENT
-             * curl, but the arc reconstruction treats it as the fully-open
-             * zero reference. Solving from a curled chain therefore stopped
-             * every finger short by exactly the current curl angle (the
-             * "finger-width air gap").
-             *
-             * Anchor priority:
-             * 1. A caller-provided COMMANDED open direction (hFRIK's authored
-             *    open-pose chain in hand-bone space, rotated by the hand
-             *    bone). Zero feedback by construction: no rendered finger
-             *    data can influence it, so a static hand-object relation has
-             *    one deterministic endpoint.
-             * 2. Otherwise, estimate the current curl from the chord length
-             *    via the baked Tip reach table (deferred pinch callers, where
-             *    the inversion tracks the ACTUAL pose). THE
-             *    THUMB IS EXCLUDED from the estimate: its chord
-             *    shortens from opposition and twist - motion outside the arc
-             *    plane - so the inversion reads a large spurious curl
-             *    (session evidence: thumb inside the mesh on
-             *    every grab). Without a commanded anchor the thumb uses its
-             *    raw chord.
-             */
+            // Exclude thumb from chord-length curl estimate: opposition/twist shortens its chord outside the arc plane.
             RE::NiPoint3 openDirectionWorld = live.openDirection;
             const bool hasCommandedOpenDirection = commandedOpenDirectionsWorld &&
                 isFinitePoint((*commandedOpenDirectionsWorld)[finger]) &&
@@ -1242,13 +1198,6 @@ namespace rock::grab_finger_pose_runtime
                 grab_finger_calibration_data::BakedGrabThumbLane::Wrap;
             if (useCurveSolver) {
                 const bool isThumb = finger == 0;
-                /*
-                 * Swept-arc solver: the finger closes along its baked hFRIK
-                 * arc and stops at first volumetric contact. Backside/surface
-                 * gates are unnecessary here — far-side geometry lies later on
-                 * the arc than the near surface, so a first-contact stop can
-                 * never select it.
-                 */
                 grab_finger_pose_math::ThumbAwareFingerCurveCurlValue<RE::NiPoint3> curveSolved{};
                 if (useSpatialIndex) {
                     auto solveSpatialCurve =
@@ -1328,25 +1277,12 @@ namespace rock::grab_finger_pose_runtime
                 fallbackHitPointValid =
                     solved.hit && solved.hitKind == grab_finger_pose_math::FingerCurlValue::HitKind::FrontValid;
             }
-            /*
-             * Generic grab poses often use whole-mesh probing instead of
-             * explicit per-finger targets. A miss in that mode deliberately
-             * closes to 0.3 so missing targets are visible without reusing the
-             * palm seat point as fake finger evidence.
-             */
             if (!solved.hit &&
                 (!useTarget || solved.hitKind == grab_finger_pose_math::FingerCurlValue::HitKind::BackSurface ||
                     solved.hitKind == grab_finger_pose_math::FingerCurlValue::HitKind::Rejected)) {
                 solved.value = missedFingerCurlFallbackValue(useTarget, solved.hitKind, clampedMin);
                 solved.rawCurveValue = solved.value;
             }
-            /*
-             * Whole arc out of reach: the object cannot be touched from the
-             * current relative pose. During pull-to-grab flight callers pass
-             * the anticipation value so the hand awaits arrival open instead
-             * of closing on nothing; the legacy sentinel (-1) keeps the plain
-             * miss semantics for at-hand solves.
-             */
             if (curveSolverRan && !solved.hit && solved.outOfReach && unreachableFingerOpenValue >= 0.0f) {
                 solved.value = std::clamp(unreachableFingerOpenValue, clampedMin, 1.0f);
                 solved.rawCurveValue = solved.value;
@@ -1360,13 +1296,6 @@ namespace rock::grab_finger_pose_runtime
             }
             result.values[finger] = solved.value;
             result.hitKind[finger] = solved.hitKind;
-            /*
-             * Record the selected contact-row rotation for diagnostics. Only
-             * palm-plane sweep contacts qualify: the thumb's alternate lanes
-             * rotate in a blended plane the palm-normal de-rotation cannot
-             * invert, and a value floored by minValue no longer matches its
-             * contact row.
-             */
             if (curveSolverRan && solved.hit &&
                 solved.hitKind == grab_finger_pose_math::FingerCurlValue::HitKind::FrontValid &&
                 solved.rawCurveValue >= clampedMin - 0.0001f && (finger != 0 || !result.usedAlternateThumbCurve)) {

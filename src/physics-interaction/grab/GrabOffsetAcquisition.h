@@ -5,9 +5,6 @@
 
 namespace rock::grab_offset_acquisition
 {
-    // Main-thread capture/update state. Only the resulting proxy transform is
-    // queued to physics. The final body relation and both local joint pivots
-    // remain fixed; the object stays dynamic throughout acquisition.
     template <class Transform>
     struct Transition
     {
@@ -91,16 +88,11 @@ namespace rock::grab_offset_acquisition
             return state;
         if (distance < 0.001f && angle < 0.0001f)
             return state;
-        // A smoothstep takes 1.5 times its average speed at the midpoint.
-        // Size the interval from both errors, so pure rotation also receives
-        // a continuous target and a tiny translation never requests a swing.
         state.durationSeconds = (std::max)({ 0.10f, distance / 120.0f, angle / 6.283185307f });
         state.active = true;
         return state;
     }
 
-    // Match equipped acquisition/return timing at the held pivot. Long barrels
-    // must not extend the wrist transition merely because their origins differ.
     template <class Transform, class Vector>
     inline Transition<Transform> beginWeapon(const Transform& proxyWorld, const Transform& presentedBodyWorld,
         const Transform& targetBodyInProxy, const Vector& gripBodyLocal,
@@ -138,7 +130,6 @@ namespace rock::grab_offset_acquisition
         return grab_frame_math::generatedProxyFromObjectWorld(bodyWorld, targetBodyInProxy);
     }
 
-    // Both hands resolve the same target; advance their shared clock once.
     template <class Transform, class Vector>
     inline Transform advanceShared(Transition<Transform>& state, std::uint64_t& lastFrame, std::uint64_t frame,
         const Transform& proxyWorld, const Transform& targetBodyInProxy, const Vector& gripBodyLocal,

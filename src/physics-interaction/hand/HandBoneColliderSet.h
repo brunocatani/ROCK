@@ -53,9 +53,6 @@ namespace rock
 
         bool hasBodies() const { return _created; }
 
-        // True when the last create() stopped because the skeleton pose could
-        // not be read yet. That costs one bone capture, so the owner retries
-        // on the next frame; a native failure is retried after a pause.
         bool createWaitedOnPose() const { return _createWaitedOnPose; }
 
         std::uint32_t getBodyCount() const { return _bodyCountAtomic.load(std::memory_order_acquire); }
@@ -67,20 +64,8 @@ namespace rock
             HandColliderBodyMetadata& outMetadata) const;
         bool tryGetBodyRoleAtomic(std::uint32_t bodyId, hand_collider_semantics::HandColliderRole& outRole) const;
         bool tryGetPalmAnchorTarget(RE::NiTransform& outTarget) const;
-        // The latest palm target together with the raw hand frame it was built
-        // from in the same pose update, so callers can carry the palm's exact
-        // wrist relation onto another wrist pose.
         bool tryGetPalmAnchorTargetWithRawHand(RE::NiTransform& outTarget, RE::NiTransform& outRawHand) const;
 
-        // Main-thread debug publication only. Returns the exact pending target
-        // that the next generated-body physics callback will consume.
-
-        /*
-         * Dynamic-twin publication (main thread only): the exact palm anchor
-         * and all 15 finger role frames this set drives its keyframed bodies
-         * with, refreshed every update. buildDynamicTwinShape builds the same
-         * hull the keyframed twin uses for those dimensions.
-         */
         const dynamic_hand_twin::TwinTargets& dynamicTwinTargets() const { return _dynamicTwinTargets; }
 
         struct PublishedSegmentFrame
@@ -91,19 +76,12 @@ namespace rock
             float length = 0.0f;
             float radius = 0.0f;
             float convexRadius = 0.0f;
-            // Bounds of the palm hull actually created, including dimension overrides.
             RE::NiPoint3 palmHalfExtents{};
         };
 
         using PublishedSegmentFrames =
             std::array<PublishedSegmentFrame, hand_collider_semantics::kHandSegmentColliderBodyCountPerHand>;
 
-        /*
-         * Every driven segment collider frame from the last update. Consumers
-         * that reason about the hand as a VOLUME - an object may not end up
-         * inside ANY segment - need the whole set. Main-thread publication,
-         * same contract as dynamicTwinTargets().
-         */
         const PublishedSegmentFrames& segmentColliderFrames() const { return _segmentFrames; }
 
         RE::hknpShape* buildDynamicTwinShape(const dynamic_hand_twin::TwinSlotFrame& slotFrame, bool isPalm) const;

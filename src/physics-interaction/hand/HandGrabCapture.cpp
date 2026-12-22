@@ -1,7 +1,3 @@
-// Grab capture, first half: validates the selected grab, prepares the object's
-// bodies and the authority proxy, extracts the object's mesh near the hand and
-// resolves the grab surface, contact policy, grabbed body and pivot from that
-// evidence (beginResolvedGrabCommit).
 #include "physics-interaction/hand/HandGrabInternal.h"
 
 namespace rock
@@ -44,13 +40,6 @@ namespace rock
             const std::vector<std::uint32_t>& mechanicalScopeBodyIds, const GrabSharedObjectContext& sharedContext,
             bool& adoptedPeerHeldBodyIds)
         {
-            /*
-             * The second hand has its own selected primary body for drive-frame
-             * capture, but the object body set is already owned by the first hand.
-             * Reusing the peer's committed body list keeps multipart activation,
-             * flag leases, release velocity, and final restoration on the same
-             * bodies instead of depending on a second close-selection rescan.
-             */
             adoptedPeerHeldBodyIds = false;
             std::vector<std::uint32_t> sourceBodyIds;
             if (sharedContext.hasPeerState() && sharedContext.peerHeldBodyIds &&
@@ -145,9 +134,7 @@ namespace rock
             const RE::NiTransform& proxyWorld)
         {
             GrabPalmBasisDelta result{};
-            // The proxy frame stores its axes as columns and the raw hand as rows, so the
-            // angle is taken against the proxy's row view. Comparing the stored matrices
-            // directly reports about twice the hand's own rotation for two frames that agree.
+            // Proxy stores axes in columns and raw hand in rows; compare against proxy's row view.
             result.rotationDegrees = transform_math::rotationDeltaDegrees(rawHandWorld.rotate,
                 makeGeneratedProxyAuthorityRelationFrame(proxyWorld).rotate);
             result.xAxisDegrees = axisDeltaDegrees(frameAxisWorld(rawHandWorld, RE::NiPoint3{ 1.0f, 0.0f, 0.0f }),
@@ -402,7 +389,6 @@ namespace rock
     {
         outExtraction.reset();
         outExtraction.meshSourceNode = meshSourceNode;
-        // Taken or not, the probe's read is never kept past this grab.
         GrabSharedExtraction shared = std::move(_grabSharedExtraction);
         _grabSharedExtraction.clear();
         if (!meshSourceNode) {
@@ -424,8 +410,6 @@ namespace rock
                     meshExtractionDepth, &outExtraction.stats, handPocketOnlyGrab);
                 return;
             }
-            // Authored placement needs no per-triangle contact/skin ownership
-            // records. Keep the same vertex positions for release spin limiting.
             const auto before = outExtraction.meshTriangles.size();
             extractAllTriangles(source, outExtraction.meshTriangles, meshExtractionDepth, &outExtraction.stats);
             if (source && outExtraction.meshTriangles.size() == before) {
@@ -576,12 +560,6 @@ namespace rock
         grabPointMode = "none";
         grabPointAuthoritySource = GrabPivotAuthoritySource::None;
         gripReason = meshSourceNode ? "noTriangles" : "noMeshSourceNode";
-        /*
-         * hknp selection identifies the object and body only. The grabbed point
-         * is always on the rendered mesh: object collision often sits well off
-         * the visible surface, and holding a collision point made grabs no
-         * finger touched. No mesh point, no grab (the caller refuses).
-         */
         if (sel.hasHitPoint && sel.hasHitNormal) {
             const GrabSurfaceHit collisionSurfaceHit = makeCollisionQueryGrabSurfaceHit(sel, collidableNode);
             if (collisionSurfaceHit.valid) {
@@ -599,11 +577,6 @@ namespace rock
             const bool closeGrabNeedsPalmPocketMeshAuthority =
                 !grabSurfaceTriangles.empty() && (handPocketOnlyGrab || !sel.isFarSelection);
             if (closeGrabNeedsPalmPocketMeshAuthority) {
-                /*
-                     * One grab point, chosen in order: the mesh point nearest
-                     * the palm centre (close grabs), the mesh point the palm
-                     * faces at a pull catch, the mesh point at the selection hit.
-                     */
                 const RE::NiPoint3 grabPivotAWorld = palmPocketPivotAWorld;
                 const RE::NiPoint3 palmDir = computePalmNormalFromHandBasis(proxyAuthorityFrameWorldAtGrab, _isLeft);
                 const auto closePocket = grab_three_phase::buildGrabPocketFrameWithPalmCenter(
@@ -612,7 +585,6 @@ namespace rock
                 const RE::NiPoint3 pocketAuthorityPoint =
                     closePocket.valid ? closePocket.palmCenterWorld : grabPivotAWorld;
                 const RE::NiPoint3 pocketAuthorityNormal = closePocket.valid ? closePocket.palmNormalWorld : palmDir;
-                // A hand reach (grabSelectedObject) searches the whole close reach.
                 const float palmPocketSnapDistance = (std::max)({ g_rockConfig.rockGrabPocketRadiusGameUnits,
                     g_rockConfig.rockGrabAlignmentMaxSelectionToMeshDistance,
                     g_rockConfig.rockGrabTouchAcquireDistanceGameUnits,
@@ -652,16 +624,6 @@ namespace rock
                 }
             }
 
-            /*
-                 * A pull is caught about 27 units from the hand, beyond the palm
-                 * pocket's snap range, and its stored hit point was picked by the
-                 * selection ray at range: the face that looked at the player
-                 * then. The seat keeps the object's rotation, so holding that
-                 * point leaves its face sloping away from the palm (a visible gap)
-                 * and the fingers close on air. Take the point the palm faces at
-                 * the catch instead: the nearest front-facing mesh point to the
-                 * palm line, on the object as it arrived.
-                 */
             if (!meshGrabFound && (selection.grabbedFromPullCatch || selection.reachArrival) &&
                 !grabSurfaceTriangles.empty()) {
                 const RE::NiPoint3 palmDir = computePalmNormalFromHandBasis(proxyAuthorityFrameWorldAtGrab, _isLeft);
@@ -789,9 +751,6 @@ namespace rock
                                 ? object_physics_body_set::PrimaryBodyChoiceReason::NearestAccepted
                                 : object_physics_body_set::PrimaryBodyChoiceReason::NoAcceptedBody));
 
-        // Count-based loose ammo is held by its visible branch body. The root
-        // body is a geometry-less cube the selection ray often hits first; it
-        // is carried with the branch instead (restoreCountBasedAmmoAssembly).
         bool carriedAmmoAssembly = false;
         if (!ragdollGrab && _ammoCarry.active() && preparedBodySet.containsAcceptedBody(_ammoCarry.primaryBodyId) &&
             preparedBodySet.containsAcceptedBody(_ammoCarry.anchorBodyId)) {
@@ -888,15 +847,12 @@ namespace rock
                 scope.driveDecision.reason = component.reason;
                 scope.driveDecision.includeConnectedLinearVelocity = false;
                 scope.driveDecision.includeConnectedAngularVelocity = false;
-                // A living actor's motors hold its other limbs to the animation:
-                // drive with the held limb's mass only, never drag the whole body.
+                // Live limbs use limb mass only; actor motors hold the rest of the body.
                 scope.driveDecision.includeConnectedMass = !component.fixedAttached &&
                     selectedObject.extensionSelection.kind != api::native_interaction::SelectionKind::DirectLiveLimb;
                 scope.reason = component.reason;
                 outResolution.surfaceOwnerMatchesResolvedBody = true;
                 surface.surfaceHit.resolvedOwnerMatchesBody = true;
-                // Corpse support may be position-only, but its posed surface
-                // and native body identity above are mandatory.
                 outResolution.relaxedArticulatedAuthority = true;
             }
         }
@@ -923,8 +879,6 @@ namespace rock
         }
 
         const auto& selectedObject = _currentSelection;
-        // Validate the resolved owner node transform before staging _savedObjectState
-        // so a rejected capture leaves no phantom retained reference behind.
         auto* ownerCell = selectedObject.refr ? selectedObject.refr->GetParentCell() : nullptr;
         auto* ownerWorld = ownerCell ? ownerCell->GetbhkWorld() : nullptr;
         auto* bodyCollisionObject =
@@ -977,12 +931,6 @@ namespace rock
         performance_profiler::ScopedTimer stageTimer(performance_profiler::Scope::GrabPivotEvidence);
         outEvidence = {};
         const auto& sel = _currentSelection;
-        /*
-         * The surface resolver already chose the single grab point. This stage
-         * only records the hand contacts touching the object (they decide
-         * whether a pulled object counts as touching on arrival) and describes
-         * that point for the seat and held drive.
-         */
         outEvidence.semanticContacts = collectFreshSemanticContactsForBodyWithinSeconds(bodyCapture.bodyId.value,
             (std::max)(0.0f, g_rockConfig.rockGrabOppositionContactMaxAgeSeconds));
         const auto pocket = grab_three_phase::buildGrabPocketFrameWithPalmCenter(proxy.proxyAuthorityFrameWorldAtGrab,

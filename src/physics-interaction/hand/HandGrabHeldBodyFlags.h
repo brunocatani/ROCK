@@ -1,5 +1,3 @@
-// Body flags and activation of a held object's bodies: the flags a hold sets,
-// the leases that own them, and their release.
 #pragma once
 
 #include "physics-interaction/hand/HandGrabInternal.h"
@@ -10,9 +8,7 @@ namespace rock::hand_grab_internal
 
     constexpr std::uint32_t heldCollisionParticipationFlags(grab_target::Kind targetKind)
     {
-        // Key-2 manifold events (0x40, also used by hands/bipod) report a
-        // loose prop's sustained surface contact even without an impact.
-        // Other grab kinds keep their existing notification contract.
+        // 0x40 enables Key-2 manifold events for sustained surface contact.
         return 0x80u | (targetKind == grab_target::Kind::LooseObject ? 0x40u : 0u);
     }
 
@@ -65,15 +61,6 @@ namespace rock::hand_grab_internal
     inline HeldBodyFlagLeaseSummary acquireHeldObjectBodyFlagLeases(RE::hknpWorld* world, std::uint32_t primaryBodyId,
         const std::vector<std::uint32_t>& heldBodyIds, grab_target::Kind targetKind, std::uintptr_t ownerToken)
     {
-        /*
-             * Proxy-constraint grab replaced the native held-object action, but the
-             * old path owned two different flag contracts: collision flags were
-             * leased across the accepted held body set by ROCK, while the native action leased
-             * 0x08000000 only on its selected primary body. Keeping that split is
-             * important for multipart weapons because secondary collision bodies
-             * should participate in the hold without all becoming grab-authority
-             * bodies.
-             */
         HeldBodyFlagLeaseSummary summary{};
         if (!world || ownerToken == 0) {
             return summary;

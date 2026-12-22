@@ -1,14 +1,5 @@
 #pragma once
 
-/*
- * Three-phase grab is the new generic-object authority layer. The old path let
- * surface normals, contact patches, opposition contacts, raw ray hits, visible
- * hand reverse solving, and multiple pivots all decide part of the same grab. This
- * policy keeps those signals as evidence only: the generated/proxy authority
- * frame builds a stable pocket, object evidence builds one grip area, and the
- * dynamic native spring receives a body-local grip point plus a pocket target.
- */
-
 #include "RE/NetImmerse/NiPoint.h"
 #include "RE/NetImmerse/NiTransform.h"
 #include "physics-interaction/TransformMath.h"
@@ -96,13 +87,6 @@ namespace rock::grab_three_phase
         return dot(value, reference) < 0.0f ? RE::NiPoint3{ -value.x, -value.y, -value.z } : value;
     }
 
-    /*
-     * The mesh long axis is an unoriented line. Authored cross-palm Z reverses
-     * anatomical direction between the hands, but authored +X points toward
-     * the fingertips on both. Resolve those live axes first, then add the +X
-     * component directly. Mirroring the angle sign would instead send one
-     * hand's line toward -X.
-     */
     inline RE::NiPoint3 buildGripPresentationAxisTowardFingertips(const RE::NiPoint3& crossPalmWorld,
         const RE::NiPoint3& fingerForwardWorld, float tiltDegrees)
     {
@@ -138,13 +122,6 @@ namespace rock::grab_three_phase
     inline GrabPocketFrame buildGrabPocketFrameWithPalmCenter(const RE::NiTransform& basisWorld, bool isLeft,
         const RE::NiPoint3& palmCenterWorld, float pocketDepthGameUnits, float pocketRadiusGameUnits)
     {
-        /*
-         * Dynamic grab callers pass the generated/proxy authority relation
-         * frame here. That row-view preserves the generated collider's local
-         * axes for pocket roll without letting the raw controller hand basis
-         * pull the pocket around a separate rotation origin. Legacy callers
-         * that still need authored handspace use buildGrabPocketFrame below.
-         */
         GrabPocketFrame frame{};
         frame.basisWorld = basisWorld;
         frame.palmCenterWorld = palmCenterWorld;
@@ -315,8 +292,6 @@ namespace rock::grab_three_phase
         result.frontHemisphere = result.signedPalmDistanceGameUnits >= -behindTolerance;
 
         if (!result.frontHemisphere) {
-            // An object behind the palm plane converges into the palm instead of
-            // refusing the grab.
             result.accepted = true;
             result.phase = AcquisitionPhase::NearConverging;
             result.reason = input.programmaticArrival ? "programmaticArrivalBehindPalm" : "behindPalmConverging";
@@ -481,8 +456,6 @@ namespace rock::grab_three_phase
         float maxTimeSeconds = 0.0f;
         float touchDistanceGameUnits = 4.0f;
         float pocketRadiusGameUnits = 9.0f;
-        // Elapsed stable dwell inside the pocket (historical 3-frame tuning
-        // at the 90 Hz baseline), rate-independent in seconds.
         float stableInsidePocketSeconds = 0.0f;
         float requiredStableInsidePocketSeconds = 3.0f / 90.0f;
         float maxSeparatingSpeedGameUnitsPerSecond = 40.0f;
@@ -526,7 +499,6 @@ namespace rock::grab_three_phase
                 !std::isfinite(input.previousGripErrorGameUnits) ||
                 decision.separatingSpeedGameUnitsPerSecond <= maxSeparatingSpeed);
 
-        // Measured elapsed dwell only: an unmeasurable frame holds the dwell.
         const float measuredDelta =
             std::isfinite(input.deltaSeconds) && input.deltaSeconds > 0.0f ? input.deltaSeconds : 0.0f;
         decision.nextStableInsidePocketSeconds =

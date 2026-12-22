@@ -1,7 +1,3 @@
-// The capsule finger solve run against the selected object before a grab: the
-// probe contact check every close grab passes (evaluateGrabProbeContact) and
-// the probe visualizer (DebugOverlay.DebugDrawGrabFingerProbes) share it, so
-// the drawn probes are exactly what the check saw.
 #include "physics-interaction/hand/Hand.h"
 #include "physics-interaction/hand/HandGrabInternal.h"
 
@@ -30,13 +26,9 @@ namespace rock
         namespace preview = grab_finger_probe_preview;
         namespace sweep = grab_finger_capsule_sweep;
 
-        // Bound on the one-time copy of a selected object's mesh.
         constexpr std::size_t kMaxPreviewTriangles = 250'000;
-        // A mesh above the solve index's capacity keeps the triangles nearest
-        // the hand; they are re-picked once the hand moves this far (object-local).
         constexpr float kNearestRebuildDistance = 4.0f;
 
-        // The options solveAndPublishGrabFingerPose uses.
         sweep::Options solveOptions()
         {
             return sweep::Options{
@@ -74,11 +66,6 @@ namespace rock
             });
         }
 
-        /*
-         * The drawn finger skeleton placed at handWorld, read as
-         * logGrabPoseQuality reads it: the chain relative to its own wrist,
-         * moved from the raw hand onto the hand that is drawn.
-         */
         bool resolveDrawnFingers(bool isLeft, const RE::NiTransform* heldVisualHand,
             root_flattened_finger_skeleton_runtime::Snapshot& skeleton, RE::NiTransform& handWorld)
         {
@@ -98,18 +85,14 @@ namespace rock
         RE::NiPoint3 labelAnchorFor(const root_flattened_finger_skeleton_runtime::Snapshot& skeleton,
             const RE::NiTransform& handWorld)
         {
-            // Above the back of the hand, clear of the fingers and the object.
             constexpr float kLabelLiftGameUnits = 7.0f;
             return skeleton.palmNormalValid ? handWorld.translate - skeleton.palmNormalWorld * kLabelLiftGameUnits
                                             : handWorld.translate;
         }
 
-        // How long a mesh copy outlives the hand's close selection on its object.
         constexpr float kUnusedKeepSeconds = 0.5f;
         constexpr std::size_t kMaxShapePlacements = 2048;
 
-        // The shapes extractAllTriangles reads under node, in the same order,
-        // each placed in the object node's space. False when the list overflows.
         template <class ShapePlacement>
         bool collectShapePlacements(RE::NiAVObject* node, const RE::NiTransform& worldToObject, int maxDepth,
             std::vector<ShapePlacement>& out)
@@ -136,8 +119,6 @@ namespace rock
             return true;
         }
 
-        // Rounding of a rigidly moving object's world transforms stays far inside
-        // these; a part that moves against the object node does not.
         bool samePlacement(const RE::NiTransform& a, const RE::NiTransform& b)
         {
             constexpr float kTranslation = 0.02f;
@@ -203,7 +184,6 @@ namespace rock
         const sweep::Options options = solveOptions();
 
         if (isHolding()) {
-            // While holding: the spheres along the fingers as they are drawn.
             if (_grabFingerProbePreview.extracted) {
                 _grabFingerProbePreview.clear();
             }
@@ -228,10 +208,6 @@ namespace rock
                 const sweep::FingerChainPose pose{ { chain.points[0], chain.points[1], chain.points[2], tipEnd } };
                 appendFingerSpheres(out, pose, finger, options.radii, index, objectWorld);
 
-                // The capsule result is not kept after publication; contact and
-                // curl recover its outcome (a blocked finger sits at the open
-                // pose without contact, a free one at the minimum curl). A
-                // finger closed past an intersection is shown as a contact.
                 auto& state = out.fingers[finger];
                 const bool contact = ((_grabFingers.pose.contactValidMask >> finger) & 1u) != 0;
                 state.curl = _grabFingers.pose.values[finger];
@@ -281,14 +257,6 @@ namespace rock
         const int depth = (std::max)(1, g_rockConfig.rockObjectPhysicsTreeMaxDepth);
         const std::array<RE::NiAVObject*, 3> sourceNodes{ meshNode, objectNode, root };
         cache.unusedSeconds = 0.0f;
-        /*
-         * The copy is reused across the retries of a held grip: reading an
-         * 85,156-triangle rifle again for every retry cost 8.5 ms each. It is
-         * read again when the object or its nodes change, when a skinned or
-         * dynamic mesh deforms against its node (the grab check; the overlay
-         * keeps its copy), and when a rigid model's shapes no longer sit
-         * where they sat in the object node's space.
-         */
         bool reuse = cache.extracted && cache.refFormId == formId && cache.objectNodeKey == objectKey &&
             cache.meshNodeKey == meshKey && !(refreshDeformingMesh && !cache.rigid);
         if (reuse && cache.rigid) {
@@ -300,16 +268,13 @@ namespace rock
         }
         if (!reuse) {
             performance_profiler::ScopedTimer meshReadTimer(performance_profiler::Scope::GrabProbeMeshRead);
-            // Same sources the grab tries: the visual node, then the collision owner, then the root.
             std::vector<TriangleData> worldTriangles;
             MeshExtractionStats stats{};
             std::uint8_t sourceNode = 0;
             if (commitShare) {
-                // One read for this check and the commit that follows it.
                 auto& shared = _grabSharedExtraction;
                 extractAllSurfaceTrianglesRecursive(meshNode, shared.meshTriangles, shared.surfaceTriangles, depth,
                     &shared.stats, handPocketOnlyGrab, &worldTriangles);
-                // The commit's own recovery paths run when either reader got nothing.
                 shared.valid = !worldTriangles.empty() && !shared.meshTriangles.empty();
                 if (shared.valid) {
                     shared.frameIndex = runtime_state::currentFrame().frameIndex;
@@ -399,7 +364,6 @@ namespace rock
         }
 
         performance_profiler::ScopedTimer solveTimer(performance_profiler::Scope::GrabProbeSolve);
-        // The grab's own solve, with the hand where it is drawn and the object where it is.
         const auto tips = sweep::tipLengths(skeleton);
         const auto result = sweep::solve(rig, handBone, tips, cache.index, objectWorld, options);
         for (std::size_t finger = 0; finger < 5; ++finger) {
@@ -411,7 +375,6 @@ namespace rock
             auto& state = out.fingers[finger];
             state.curl = result.values[finger];
             state.state = stateOf(result.fingers[finger]);
-            // The tip's path over the whole sweep: open pose down to the minimum curl.
             for (std::size_t i = 0; i < preview::kTipPathPoints; ++i) {
                 const float t = static_cast<float>(i) / static_cast<float>(preview::kTipPathPoints - 1);
                 const float curl = 1.0f + (options.minValue - 1.0f) * t;
@@ -422,8 +385,6 @@ namespace rock
             state.tipPathCount = static_cast<std::uint8_t>(preview::kTipPathPoints);
             state.valid = true;
         }
-        // The pinch line: spheres of the tip capsule's radius along the straight
-        // line between the live thumb and index tips, within the pinch's gap.
         const auto& thumbChain = skeleton.fingers[0];
         const auto& indexChain = skeleton.fingers[1];
         if (thumbChain.valid && indexChain.valid) {
@@ -467,7 +428,6 @@ namespace rock
             cache.unusedSeconds = 0.0f;
             return;
         }
-        // A selection can drop for a frame between two retries of a held grip.
         cache.unusedSeconds += std::isfinite(deltaSeconds) && deltaSeconds > 0.0f ? deltaSeconds : 0.0f;
         if (cache.unusedSeconds > kUnusedKeepSeconds) {
             cache.clear();
@@ -502,7 +462,6 @@ namespace rock
         if (result.fingerMask != 0) {
             result.reason = "meshContact";
         } else if (probes.meshBetweenThumbAndIndex) {
-            // Thumb and index hold it between them without either arc meeting it.
             result.fingerMask = 0x03;
             result.reason = "meshBetweenThumbAndIndex";
         } else {
@@ -512,19 +471,6 @@ namespace rock
         return result;
     }
 
-    /*
-     * Mesh-reach lease. Object collision often sits well off the visible mesh,
-     * so a hand reaching for the mesh is stopped by the collision first (the
-     * keyframed hand colliders shove a loose object, the dynamic proxy stops at
-     * a fixed one) and the probe check refuses the grab. A grab refused that
-     * way leases the object: PhysicsInteraction::publishHeldBodyExclusion drops
-     * this hand's collider pairs with its bodies and publishHeldProxyExclusion
-     * lets the proxies through it, so the hand reaches into the collision and
-     * the held grip retries until a finger touches the mesh where the player
-     * wants it. The lease ends when the hand holds something, or once the grip
-     * is released and the hand is outside the object's bound, so collision
-     * never comes back with the hand inside it. Game thread only.
-     */
     void Hand::beginMeshReachLease(RE::bhkWorld* bhkWorld, RE::hknpWorld* world)
     {
         const auto& selection = _currentSelection;
@@ -575,7 +521,6 @@ namespace rock
             return;
         }
         if (isHolding()) {
-            // A held object's collision belongs to the grab's own exclusions.
             endMeshReachLease("holding");
             return;
         }
@@ -587,8 +532,7 @@ namespace rock
             endMeshReachLease("no3D");
             return;
         }
-        // The hand must be clear of the object before collision returns, or the
-        // returning pairs would shove the object off the hand.
+        // Wait until hand clears the bound so returning collision doesn't shove the object.
         constexpr float kClearanceGameUnits = 6.0f;
         const auto& bound = root->worldBound;
         const RE::NiPoint3 offset = handWorldPoint - bound.center;

@@ -48,7 +48,6 @@ namespace rock::surface_mesh_grab_policy
 
     [[nodiscard]] inline bool finitePoint(const RE::NiPoint3& point) { return vector_math::hasFiniteComponents(point); }
 
-    // A hand world inverts and is not mirrored: a negative scale is rejected.
     [[nodiscard]] inline bool isUsableHandWorld(const RE::NiTransform& value)
     {
         return transform_math::isInvertibleTransform(value) && value.scale > 0.0f;

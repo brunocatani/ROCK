@@ -1,9 +1,5 @@
 #pragma once
 
-/*
- * Grab telemetry helpers are grouped here to keep sampled transform diagnostics and overlay formatting separate from grab authority.
- */
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,16 +13,6 @@
 #include "physics-interaction/TransformMath.h"
 #include "physics-interaction/VectorMath.h"
 #include "physics-interaction/grab/GrabCore.h"
-
-// ---- Grab transform telemetry ----
-
-/*
- * Grab transform telemetry is diagnostic-only: it compares ROCK's live grab
- * frames against captured object/hand-space relationships without changing the
- * active constraint, held-object target, or finger pose path. Keeping the math and stamped
- * formatting here lets the VR overlay and log rows report the same values, so an
- * in-game screenshot can be matched to the exact numeric frame in ROCK.log.
- */
 
 namespace rock::grab_transform_telemetry
 {
@@ -55,13 +41,6 @@ namespace rock::grab_transform_telemetry
 
     inline OrientationBasis makeOrientationBasis(const RE::NiTransform& transform)
     {
-        /*
-         * This is the native-mesh axis view: local X/Y/Z transformed through the
-         * same verified FO4VR NiTransform convention used by collision/grab math.
-         * It intentionally does not use matrix columns, because those are useful
-         * low-level diagnostics but not the engine-authored "where local axis
-         * points in world" view the grab snap needs.
-         */
         OrientationBasis result{};
         result.x = normalizeDirectionOrFallback(
             transform_math::rotateLocalVectorToWorld(transform.rotate, RE::NiPoint3{ 1.0f, 0.0f, 0.0f }),

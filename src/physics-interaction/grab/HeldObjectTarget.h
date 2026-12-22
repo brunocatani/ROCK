@@ -4,8 +4,6 @@
 
 namespace rock::held_object_target
 {
-    // Per-Hand value state, read/written only by ROCK's frame owner. Physics
-    // receives the resulting proxy target through the existing drive queue.
     struct Lease
     {
         api::OwnerToken owner{};

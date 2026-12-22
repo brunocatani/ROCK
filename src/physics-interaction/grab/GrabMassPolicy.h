@@ -5,9 +5,6 @@
 
 namespace rock::grab_mass_policy
 {
-    // Some loose WEAP bodies expose composite inverse-mass data that is heavier
-    // than large world clutter. Clamp only while the loose weapon is held; the
-    // original packed mass is restored with the rest of the Havok motion state.
     inline constexpr float kLooseWeaponGrabMassCeiling = 50.0f;
 
     [[nodiscard]] inline float massFromInverseMass(float inverseMass) noexcept

@@ -9,22 +9,6 @@
 
 #include "RE/NetImmerse/NiTransform.h"
 
-/*
- * Controller-space transport of sampled hand chains under FRIK API v2.3.
- *
- * The live flattened array can be rebuilt before arm IK and differs from
- * both the current scene nodes and the last final render. Its own sampled
- * wrist must be the source of the delta; a last-frame wrist cannot transport
- * this array. TrackedHandIsolationPolicy supplies the destination hand root.
- *
- * FRIK's hand pose lives in locals below the hand root, so carrying the root
- * and everything under it by the rigid delta between the isolated controller
- * root and the rendered root is exact for the hand and fingers. The forearm
- * bones above the root take the same delta: the hand compound keeps the shape
- * it was rendered with and only its elbow end differs by the solver's small
- * elbow shift for the claim offset. Upper arm, collarbone and twists stay
- * rendered; body colliders collide where the body draws.
- */
 namespace rock::rendered_bone_transport_policy
 {
     enum class HandChainSide : std::uint8_t
@@ -34,7 +18,6 @@ namespace rock::rendered_bone_transport_policy
         Left,
     };
 
-    // A delta below these is the claim-free case (isolated root == rendered root).
     inline constexpr float kIdentityTranslationEpsilonGameUnits = 0.0005f;
     inline constexpr float kIdentityRotationEpsilonDegrees = 0.005f;
 
@@ -55,8 +38,6 @@ namespace rock::rendered_bone_transport_policy
             return HandChainSide::None;
         }
         const std::string_view tail = name.substr(5);
-        // A shared full-body capture also contains optional attachment/helper
-        // bones. Preserve the original hand-only capture's admitted chain.
         const bool finger = tail.starts_with("Finger") &&
             skeleton_bone_debug_math::containsExact(skeleton_bone_debug_math::kRequiredFingerBoneNames, name);
         if (tail == "Hand" || tail == "ForeArm1" || tail == "ForeArm2" || tail == "ForeArm3" || finger) {
@@ -65,10 +46,6 @@ namespace rock::rendered_bone_transport_policy
         return HandChainSide::None;
     }
 
-    /*
-     * delta = controllerRoot * inverse(renderedRoot). Inactive when either root
-     * is missing or when the two coincide, so claim-free frames pass through.
-     */
     [[nodiscard]] inline HandTransport makeHandTransport(const RE::NiTransform& controllerRootInput,
         const bool controllerRootValid, const RE::NiTransform& renderedRootInput, const bool renderedRootValid) noexcept
     {
@@ -78,13 +55,9 @@ namespace rock::rendered_bone_transport_policy
             !transform_math::isNonCollapsedTransform(renderedRootInput)) {
             return transport;
         }
-        // Both roots are scene bases with float drift; the transpose inverse
-        // below only cancels for an orthonormal basis.
+        // Orthonormalize first so transpose inverse cancels scene float drift.
         const RE::NiTransform controllerRoot = transform_math::orthonormalizedTransform(controllerRootInput);
         const RE::NiTransform renderedRoot = transform_math::orthonormalizedTransform(renderedRootInput);
-        // Coincidence is judged on the roots themselves: the delta's translation
-        // carries float rounding of the world coordinate (thousandths of a unit
-        // at 46000 gu), which would read as motion.
         if (isolation::translationGameUnits(controllerRoot, renderedRoot) <= kIdentityTranslationEpsilonGameUnits &&
             isolation::rotationDegrees(controllerRoot, renderedRoot) <= kIdentityRotationEpsilonDegrees &&
             std::fabs(controllerRoot.scale - renderedRoot.scale) <= 0.000001f) {
@@ -110,14 +83,11 @@ namespace rock::rendered_bone_transport_policy
             transform_math::orthonormalizedTransform(renderedWorld));
     }
 
-    // Move only array worlds. refNode worlds are independent, current scene
-    // samples and must never receive a delta derived from the flattened array.
-    // Validate the whole chain before changing any entry.
+    // Move only array worlds, never refNode worlds.
     template <class Bones>
     [[nodiscard]] inline bool transportSnapshotHand(Bones& bones, HandChainSide side,
         const RE::NiTransform& controllerRoot, std::string_view* rejectedSource = nullptr) noexcept
     {
-        // The optional diagnostic borrows a bone name only until the caller logs it.
         if (rejectedSource)
             *rejectedSource = {};
         if (side == HandChainSide::None || !transform_math::isNonCollapsedTransform(controllerRoot)) {

@@ -23,9 +23,6 @@ namespace rock::grab_palm_seat
         bool valid = false;
     };
 
-    // Clip each triangle to the palm's projected rectangle before measuring
-    // depth. A tab beside the palm cannot displace the seat. Clipping also
-    // retains coarse faces whose vertices all lie outside the footprint.
     template <class Triangles, class ProjectPoint>
     DepthResult computeDepth(const Triangles& triangles, float halfAlong, float halfAcross, float maxDepth,
         ProjectPoint project)
@@ -48,7 +45,6 @@ namespace rock::grab_palm_seat
         float bestDepth = 0.0f;
         std::uint32_t samples = 0;
         for (const auto& triangle : triangles) {
-            // A triangle clipped by four planes has at most seven vertices.
             std::array<Point, 8> polygon{ project(triangle.v0), project(triangle.v1), project(triangle.v2) };
             std::size_t count = 3;
             for (std::size_t i = 0; i < count; ++i) {

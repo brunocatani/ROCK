@@ -1,7 +1,3 @@
-// Hand::releaseGrabbedObject: ends a grab. Computes and applies the throw
-// velocity from the recent hand and object motion, restores the object's
-// bodies, flags and hand collision, removes the grab authority proxy and starts
-// the hand's visual return.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
 #include "physics-interaction/hand/HandGrabHeldBodyMotion.h"
@@ -57,17 +53,10 @@ namespace rock
             float angularVelocityCap{ 0.0f };
         };
 
-        // The one throw composition: a held object's release and a carried
-        // weapon's release differ only in the histories they pass.
         ReleaseMotion composeReleaseMotion(const release_velocity::History<RE::NiPoint3>::Peaks& hand,
             const release_velocity::History<RE::NiPoint3>::Peaks& object, bool contactSoftening, float leverGameUnits)
         {
             ReleaseMotion motion{};
-            // The hand history holds the arm's motion in player space, world
-            // axes; hand.carrier is the player's locomotion. The throw
-            // multiplier scales only the arm: the object leaves with the
-            // player's own speed plus the scaled throw. The object history is
-            // world velocity, so locomotion comes off it the same way.
             motion.linearVelocityHavok = grab_held_response::composeControllerReleaseVelocity(
                 grab_held_response::ReleaseVelocityInput<RE::NiPoint3>{
                     .controllerDerivedEnabled = g_rockConfig.rockGrabControllerDerivedThrowVelocityEnabled,
@@ -104,8 +93,6 @@ namespace rock
 
     Hand::CarriedWeaponThrow Hand::composeCarriedWeaponThrow(float leverGameUnits) const
     {
-        // The weapon rode the hand, so the hand's motion is also the weapon's;
-        // there is no held body with a solved velocity of its own.
         const auto handHistory = _release.controllerHistory.peaks(runtime_state::currentFrame().timing.elapsedGameSeconds);
         if (handHistory.count == 0)
             return {};
@@ -137,8 +124,6 @@ namespace rock
         }
 
         held_scene_presentation::clearHeldBodies(_isLeft);
-        // Last carry before the release velocity reaches the held body set,
-        // so the root body leaves the hand with the visible branch.
         carryCountBasedAmmoAnchor(world);
         clearCountBasedAmmoCarry();
 
@@ -288,8 +273,6 @@ namespace rock
                     releaseContext.finalObjectRelease ? "yes" : "no");
             }
 
-            // A pending pickup still owns a loose world object. Wake it even
-            // without throw history, so rejection leaves an ordinary drop.
             if (releaseContext.finalObjectRelease && shouldActivateReleasedBodies(releaseContext.disposition)) {
                 const auto releaseActivation =
                     activateHeldObjectBodySet(world, _savedObjectState.bodyId.value, _heldBodyIds);

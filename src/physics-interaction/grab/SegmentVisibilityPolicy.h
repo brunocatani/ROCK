@@ -41,8 +41,7 @@ namespace rock::segment_visibility
         }
     };
 
-    // Native 141C1D200/141C1D360 choose a whole segment or its children.
-    // 141C1D3E0 and draw consumer 141DA03D0 establish index offset / triangle count.
+    // Matches native 141C1D200 / 141C1D360 / 141C1D3E0 / 141DA03D0.
     inline VisibleRanges resolve(std::span<const Segment> segments, std::span<const std::uint32_t> roots,
         std::uint32_t triangleCount) noexcept
     {

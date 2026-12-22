@@ -11,21 +11,8 @@
 #include "physics-interaction/VectorMath.h"
 #include "physics-interaction/debug/DebugMath.h"
 
-/*
- * Hand collider types are grouped here so semantic IDs, collider geometry, and grab pivot math remain one generated-hand-collider surface.
- */
-
-// ---- Hand collider semantic types ----
-
 namespace rock::hand_collider_semantics
 {
-    /*
-     * ROCK now treats the live FRIK-mutated root skeleton as the hand collision
-     * source of truth. The legacy box is not a gameplay fallback for this path:
-     * Havok still needs one constraint body, but that body is a generated palm
-     * anchor with the same semantic table as the finger bodies around it.
-     */
-
     enum class HandFinger : std::uint8_t
     {
         Thumb = 0,
@@ -235,18 +222,8 @@ namespace rock::hand_collider_semantics
     }
 }
 
-// ---- Hand bone collider geometry math ----
-
 namespace rock::hand_bone_collider_geometry_math
 {
-    /*
-     * These helpers convert the validated live bone graph into stable collider
-     * frames. Child bone translation defines each segment direction, while bone
-     * rotation supplies roll. Palm landmarks are derived from the root-flattened
-     * hand bone plus live finger bases so the new constraint anchor follows the
-     * visual hand instead of the removed legacy box.
-     */
-
     template <class Vector>
     inline Vector makeVector(float x, float y, float z)
     {
@@ -303,10 +280,6 @@ namespace rock::hand_bone_collider_geometry_math
 
     struct ColliderDimensionLimits
     {
-        // Generated colliders are fed by live root-flattened skeleton data, so
-        // dimensions are treated as a runtime trust boundary. Bad single-frame
-        // skeleton samples and compounded settings scale mistakes must be rejected
-        // before Havok shape creation instead of producing oversized bodies.
         float minLength = 0.05f;
         float maxLength = 80.0f;
         float minRadius = 0.01f;
@@ -365,13 +338,7 @@ namespace rock::hand_bone_collider_geometry_math
     template <class Matrix, class Vector>
     inline Matrix matrixFromAxes(const Vector& xAxis, const Vector& yAxis, const Vector& zAxis)
     {
-        /*
-         * Generated body/hand colliders use the convention verified in game for
-         * physical hull placement: each generated axis is stored as a column of
-         * the Ni matrix. Do not change this to match grab-frame math. The
-         * collider convention is a native-body placement convention; dynamic
-         * grab adapts it at the explicit grab-authority boundary below.
-         */
+        // Generated collider frames store local axes in matrix columns (native-body placement convention).
         Matrix matrix{};
         matrix.entry[0][0] = xAxis.x;
         matrix.entry[1][0] = xAxis.y;
@@ -388,12 +355,6 @@ namespace rock::hand_bone_collider_geometry_math
     template <class Transform, class Vector>
     inline Vector generatedColliderLocalVectorToWorld(const Transform& frameWorld, const Vector& localVector)
     {
-        /*
-         * Generated collider placement frames are column-authored native body
-         * frames. Configured local seat/tuning offsets must read local X/Y/Z
-         * from those stored columns instead of TransformMath's row-axis
-         * NiTransform convention.
-         */
         const auto& matrix = frameWorld.rotate;
         const Vector rotated = makeVector<Vector>(matrix.entry[0][0] * localVector.x +
                 matrix.entry[0][1] * localVector.y + matrix.entry[0][2] * localVector.z,
@@ -441,15 +402,7 @@ namespace rock::hand_bone_collider_geometry_math
     template <class Transform>
     inline Transform generatedColliderFrameToGrabAuthorityFrame(const Transform& colliderFrame)
     {
-        /*
-         * The root-flattened generated collider frame is the runtime visual
-         * truth. In-game proxy isolation proved the older transpose adapter made
-         * the hidden grab authority body rotate differently from the working
-         * palm/finger colliders. Body-A must therefore consume the same physical
-         * frame that the generated collider body consumes. Any grab-space math
-         * that needs an inverse or relative transform must do that in the saved
-         * object relation, not by changing the physical proxy orientation.
-         */
+        // Proxy body consumes the column-axis collider frame directly (do not transpose).
         return colliderFrame;
     }
 
@@ -462,15 +415,6 @@ namespace rock::hand_bone_collider_geometry_math
         float radius = 0.5f;
         float convexRadius = 0.1f;
         bool extrapolateFromPrevious = false;
-        /*
-         * With extrapolateFromPrevious: aim the extrapolated end along the
-         * START bone's own long axis instead of continuing the previous→start
-         * segment straight. The rig's long-axis convention is detected on the
-         * PREVIOUS bone (a bone's child sits on its long axis at any curl) and
-         * applied to the start bone's rotation, so a flexed distal joint bends
-         * the tip collider the way the rendered phalanx bends. Falls back to
-         * the straight continuation when the detected axis is implausible.
-         */
         bool extrapolateAlongStartBoneAxis = false;
         float extrapolatedLengthScale = 0.65f;
     };
@@ -531,9 +475,6 @@ namespace rock::hand_bone_collider_geometry_math
                         bestLocalAxis = axisDot >= 0.0f ? localAxis : mul(localAxis, -1.0f);
                     }
                 }
-                // Plausibility gate: the rig long axis must roughly match the
-                // observed segment or the bone data is not trustworthy this
-                // frame — keep the straight continuation instead.
                 if (bestAbsDot > 0.5f) {
                     const Vector startAxisWorld =
                         debug_axis_math::rotateNiLocalToWorld(input.start.rotate, bestLocalAxis);
@@ -621,12 +562,7 @@ namespace rock::hand_bone_collider_geometry_math
     template <class Vector>
     inline std::vector<Vector> makePalmBoxHullPoints(float lengthValue, float palmDepthValue, float crossPalmWidthValue)
     {
-        /*
-         * Palm boxes follow the corrected runtime proxy convention:
-         * local X=fingers, local Y=palm depth (+Y back, -Y palm face), and
-         * local Z=cross-palm width. Keep the wrapper explicit so the Y/Z swap
-         * cannot hide inside the generic rounded-box argument order again.
-         */
+        // Local X = fingers, Y = palm depth (+Y back, -Y palm face), Z = cross-palm width.
         return makeRoundedBoxHullPoints<Vector>(lengthValue, palmDepthValue, crossPalmWidthValue);
     }
 

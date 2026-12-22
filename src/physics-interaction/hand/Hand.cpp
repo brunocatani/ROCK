@@ -56,8 +56,6 @@ namespace rock
 
         constexpr const char* SELECTED_CLOSE_FINGER_TAG = "ROCK_SelectedClose";
 
-        // Stamp value for a semantic-contact slot that has never recorded on
-        // the seconds clock; any finite freshness window reads it as stale.
         constexpr double kSemanticContactNeverStampSeconds = -1.0e9;
 
         const char* handEventName(HandInteractionEvent event)
@@ -216,13 +214,6 @@ namespace rock
         held_scene_presentation::clearHeldBodies(_isLeft);
         _meshReachLease = {};
 
-        /*
-         * World-loss teardown cannot safely restore old body flags, filters, or
-         * recursive motion through the stale hknp world. Normal release remains
-         * the required path while the world is valid; this path only abandons
-         * ROCK-owned handles so module shutdown/reset can complete after the
-         * game has already replaced or destroyed the physics world.
-         */
         const bool hadConstraint = _activeConstraint.isValid();
         const bool hadProxy = _grabAuthorityProxy.isValid();
         const bool hadSuppression = !_grabHandCollisionSuppression.empty();
@@ -419,9 +410,6 @@ namespace rock
             clearGrabAcquisitionCache("target-kind-not-physical");
             return;
         }
-        // Only a close selection can become a grab on the next press, and that
-        // is where a large tree (an equipped or loose weapon) would hitch.
-        // A far selection scans its body tree when the pull starts.
         if (_currentSelection.isFarSelection) {
             clearGrabAcquisitionCache("far-selection");
             return;
@@ -661,14 +649,6 @@ namespace rock
     bool Hand::reacquirePullCatchCloseSelection(RE::bhkWorld* bhkWorld, RE::hknpWorld* hknpWorld,
         const RE::NiPoint3& selectionOrigin, const RE::NiPoint3& palmNormal, float radiusGameUnits)
     {
-        /*
-         * ROCK gives the pulled object a wider target-specific close grab query
-         * after arrival instead of falling back to normal near/far selection.
-         * This path can only restore the already-claimed ref/body stored in
-         * PullCatchIntent, never switch hands to a fresh object or restart far
-         * selection. Reach is measured to the pulled mesh point, the point the
-         * catch seats, so a large object is not refused for its body origin.
-         */
         if (!_pullCatchIntent.active || !_pullCatchIntent.commitPending || !hknpWorld || !_pullCatchIntent.refr ||
             _pullCatchIntent.primaryBodyId == INVALID_BODY_ID) {
             return false;
@@ -815,13 +795,6 @@ namespace rock
     bool Hand::replaceExtractedSelectionWithLooseObject(RE::bhkWorld* bhkWorld, RE::hknpWorld* hknpWorld,
         RE::TESObjectREFR* droppedRef, const RE::NiPoint3& sourceHitPointWorld)
     {
-        /*
-         * The clothing drop path deliberately hands off to a normal loose-object
-         * selection instead of letting actor-equipment reach dynamic pull. That
-         * keeps the far-only actor resolver isolated while all physics prep,
-         * pull ownership, and later two-hand grab behavior remain on the same
-         * code path as any other spawned item.
-         */
         if (!hknpWorld || !droppedRef || droppedRef->IsDeleted() || droppedRef->IsDisabled()) {
             return false;
         }
@@ -855,8 +828,6 @@ namespace rock
         const auto primaryChoice = bodySet.choosePrimaryBody(object_physics_body_set::INVALID_BODY_ID,
             object_physics_body_set::PurePoint3{ sourceHitPointWorld });
         if (primaryChoice.bodyId == object_physics_body_set::INVALID_BODY_ID) {
-            // Normal on the first attempts: the dropped item has no model yet.
-            // The handoff's caller warns when it finally fails.
             ROCK_LOG_DEBUG(Hand,
                 "{} hand actor-equipment drop could not resolve a loose-object body: dropped={:08X} scanned={} "
                 "accepted={} rejected={} collisions={} visited={}",
@@ -945,9 +916,6 @@ namespace rock
         const auto primaryChoice =
             bodySet.choosePrimaryBody(preferred, object_physics_body_set::PurePoint3{ sourcePointWorld });
         if (primaryChoice.bodyId == object_physics_body_set::INVALID_BODY_ID) {
-            // Which classification refused the bodies: an item just dropped
-            // from the inventory is refused for a while after it appears, and
-            // the reason names what it is waiting for.
             std::string rejects;
             for (std::size_t reason = 0; reason < bodySet.diagnostics.rejectCounts.size(); ++reason) {
                 if (bodySet.diagnostics.rejectCounts[reason] == 0) {
@@ -1162,8 +1130,6 @@ namespace rock
             !(outRawHandWorld.scale > 0.0001f)) {
             return false;
         }
-        // Same palm-to-proxy derivation as the queued held-drive target
-        // (resolveGrabAuthorityProxyFrame), so existing saved files keep their meaning.
         outProxyWorld = applyGrabAuthorityProxyLocalOffsetToFrame(
             hand_bone_collider_geometry_math::generatedColliderFrameToGrabAuthorityFrame(palmTarget), _isLeft);
         return grab_three_phase::isFinite(outProxyWorld) && outProxyWorld.scale > 0.0001f;
@@ -1178,8 +1144,7 @@ namespace rock
         if (!grab_three_phase::isFinite(rawHandWorld) || !tryResolvePalmTargetGrabProxy(referenceProxy, referenceRawHand)) {
             return false;
         }
-        // The hand scale belongs to the wrist relation; a presented wrist
-        // derived through object relations must not rescale the proxy offset.
+        // Keep reference wrist scale so object-derived wrists do not rescale the proxy offset.
         RE::NiTransform wrist = rawHandWorld;
         wrist.scale = referenceRawHand.scale;
         outProxyWorld = grab_frame_math::generatedProxyForWrist(referenceProxy, referenceRawHand, wrist);
@@ -1194,7 +1159,6 @@ namespace rock
             return false;
         }
 
-        // The wrist updateHeldVisualPresentation renders on the held object.
         const RE::NiTransform presentedHandWorld =
             hand_visual_lerp_math::buildHeldObjectRelativeHandWorld(heldNode->world, _grabFrame.rawHandSpace);
         return tryComputeGrabProxyFrameForRawHand(presentedHandWorld, outProxyWorld);
@@ -1223,9 +1187,6 @@ namespace rock
         out.gripWeaponLocal =
             transform_math::localPointToWorld(_grabFrame.rootBodyLocal, _grabFrame.authority.pivotBBodyLocalGame);
         if (_grabFrame.authoredWeaponPose.valid()) {
-            // Equipped solves target the physical hand's authored palm, not
-            // the generated proxy pivot. Keep that same point when both held
-            // grips cross into equipped ownership after normalized placement.
             out.gripWeaponLocal = computeGrabPalmPointWorldFromHandBasis(out.handWeaponLocal, _isLeft);
             out.authoredRole = _grabFrame.authoredWeaponPose.role;
             out.fingerLocals = _grabFrame.authoredWeaponPose.fingerLocals;
@@ -1286,8 +1247,6 @@ namespace rock
             frame.scale = transform.scale;
             return frame;
         };
-        // Same palm convention the saved offset uses. The collider frames come
-        // from the same pose update as this palm target.
         auto inProxyLocal = [&](const RE::NiTransform& world) {
             return storeFrame(grab_frame_math::objectInGeneratedProxyLocalSpace(proxyWorld, world));
         };
@@ -1304,20 +1263,11 @@ namespace rock
         outCapture.objectScale =
             std::isfinite(rootNode->world.scale) && rootNode->world.scale > 0.0f ? rootNode->world.scale : 1.0f;
 
-        /*
-         * Mesh: the cached triangles the grab machinery scored, in the local
-         * space of the node they were extracted from. nodeInObjectRoot ties
-         * that space to the object root the saved pose is expressed for -
-         * without it a nested collidable node would silently misalign the
-         * mesh against the label.
-         */
         auto* meshNode = _grabFrame.heldNode ? _grabFrame.heldNode : rootNode;
         const auto& triangles = _grabFrame.localMeshTriangles;
         auto& mesh = outCapture.mesh;
         mesh.valid = !triangles.empty();
         mesh.triangleCount = static_cast<std::uint32_t>(triangles.size());
-        // Both operands are ordinary Ni frames. The generated-proxy adapter
-        // has a different basis and even makes root-relative-to-itself rotate.
         mesh.nodeInObjectRoot = storeFrame(grab_frame_math::objectInFrameSpace(rootNode->world, meshNode->world));
         if (mesh.valid) {
             mesh.verticesObjectLocal.reserve(triangles.size() * 9);
@@ -1370,19 +1320,7 @@ namespace rock
             }
         }
 
-        /*
-         * Centre of mass from the held body's Havok motion. Offset authority is
-         * this binary's own reflection table: hknpMotion member
-         * 'centerOfMassAndMassFactor' at +0x00. Mass
-         * distribution cannot be recovered from the render mesh, so this is
-         * captured as a first-class field rather than inferred later from the
-         * body frame.
-         *
-         * Gated, not trusted: a rigid body's centre of mass is always inside
-         * its own convex hull, so a COM outside the mesh bounds means the read
-         * is wrong. That flags the record instead of quietly feeding a bad
-         * label into a fit.
-         */
+        // hknpMotion::position (+0x00) is centerOfMassAndMassFactor in Havok.
         if (world && mesh.valid) {
             if (auto* motion = havok_runtime::getBodyMotion(world, getSavedObjectState().bodyId)) {
                 const RE::NiPoint3 comWorld = hkVectorToNiPoint(motion->position);
@@ -1419,12 +1357,6 @@ namespace rock
             }
         }
 
-        /*
-         * Hand geometry: the palm and fingertip frames the collider set is
-         * actually driving this frame, not a reconstruction. These are the
-         * volumes the object must stay out of, so a solver fitted here is
-         * fitted against the real hand.
-         */
         const auto& twins = dynamicTwinTargets();
         if (twins.palm.valid) {
             outCapture.palm.valid = true;
@@ -1434,8 +1366,6 @@ namespace rock
             outCapture.palm.radius = twins.palm.radius;
             outCapture.palm.convexRadius = twins.palm.convexRadius;
         }
-        // Every driven segment, not only the fingertips: the non-penetration
-        // constraint a solver is fitted under applies to the whole hand volume.
         for (const auto& segment : _boneColliders.segmentColliderFrames()) {
             if (!segment.valid) {
                 continue;
@@ -1463,13 +1393,6 @@ namespace rock
             }
         }
 
-        /*
-         * Contacts: where each fingertip collider actually reaches the mesh in
-         * the saved pose. This is the numeric definition of "properly held"
-         * for this object - which fingers found surface, at what point, and
-         * against which normal - and it is the label a wrap-quality term gets
-         * fitted against.
-         */
         if (mesh.valid && grab_three_phase::isFinite(meshNode->world)) {
             const float meshScale =
                 std::isfinite(meshNode->world.scale) && meshNode->world.scale > 0.0f ? meshNode->world.scale : 1.0f;
@@ -1548,9 +1471,6 @@ namespace rock
         seat.pivotAuthoritySource =
             grab_authority_frame_math::grabAuthorityPivotSourceName(telemetry.pivotAuthority.source);
 
-        // Havok body relative to the object node, both frozen at the same
-        // instant at capture. Raw data only - see PhysicsCapture for why this
-        // must not be read as a centre of mass until the layout is verified.
         outCapture.physics.bodyInObjectNode = storeFrame(grab_frame_math::objectInFrameSpace(
             telemetry.authority.objectNodeWorldAtGrab, telemetry.authority.bodyWorldAtGrab));
 
@@ -1571,11 +1491,6 @@ namespace rock
 
     bool Hand::getGrabAuthorityProxyDebugSnapshot(RE::hknpWorld* world, GrabAuthorityProxyDebugSnapshot& out) const
     {
-        /*
-         * Offset tuning needs the proxy-local seat point before a grab creates
-         * the real no-contact proxy body. This marker intentionally follows the
-         * generated palm authority frame used by active proxy readback.
-         */
         out = {};
 
         LivePalmAnchorReference palmReference{};
@@ -1635,13 +1550,6 @@ namespace rock
             return;
         }
 
-        /*
-         * Semantic contact readers are lock-free sequence snapshots, but the
-         * physics callback producer and the game-frame ownership clearer are two
-         * different writers. Serialize only those writes so an already-dispatched
-         * callback cannot republish a stale contact after the owner transition
-         * invalidated the slots.
-         */
         std::scoped_lock writeLock(_semanticContactSet.writeMutex);
         if (suppressesGeneratedHandContactEvidence(getStateAtomic())) {
             return;
@@ -1706,12 +1614,6 @@ namespace rock
 
     void Hand::clearSemanticContactEvidence()
     {
-        /*
-         * Contact events may arrive on the physics callback boundary while the
-         * game-frame hand is entering or leaving grab ownership. Invalidate the
-         * semantic contact slots atomically instead of waiting for age-based
-         * expiry so stale hand-body evidence cannot seed the next grab frame.
-         */
         std::scoped_lock writeLock(_semanticContactSet.writeMutex);
         _touchBodyId.store(hand_semantic_contact_state::kInvalidBodyId, std::memory_order_release);
         _touchStampSeconds.store(kSemanticContactNeverStampSeconds, std::memory_order_release);
@@ -1942,8 +1844,6 @@ namespace rock
             clearSelectionState(true);
             return false;
         }
-        // The lock may last arbitrarily long. Scan the current physics tree at
-        // confirmation instead of reusing the selection-time acquisition cache.
         clearGrabAcquisitionCache("gesture-selection-locked");
         return true;
     }
@@ -1981,8 +1881,6 @@ namespace rock
         _currentSelection.hitPointWorld = targetWorld;
         _currentSelection.hasHitPoint = true;
         _currentSelection.distance = distance;
-        // The current biped slot proves a worn visual still exists. Its
-        // inventory/instance metadata is re-resolved only at gesture commit.
         refreshSelectionHighlight(_currentSelection);
         return true;
     }
@@ -1994,8 +1892,7 @@ namespace rock
 
     void Hand::clearSelectionState(bool rememberDeselect)
     {
-        // A ref may already have replaced/unloaded its 3D. Keep the lock's old
-        // graph alive until its highlight has been detached below.
+        // Keep locked root alive until highlight detaches below.
         [[maybe_unused]] const auto lockedRoot = _gestureSelection.root;
         if (!applyTransition(HandTransitionRequest{ .event = HandInteractionEvent::ClearSelection }).accepted) {
             return;
@@ -2029,8 +1926,6 @@ namespace rock
         if (!chain.valid)
             return 0;
         std::size_t count = 0;
-        // The proximal knuckle is the tracked boundary between little finger
-        // and palm; it remains useful when the fingertip folds into the palm.
         if (grab_pinch_pocket_policy::isFinitePoint(chain.points[0]))
             outProbes[count++] = chain.points[0];
         constexpr auto tip = static_cast<std::size_t>(hand_collider_semantics::HandFingerSegment::Tip);
@@ -2071,27 +1966,15 @@ namespace rock
         const OtherHandSelectionContext& otherHandContext)
     {
         if (!selection_state_policy::canUpdateSelectionFromState(_state)) {
-            // The far query runs every third pass and the passes in between
-            // reuse its candidate. A grab, pull or lock pauses the passes, so
-            // the candidate cached before it must not come back when they
-            // resume: after a trigger equip it was the weapon just moved into
-            // the inventory, far-selected and highlighted for the minimum hold.
+            // Far selection runs every 3rd pass; clear cached candidate so paused passes cannot revive a stale target.
             _selectionTracking.cachedFarCandidate.clear();
             _selectionTracking.farDetectCounter = 0;
             return;
         }
 
-        // Measured elapsed time only: an unmeasurable frame holds the
-        // selection-hold clock.
         const float measuredSelectionDelta = std::isfinite(deltaTime) && deltaTime > 0.0f ? deltaTime : 0.0f;
 
         if (hasArrivedPullCatchIntent()) {
-            /*
-             * Once pull arrives, the original ref/body is the owner until close
-             * commit succeeds, release cancels, or the retry window expires.
-             * Letting normal near/far queries refresh this selection can orphan
-             * the claimed pulled object or restart the far-pull path.
-             */
             if (_currentSelection.isValid()) {
                 _selectionTracking.holdSeconds += measuredSelectionDelta;
                 refreshSelectionHighlight(_currentSelection);
@@ -2101,13 +1984,6 @@ namespace rock
         }
 
         if (hasPendingExtractedItemHandoff()) {
-            /*
-             * The dropped wearable is not selectable as a normal loose object
-             * until its scene tree/physics bodies exist. Keep the original
-             * far actor-equipment selection stable while updateGrabInput polls
-             * the handoff, otherwise the hand can flicker back to the corpse
-             * root and lose the far-only clothing authority.
-             */
             if (_currentSelection.isValid()) {
                 _selectionTracking.holdSeconds += measuredSelectionDelta;
                 refreshSelectionHighlight(_currentSelection);
@@ -2268,8 +2144,6 @@ namespace rock
 
             playSelectionHighlight(_currentSelection);
         } else if (_currentSelection.isValid()) {
-            // Elapsed minimum hold (the historical 15-frame window at the
-            // 90 Hz tuning baseline), rate-independent in seconds.
             constexpr float MIN_HOLD_SECONDS = 15.0f / 90.0f;
 
             if (_selectionTracking.holdSeconds < MIN_HOLD_SECONDS) {
@@ -2365,14 +2239,6 @@ namespace rock
         const SavedObjectState& peerSavedObjectState, const std::vector<std::uint32_t>& peerHeldBodyIds,
         const RE::NiPoint3& selectionOrigin, const RE::NiPoint3& palmNormal, const char** outRefusalReason)
     {
-        /*
-         * ROCK lets the second hand close-grab the dynamic body already held by
-         * the peer hand. Normal swept selection can miss after ROCK prepares
-         * the held body's dynamic collision state, so a grip press gets this narrow
-         * peer-held fallback: it only considers the peer's current held ref and
-         * only promotes it when one of that ref's active held bodies is inside
-         * close reach. Far pulls and unrelated selections remain exclusive.
-         */
         auto refuse = [&](const char* reason) {
             if (outRefusalReason) {
                 *outRefusalReason = reason ? reason : "unknown";
@@ -2471,8 +2337,6 @@ namespace rock
                     hitNode = collisionObject->sceneObject ? collisionObject->sceneObject : hitNode;
                 }
             }
-            // The geometry-less root body of count-based ammo is carried with
-            // the held round; the second hand joins on the round's own body.
             if (count_based_ammo::isRootBodyNode(peerRef, hitNode)) {
                 continue;
             }
@@ -2513,14 +2377,6 @@ namespace rock
                 normalizeOrFallback(selectionOrigin - bodyWorld.translate, palmNormal), "peerHeldBodyOriginFallback");
         }
 
-        /*
-         * The hand's own near selection of this object is close evidence too:
-         * the swept selection already hit the surface the hand is touching.
-         * Without it a hand on a long object far from its body origin, with
-         * no fresh semantic contact on that body, timed out its join while
-         * its selection sat 2 gu from the surface (bench: Mr. Handy Fuel,
-         * umbrella stand, stew pot).
-         */
         if (_currentSelection.isValid() && _currentSelection.refr == peerRef && !_currentSelection.isFarSelection &&
             _currentSelection.hasHitPoint) {
             const auto selectedBodyId = _currentSelection.bodyId.value;

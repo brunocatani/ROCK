@@ -23,14 +23,6 @@
 #include "physics-interaction/performance/PerformanceProfiler.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 
-/*
- * ROCK publishes full-hand local transforms only after FRIK has generated the
- * authored local pose for the same 15 joint values. ROCK reconstructs those
- * joints under the captured controller hand and adds bounded mesh-contact aim
- * corrections. The flattened tree supplies hand placement and chain identity;
- * displayed finger rotations never become a new pose baseline.
- */
-
 namespace rock::grab_finger_local_transform_runtime
 {
     struct Options
@@ -59,9 +51,6 @@ namespace rock::grab_finger_local_transform_runtime
         bool valid = false;
     };
 
-    // Rebuild each joint under the already corrected parent. Rendered finger
-    // rotations belong to the previous provider pose and must never seed this
-    // solve or replace the requested curl/splay baseline.
     inline void updatePoseFingerTransform(std::size_t index,
         const frik_visual_authority::FingerLocalTransformOverride& transforms,
         std::array<LiveFingerTransform, 15>& nodes)
@@ -290,7 +279,6 @@ namespace rock::grab_finger_local_transform_runtime
             const float dotToTarget = std::clamp(dot(currentAxisWorld, targetAxisWorld), -1.0f, 1.0f);
             float angle = std::acos(dotToTarget);
             if (!std::isfinite(angle) || angle <= 0.0001f) {
-                // Already on the selected lane is a successful correction.
                 applied = applied || std::isfinite(angle);
                 continue;
             }
@@ -392,8 +380,6 @@ namespace rock::grab_finger_local_transform_runtime
                     ? grab_finger_local_transform_math::FingerLocalTransformSafetyFailure::NonFinite
                     : grab_finger_local_transform_math::inspectStoredRotationBasis(node->world);
                 if (nodeFailure != grab_finger_local_transform_math::FingerLocalTransformSafetyFailure::None) {
-                    // Diagnostic only: the commanded pose is rebuilt below,
-                    // so a bad displayed finger cannot contaminate its target.
                     logRejectedFingerTransform(isLeft, index, "rendered-input-excluded", node->world, nodeFailure);
                 }
                 outNodes[index] = LiveFingerTransform{
@@ -655,8 +641,6 @@ namespace rock::grab_finger_local_transform_runtime
         }
 
         const auto smoothed = smoothLocalTransforms(corrected, state, options.smoothingSpeed, deltaTime);
-        // The one safety check: an unsafe result clears the override and
-        // the smoothing state, so the next publish starts from the target.
         std::size_t unsafeIndex = kInvalidFingerLocalTransformIndex;
         grab_finger_local_transform_math::FingerLocalTransformSafetyFailure unsafeFailure{};
         if (!fingerLocalTransformOverrideIsSafeForPublication(smoothed, &unsafeIndex, &unsafeFailure)) {

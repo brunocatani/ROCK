@@ -9,8 +9,6 @@ namespace rock::held_placement_policy
 {
     inline constexpr std::size_t kMaxBodies = 64;
 
-    // One submission owner for one update. Invalidation advances the token so
-    // an old-world request cannot become valid again after a rebuild.
     class FrameLease
     {
     public:
@@ -68,8 +66,6 @@ namespace rock::held_placement_policy
         bool recent{};
     };
 
-    // Physics callbacks publish one coherent pair. The game frame ages it;
-    // normal grab cleanup clears it. No native pointer crosses that boundary.
     class SurfaceContactState
     {
     public:
@@ -101,8 +97,6 @@ namespace rock::held_placement_policy
         std::atomic<unsigned> _age{ 5 };
     };
 
-    // A static part has no movable motion ID. It needs no hand drive or
-    // keyframing, but must be proven to belong to the placed reference.
     [[nodiscard]] constexpr bool preserveStaticBody(physics_body_classifier::BodyRejectReason rejection,
         physics_body_classifier::BodyMotionType motion, std::uint32_t motionId, bool sameKnownReference) noexcept
     {
@@ -118,18 +112,13 @@ namespace rock::held_placement_policy
             (before == BodyMotionType::Dynamic && after == BodyMotionType::Keyframed);
     }
 
-    // Validate a fresh scan at placement. The grab lifecycle's historical
-    // completeness flag describes its cached prep and is not a placement veto.
     [[nodiscard]] constexpr bool completeBodyScan(bool finished, std::size_t bodies, std::size_t validated,
         std::uint32_t skippedOrFailed, std::uint32_t verifiedEmpty = 0) noexcept
     {
-        // Native weapon assemblies may contain empty attachment collision
-        // wrappers. Only positively verified empty nodes can be discounted.
         return finished && bodies > 0 && bodies <= kMaxBodies && validated == bodies &&
             skippedOrFailed == verifiedEmpty;
     }
 
-    // Reserved stick clicks, one bit per hand.
     [[nodiscard]] constexpr std::uint32_t handBit(bool left) noexcept { return left ? 2u : 1u; }
 
     struct HandHold
@@ -139,9 +128,6 @@ namespace rock::held_placement_policy
         bool fixedContact{ false };
     };
 
-    // A hand's click places the reference that hand holds. A two-handed hold
-    // is one reference, offered to both clicks, and touches through either
-    // hand; two different objects stay independent, one per click.
     [[nodiscard]] constexpr std::uint32_t handCandidate(const HandHold& hand, const HandHold& other) noexcept
     {
         if (!hand.formId || !hand.looseObject)

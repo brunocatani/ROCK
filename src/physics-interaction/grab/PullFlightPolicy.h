@@ -4,50 +4,23 @@
 #include <cmath>
 #include <limits>
 
-/*
- * Far-pull flight and catch, engine-free so tests compile it.
- *
- * A pulled object flies a ballistic arc to the hand, re-solved every frame
- * from the object's live position to where the hand will be when it lands:
- * the live target plus the hand's measured velocity times the time to go. With
- * a still hand the re-solved arc is the arc planned at the start; a hand that
- * walks, turns or moves keeps the object coming to it. Once the planned
- * flight time has run out the solve keeps a short fixed time to go, so a late
- * object homes on the hand instead of coasting past it. A flight that stops
- * closing in (blocked by the world) ends as a physical drop.
- *
- * The catch: holding grab when the object arrives catches it. Arrival drops
- * the flight speed to the hand's own velocity, so an object that arrives
- * without grab held falls free at the hand and a press within the catch window
- * catches it while its pulled point is within the catch radius of the palm.
- */
 namespace rock::pull_motion_math
 {
-    // Planned flight time by start distance (Havok metres).
     inline constexpr float kDurationA = 0.715619f;
     inline constexpr float kDurationB = -0.415619f;
     inline constexpr float kDurationC = 0.656256f;
-    // The arc aims this far above the target so it does not land short.
     inline constexpr float kDestinationZOffsetHavok = 0.01f;
     inline constexpr float kGravityHavok = 9.81f;
     inline constexpr float kMaximumVelocityHavok = 10.0f;
-    // The shortest time to go a solve uses: the homing gain of a late object.
     inline constexpr float kMinimumTimeToGoSeconds = 0.1f;
-    // Hand velocity estimate: smoothing, and the speed above which a target
-    // jump is a teleport or snap turn rather than motion.
     inline constexpr float kTargetVelocityTimeConstantSeconds = 0.05f;
     inline constexpr float kMaximumPlausibleTargetSpeedHavok = 15.0f;
-    // A flight that has not closed this much in this long is blocked.
     inline constexpr float kStallProgressHavok = 0.05f;
     inline constexpr float kStallSeconds = 0.75f;
     inline constexpr float kAutoGrabDistanceGameUnits = 18.0f;
     inline constexpr float kCatchRetryMaximumTimeSeconds = 0.65f;
-    // After an arrival without grab held, a press within this time catches.
     inline constexpr float kCatchWindowSeconds = 1.0f;
-    // Pulled point to palm distance within which a press catches (0.9 m).
     inline constexpr float kCatchRadiusGameUnits = 63.0f;
-    // Actor-equipment materialization is a separate lifecycle even though its
-    // current timeout matches pull-catch retry tuning.
     inline constexpr float kExtractionHandoffMaximumTimeSeconds = 0.65f;
     inline constexpr float kAngularDamping = 8.0f;
 
@@ -92,7 +65,6 @@ namespace rock::pull_motion_math
     inline float angularVelocityKeepForDamping(float deltaTime)
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
-            // Unmeasured frame: no elapsed time, no damping decay.
             return 1.0f;
         }
         return 1.0f / (1.0f + kAngularDamping * deltaTime);
@@ -110,12 +82,6 @@ namespace rock::pull_motion_math
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
 
-    /*
-     * Point of the segment start->end closest to point. Pull arrival tests the
-     * path travelled since the previous frame, not only the current position:
-     * at pull speed a slow frame moves the object farther than the catch
-     * sphere is wide, so a per-frame point test lets it pass the hand unseen.
-     */
     template <class Vec3>
     Vec3 closestPointOnSegment(const Vec3& start, const Vec3& end, const Vec3& point)
     {
@@ -151,11 +117,6 @@ namespace rock::pull_motion_math
         return value;
     }
 
-    /*
-     * Measured target velocity, low-pass filtered. An unmeasured frame keeps
-     * the estimate and re-bases on the new target; a jump faster than any hand
-     * moves (snap turn, teleport) zeroes it instead of throwing the object.
-     */
     template <class Vec3>
     void updateTargetVelocity(TargetVelocityEstimate<Vec3>& estimate, const Vec3& targetHavok, float deltaSeconds)
     {
@@ -182,7 +143,6 @@ namespace rock::pull_motion_math
         estimate.velocityHavok.z += (raw.z - estimate.velocityHavok.z) * blend;
     }
 
-    // True once the flight has gone kStallSeconds without closing kStallProgressHavok.
     inline bool updatePullProgress(PullProgress& progress, float distanceHavok, float deltaSeconds)
     {
         if (!std::isfinite(distanceHavok)) {
@@ -199,7 +159,6 @@ namespace rock::pull_motion_math
         return progress.secondsWithoutProgress >= kStallSeconds;
     }
 
-    // The velocity to SET this frame on the pulled body (Havok units).
     template <class Vec3>
     PullFlightResult<Vec3> computePullFlight(const PullFlightInput<Vec3>& input)
     {

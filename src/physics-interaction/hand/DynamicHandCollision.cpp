@@ -49,9 +49,6 @@ namespace rock
         constexpr std::uint32_t kRaiseManifoldProcessedEvents = 0x40u;
         constexpr std::uint32_t kRebuildBodyCollisionState = 0u;
         constexpr int kSurfaceLatchVisualPriority = 100;
-        // Joint values are openness (0 closed, 1 open). Every latch uses the
-        // same hook pose, independent of contact history or mesh availability.
-        // Zero palm motion preserves the established surface hand anchor.
         constexpr frik_visual_authority::HandPoseData kSurfaceLatchPose{
             .thumb = { 0.65f, 0.60f, 0.55f, 0.0f },
             .index = { 0.75f, 0.35f, 0.45f, 0.0f },
@@ -84,12 +81,7 @@ namespace rock
 
         using transform_math::isFiniteTransform;
 
-        /*
-         * Generated hand and forearm collider frames store physical axes in
-         * matrix columns. TransformMath relative composition expects physical
-         * axes in rows. Convert only at that math boundary. The compound root
-         * body continues to consume the original generated-collider frame.
-         */
+        // Generated collider frames store axes in columns; TransformMath expects rows.
         RE::NiTransform colliderFrameToSceneFrame(const RE::NiTransform& colliderFrame)
         {
             RE::NiTransform result = colliderFrame;
@@ -109,8 +101,6 @@ namespace rock
                 return false;
             }
 
-            // Current ROCK convention: NiTransform local axes are rows, and
-            // each row maps directly to one hkTransformf child column.
             outTransform.column0 = {
                 childInCompound.rotate.entry[0][0],
                 childInCompound.rotate.entry[0][1],
@@ -281,12 +271,6 @@ namespace rock
             return true;
         }
 
-        /*
-         * Exponential visual release. Active contacts can bypass this filter
-         * and remain locked to the current solver result. A lost contact claim
-         * decays through it instead of returning to the controller in one
-         * frame. speed <= 0 disables the filter.
-         */
         RE::NiPoint3 smoothAppliedDeviation(const RE::NiPoint3& applied, const RE::NiPoint3& target,
             float smoothingSpeed, float deltaSeconds)
         {
@@ -584,14 +568,6 @@ namespace rock
         candidate.handInTargetBody = transform_math::composeTransforms(targetInverse, candidate.lastHandWorld);
 
         bool sourceCaptured = false;
-        /*
-         * Mesh authority moves only the presented hand. The compound children keep
-         * their already-solved shell transforms relative to the target, so the
-         * oversized Havok shell remains a collision guard without becoming the
-         * visible/API grab anchor. Translating the twins into the render mesh
-         * would require body-wide no-collide and would discard nearby-world
-         * collision fidelity while latched.
-         */
         const auto& compoundOwner = handSlots.bodies[0];
         RE::NiTransform liveCompoundWorld{};
         if (!compoundOwner.created || compoundOwner.createdWorld != world ||
@@ -890,11 +866,7 @@ namespace rock
                                                        : PhysicsCallbackQuiescenceGate::MutationLease{};
         slot.bodyIdAtomic.store(hand_semantic_contact_state::kInvalidBodyId, std::memory_order_release);
         if (slot.created) {
-            /*
-             * Live-world teardown must go through the deferred-retirement queue:
-             * the hknp broadphase can still reach this body until the next
-             * physics step (freeing it earlier was a use-after-free).
-             */
+            // Defer retirement until the next physics step to avoid broadphase UAF.
             slot.body.retireDeferred(bhkWorld ? bhkWorld : slot.createdBhkWorld);
         }
         if (slot.shape) {
@@ -1178,8 +1150,7 @@ namespace rock
         const auto& targetOpenValues = anyFingerContact
             ? (hasMeasuredFingerDepth ? solve.targetOpenValues : response.currentOpenValues)
             : response.baselineOpenValues;
-        // FRIK already eases the applied joints. A second filter here delays
-        // contact relief; publish intent and measure its actual applied pose.
+        // FRIK already eases applied joints; publish intent directly without double-filtering.
         response.currentOpenValues = targetOpenValues;
         if (response.lastDirections != previousDirections) {
             ROCK_LOG_SAMPLE_DEBUG(Hand, 1000,
@@ -1220,12 +1191,6 @@ namespace rock
         response.posePublished = true;
         if (!frik_visual_authority::isHandPoseTagActive(SURFACE_FINGER_POSE_TAG,
                 frik_visual_authority::handFromBool(isLeft))) {
-            /*
-             * Another tagged pose won hFRIK arbitration. Keep the response
-             * state alive so the claim can recover when authority returns,
-             * but do not report curl as physical resolution while it is not
-             * driving the rendered fingers.
-             */
             response.lastHelpfulDynamicSlotMask = 0;
         }
         return response.lastHelpfulDynamicSlotMask;
@@ -1456,13 +1421,9 @@ namespace rock
         };
         const bool transitionTargetsStable =
             handTargetsStable(false, frame.right, rightHand) && handTargetsStable(true, frame.left, leftHand);
-        // Collision pauses for an animation boundary (reload) and resumes on
-        // the first frame after it whose twin targets are all valid.
         applyTransitionCollisionSuppression(frame.hknpWorld,
             frame.reloadBoundaryActive || (_transitionCollisionSuppressed && !transitionTargetsStable));
 
-        // Stamp the sample actually used for this frame's visual correction;
-        // rereading the atomic snapshot afterward could observe a newer solve.
         auto updateHand = [&](bool isLeft, const HandFrameInput& handInput, const Hand& hand, bool weaponOwned,
                               bool visualReturnActive) {
             const std::size_t index = handIndex(isLeft);
@@ -1490,12 +1451,6 @@ namespace rock
             std::array<RE::NiPoint3, kBodiesPerHand> deviations{};
             std::array<bool, kBodiesPerHand> deviationValid{};
 
-            /*
-             * A fixed-surface latch follows the target body's live rigid
-             * transform. If identity/readback disappears, retain the last safe
-             * transforms for this frame; TouchGrabRuntime owns invalidation and
-             * releases the latch from its normal lifecycle pass.
-             */
             if (handSlots.surfaceLatch.active) {
                 auto& latch = handSlots.surfaceLatch;
                 bool animatedTargetValid = true;
@@ -1510,8 +1465,6 @@ namespace rock
                     if (!animatedTargetValid)
                         endSurfaceLatch(isLeft);
                 }
-                // Resolve after reference/animation helpers: no borrowed native body
-                // spans those calls, and identity gates all motion readback.
                 const auto targetSnapshot = animatedTargetValid && latch.active
                     ? havok_runtime::snapshotBodyIdentity(frame.hknpWorld, RE::hknpBodyId{ latch.targetBodyId })
                     : havok_runtime::BodyIdentitySnapshot{};
@@ -1540,11 +1493,6 @@ namespace rock
                 }
             }
 
-            /*
-             * The one compound keeps chasing every current role frame even
-             * when another system owns presentation. Only the visual authority
-             * gate changes; physics tracking and compound animation continue.
-             */
             std::array<const dynamic_hand_twin::TwinSlotFrame*, kBodiesPerHand> twinFrames{};
             std::array<RE::NiTransform, kBodiesPerHand> driveTargets{};
             bool allChildrenValid = true;
@@ -1578,8 +1526,6 @@ namespace rock
             }
 
             auto& compoundOwner = handSlots.bodies[0];
-            // Decisions use current tracking and the preceding solver result.
-            // Publish one physical target only after this frame's fingers exist.
             handSlots.poseFrame = frame.timing.sequence;
 
             for (std::size_t bodyIndex = 0; bodyIndex < kBodiesPerHand; ++bodyIndex) {
@@ -1634,14 +1580,6 @@ namespace rock
                 handTelemetry.surfaceFingerDirections = handSlots.surfaceFingerResponse.lastDirections;
             }
 
-            /*
-             * Palm and forearm preserve the established rigid-hand response.
-             * A helpful curl is intent, not resolved penetration. Keep the
-             * measured fingertip residual until physics observes relief from
-             * the applied joints, including at anatomical limits or while
-             * FRIK is still blending. Base/middle phalanxes are finger-only
-             * probes: adding them must not multiply whole-hand pushout.
-             */
             for (std::size_t bodyIndex = 0; bodyIndex < kBodiesPerHand; ++bodyIndex) {
                 if (!deviationValid[bodyIndex]) {
                     continue;
@@ -1700,12 +1638,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * A divergence teleport opens the recovery window: the applied
-             * deviation glides home over the configured duration (speed ~3/T
-             * reaches ~95% by the window's end) instead of snapping at the
-             * normal visual-release rate.
-             */
             bool teleportedThisFrame = false;
             for (auto& slot : handSlots.bodies) {
                 if (slot.teleportedAtomic.exchange(false, std::memory_order_acq_rel)) {
@@ -1820,8 +1752,6 @@ namespace rock
                     !frame.timing.discontinuity && runtimeFrame.playerSpace.valid
                 ? runtimeFrame.playerSpace.deltaGameUnits
                 : RE::NiPoint3{};
-            // A source jump past the 90 Hz limit, scaled to this frame, is a
-            // discontinuity; ordinary motion of a slow frame is swept, not placed.
             const auto queued =
                 queueGeneratedKeyframedBodyTarget(owner.driveState, targets[kPalmSlot], frame.deltaSeconds,
                     dynamic_hand_collision_policy::kDivergenceTeleportDistanceGameUnits *
@@ -1914,10 +1844,7 @@ namespace rock
                     mode.contactPressDirection[1] = -deviation.y / deviationLength;
                     mode.contactPressDirection[2] = -deviation.z / deviationLength;
                     mode.contactPressMaxVelocityHavok = pressCapHavok;
-                    // Capping shared locomotion in world space makes two
-                    // touching player colliders lag until recovery teleports
-                    // them. Limit their relative press, retaining the world
-                    // cap whenever any world contact is still active.
+                    // Use source transport cap on player-only contact so shared locomotion doesn't trigger divergence teleports.
                     mode.contactPressUsesSourceTransport =
                         handSlots.retainedSolverContactMask != 0 && handSlots.retainedWorldContactMask == 0;
                 }
@@ -2022,8 +1949,6 @@ namespace rock
                 if (worldObserved) {
                     worldRetention = kCompoundContactRetentionSeconds;
                 } else if (solverObserved) {
-                    // Fresh hand or weapon evidence supersedes stale world
-                    // classification for this semantic child.
                     worldRetention = 0.0f;
                 } else {
                     worldRetention =

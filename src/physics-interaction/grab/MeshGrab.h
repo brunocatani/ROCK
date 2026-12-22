@@ -43,8 +43,7 @@ namespace rock
 
     namespace BSSkinOffset
     {
-        // Live counts, not capacities: native resize 141C358D0/141C35960,
-        // iterator 1402888E0, render palette 141DABC60/141DB6CA0.
+        // Live counts (not capacities): resize 141C358D0/141C35960, iter 1402888E0.
         constexpr int bonesData = 0x10;
         constexpr int bonesCount = 0x20;
         constexpr int worldTransforms = 0x28;
@@ -61,11 +60,6 @@ namespace rock
 
     inline RE::NiPoint3 transformPoint(const RE::NiTransform& t, const RE::NiPoint3& p)
     {
-        /*
-         * Mesh extraction must match FO4VR's native NiTransform compose
-         * convention. Ghidra verification of the engine compose path showed
-         * child-local vectors are applied through the parent column basis.
-         */
         RE::NiPoint3 scaled(p.x * t.scale, p.y * t.scale, p.z * t.scale);
         RE::NiPoint3 rotated;
         rotated.x = t.rotate.entry[0][0] * scaled.x + t.rotate.entry[1][0] * scaled.y + t.rotate.entry[2][0] * scaled.z;
@@ -103,43 +97,28 @@ namespace rock
 
     using GrabSurfaceVertexInfluences = std::array<GrabSurfaceVertexInfluence, 4>;
 
-    // One skinned shape's per-vertex bone influences, shared by its triangles.
-    // Ragdoll ownership remaps these bones in place, once per table.
     struct GrabSurfaceSkin
     {
         std::vector<GrabSurfaceVertexInfluences> vertices;
     };
 
-    /*
-     * One extracted surface triangle. Skin influences live in the shape's
-     * shared table, not inline: inline they were 192 of ~264 bytes per
-     * triangle and zero on every static mesh, which made a 78k-triangle
-     * object a 23.6 MB allocation per grab.
-     */
     struct GrabSurfaceTriangleData
     {
         TriangleData triangle{};
         RE::NiAVObject* sourceNode = nullptr;
         RE::BSTriShape* sourceShape = nullptr;
-        // Set only on skinned triangles whose three vertices carry complete
-        // influences; skinVertices index its table.
         std::shared_ptr<GrabSurfaceSkin> skin;
         std::uint32_t triangleIndex = 0;
         std::array<std::uint16_t, 3> skinVertices{};
         GrabSurfaceSourceKind sourceKind = GrabSurfaceSourceKind::Static;
         bool hasSkinInfluences = false;
 
-        // Requires skin.
         [[nodiscard]] const GrabSurfaceVertexInfluences& vertexInfluences(std::size_t corner) const
         {
             return skin->vertices[skinVertices[corner]];
         }
     };
 
-    // Owned by one acquisition. Rebuild after filtering/replacing its surface
-    // vector; neither this index nor its query scratch survives the acquisition.
-    // Contiguous leaves preserve source order (including equal-distance hits)
-    // and build in linear time without sorting the full visual mesh.
     class GrabSurfaceQueryIndex
     {
     public:
@@ -149,9 +128,7 @@ namespace rock
             std::size_t index;
         };
 
-        // Forgets the indexed vector while keeping node capacity. Required
-        // before that vector is refilled in place: a reused buffer can keep the
-        // same data pointer and size, which the staleness check compares.
+        // Clear before refilling in place; reused buffers can keep the same pointer and size.
         void clear()
         {
             _source = nullptr;
@@ -190,7 +167,6 @@ namespace rock
                 return tested;
             }
             if (nearestFirst) {
-                // Balanced range splits bound the stack by the address width.
                 std::array<std::size_t, std::numeric_limits<std::size_t>::digits> stack{};
                 std::size_t pending = 1;
                 while (pending) {
@@ -340,9 +316,6 @@ namespace rock
 
         static double distanceSquared(const Node& node, const RE::NiPoint3& point)
         {
-            // Outward padding covers float interpolation/centroid rounding at
-            // world-coordinate magnitudes. Prune only strictly outside so ties
-            // and inclusive distance thresholds still reach the exact predicate.
             const auto axis = [](float p, float lo, float hi) {
                 const double scale = (std::max)({ 1.0, std::abs(static_cast<double>(p)),
                     std::abs(static_cast<double>(lo)), std::abs(static_cast<double>(hi)) });
@@ -570,8 +543,6 @@ namespace rock
         }
     }
 
-    // The caller validates the buffers and visibility mask. Cache only vertices
-    // referenced by admitted triangles; hidden/invalid triangles still do no work.
     inline int appendStaticMeshTriangles(const TriShapeRawGeometry& geometry, const std::uint8_t* vertices,
         std::uint32_t stride, std::uint32_t positionOffset, bool fullPrecision,
         const std::vector<std::uint8_t>& visibleTriangles, const RE::NiTransform& worldTransform,
@@ -636,7 +607,6 @@ namespace rock
         return added;
     }
 
-    // True for a shape that is drawn with the object but is not its surface.
     using SurfaceShapeFilter = bool (*)(const RE::BSTriShape*);
 
     struct BoundedSurfaceMeshExtraction
@@ -661,13 +631,6 @@ namespace rock
 
     [[nodiscard]] bool isSkinned(RE::BSTriShape* triShape);
 
-    /*
-     * outPositionTriangles, when given, receives every triangle whose three
-     * vertices blended: exactly what a call without outSurfaceTriangles puts
-     * in outTriangles. A surface call drops triangles without complete skin
-     * owners from outTriangles, so one skinning pass can serve a reader of
-     * positions and a reader of surface evidence without either losing data.
-     */
     int extractTrianglesFromSkinnedTriShape(RE::BSTriShape* triShape, std::vector<TriangleData>& outTriangles,
         std::vector<GrabSurfaceTriangleData>* outSurfaceTriangles = nullptr,
         bool allowPositionOnlySkinnedSurface = false, std::vector<TriangleData>* outLocalTriangles = nullptr,
@@ -860,8 +823,6 @@ namespace rock
             return surfaceTriangle.sourceNode;
         }
 
-        // Three vertices, four influences each. Preserve influence order for
-        // deterministic ties at a joint instead of relying on hash iteration.
         std::array<std::pair<RE::NiAVObject*, float>, 12> accumulated{};
         std::size_t ownerCount = 0;
         const RE::NiPoint3 vertices[3] = { surfaceTriangle.triangle.v0, surfaceTriangle.triangle.v1,

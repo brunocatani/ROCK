@@ -1,7 +1,3 @@
-// The held object's drive: a keyframed grab authority proxy body follows the
-// hand and a finite-force constraint pulls the held body toward it. Creates
-// and updates that constraint and its motors, resolves the proxy frame, and
-// flushes and observes the custom grab authority around each Havok step.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabHeldBodyMotion.h"
 
@@ -14,12 +10,6 @@ namespace rock
             const RE::NiTransform& targetWorld, float deltaTime, float outLinearVelocityHavok[4],
             float outAngularVelocityRadians[4])
         {
-            /*
-             * The generated keyframed proxy uses FO4VR's native hard-keyframe
-             * helper for velocity telemetry when the live palm motion is not
-             * directly readable. Held-object angular correction is solver-owned
-             * by the grab constraint's ragdoll atom motor.
-             */
             if (outLinearVelocityHavok) {
                 outLinearVelocityHavok[0] = 0.0f;
                 outLinearVelocityHavok[1] = 0.0f;
@@ -47,7 +37,7 @@ namespace rock
             alignas(16) float targetRotationHavok[4]{};
             transform_math::niRowsToHavokQuaternion(targetWorld.rotate, targetRotationHavok);
 
-            // Native hard-keyframing uses aligned stores; caller outputs need only float alignment.
+            // Native hard-keyframe helper requires 16-byte aligned outputs.
             alignas(16) float linearVelocityHavok[4]{};
             alignas(16) float angularVelocityRadians[4]{};
             using ComputeHardKeyFrame_t =
@@ -64,18 +54,8 @@ namespace rock
                 havok_runtime::isFinite3(outAngularVelocityRadians);
         }
 
-        /*
-         * A live NPC limb is one link of a jointed body anchored by his legs. At
-         * an object's force the hold beat the ragdoll's joint solver: a pull
-         * opened his neck joints 4.4 cm and forced them past their limits, a
-         * visible tear in his skin, and lifted his feet off the ground.
-         */
+        // Reduced authority/angular share keeps live limb pulls from tearing neck joints past limits.
         constexpr float LIVE_LIMB_AUTHORITY_SCALE = 0.2f;
-        /*
-         * The hand holds a point on a live limb, not its orientation: the
-         * angular motor turned a grabbed head 40 degrees to match the palm
-         * before any pull, past what the neck's skin allows.
-         */
         constexpr float LIVE_LIMB_ANGULAR_SHARE = 0.1f;
 
         float looseWeaponMultiplier(bool looseWeaponGrab, float multiplier)
@@ -137,14 +117,7 @@ namespace rock
     bool Hand::tryGetGrabDriveObjectWorldTransform(RE::hknpWorld* world, RE::hknpBodyId bodyId,
         RE::NiTransform& outTransform) const
     {
-        /*
-         * Active grab drive reads use the rigid BODY frame. FO4VR also exposes a
-         * motion/COM frame, but runtime testing rejected using that as the custom
-         * constraint body-B local frame: the proxy target remained stable while
-         * the object settled 90-180 degrees away from the hand. The selected
-         * contact point stays frozen in BODY space for constraint, visual, and
-         * release reconstruction; MOTION stays diagnostics/weight data only.
-         */
+        // Constraint frames use BODY space, not MOTION/COM (which rotated objects 90-180 deg off the hand).
         outTransform = transform_math::makeIdentityTransform<RE::NiTransform>();
         return tryGetGrabAuthorityBodyWorldTransform(world, bodyId, outTransform);
     }
@@ -258,14 +231,6 @@ namespace rock
         const RE::NiPoint3& grabPivotAWorld, float tau, float damping, float maxForce, float authorityForceScale,
         float proportionalRecovery, float constantRecovery, bool looseWeaponGrab, const char* reason)
     {
-        /*
-         * The proxy path keeps the working ROCK contact/palm relation but moves
-         * the solver anchor off the semantic hand collider. Body A is a hidden
-         * keyframed no-contact proxy driven from the root-flattened hand frame
-         * in the physics between phase; body B remains the dynamic held object.
-         * This preserves the non-COM pivot while letting finite motors express
-         * mass, collision, angular lag, and loose-weapon weight.
-         */
         if (!bhkWorld || !world || objectBodyId.value == INVALID_BODY_ID) {
             return false;
         }
@@ -322,12 +287,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * Keep the hidden proxy at its configured seat offset. The selected
-         * grab point is a real local pivot on body A; rebinding the proxy world
-         * origin to pivot A would discard the runtime seat offset that moved the
-         * solver anchor out of the palm interior.
-         */
         const RE::NiPoint3 constraintPivotAWorld = grabPivotAWorld;
         const RE::NiPoint3 pivotAProxyLocalGame = grab_constraint_math::computeGeneratedProxyConstraintPivotLocalGame(
             proxyWorldTransform, constraintPivotAWorld);
@@ -340,12 +299,6 @@ namespace rock
             destroyGrabAuthorityProxy(bhkWorld);
             return false;
         }
-        // Constraint creation must seed the ragdoll motor with the generated
-        // proxy local BODY relation that held updates keep writing. This parent
-        // frame is the same column-authored generated-collider frame used for
-        // pivot A, so derive it through the collider local conversion instead
-        // of a normal NiTransform inverse. Transform-B stays on the selected
-        // BODY-local grip pivot captured by the authority freeze.
         const RE::NiTransform desiredBodyWorldAtCreation = grab_frame_math::objectFromGeneratedProxyLocalSpace(
             proxyWorldTransform, _grabFrame.proxyAuthorityBodyHandSpace);
         const RE::NiTransform desiredBodyTransformProxySpace =
@@ -393,16 +346,12 @@ namespace rock
             _grabAuthorityProxyBhkWorld = bhkWorld;
             _grabAuthorityProxyHknpWorld = world;
             _grabAuthorityPivotAProxyLocalGame = pivotAProxyLocalGame;
-            // Preserve the selected BODY-local pivot for grab/release semantics;
-            // the constraint atom's transform-B translation is relation-derived.
             _grabAuthorityPivotBConstraintLocalGame = solverPivotBConstraintLocalGame;
             _grabAuthorityProxyFrameValid = true;
             _grabAuthorityPendingTarget = GrabAuthorityProxyPendingTarget{
                 .proxyWorld = proxyWorldTransform,
                 .rawHandWorld = rawHandWorldTransform,
                 .proxyFrameSource = "grabStartLivePalmAnchor",
-                // The first sample is rebase-only in the source clock (no
-                // segment exists yet), so it carries no fabricated interval.
                 .deltaTime = 0.0f,
                 .forceFadeInTime = g_rockConfig.rockGrabForceFadeInTime,
                 .tauMin = g_rockConfig.rockGrabTauMin,
@@ -466,12 +415,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * Transform-A is part of the frozen local constraint frame and is not
-         * rewritten while held. The frozen capture chooses the ragdoll
-         * transform-B decomposition once, while the current proxy-in-BODY
-         * relation keeps updating target_bRca and transform-B translation.
-         */
         const RE::NiPoint3 pivotAProxyLocalGame = _grabAuthorityPivotAProxyLocalGame;
         if (!std::isfinite(pivotAProxyLocalGame.x) || !std::isfinite(pivotAProxyLocalGame.y) ||
             !std::isfinite(pivotAProxyLocalGame.z)) {
@@ -536,11 +479,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * Pivot A is frozen as a generated/proxy local point at grab commit.
-         * Held updates replay that local point through the current proxy body
-         * frame instead of recomputing palm or pinch seats from raw hand space.
-         */
         outPivotWorld =
             generatedProxyLocalPointToWorld(proxyWorldTransform, _grabFrame.authority.pivotAHandBodyLocalGame);
         return std::isfinite(outPivotWorld.x) && std::isfinite(outPivotWorld.y) && std::isfinite(outPivotWorld.z);
@@ -671,11 +609,6 @@ namespace rock
         const RE::NiTransform& handWorldTransform, float tau, float damping, float maxForce, float proportionalRecovery,
         float constantRecovery, const char* reason)
     {
-        /*
-         * Dynamic loose-object grab has only one authority path now: the hidden
-         * no-contact proxy plus finite linear/angular constraint. Peer-hand join
-         * only tightens the shared force budget for the already-active proxy.
-         */
         if (!isHolding() || !bhkWorld || !world || !_savedObjectState.isValid()) {
             return false;
         }
@@ -747,12 +680,6 @@ namespace rock
                 return;
             }
             if (!havok_physics_timing::tryGetDriveDeltaSeconds(timing, driveDelta)) {
-                /*
-                 * No measured native physics time this substep: skip the whole
-                 * flush. The pending target and its queued sequence stay
-                 * intact, so the next measured substep consumes the same
-                 * game-source sample and the phase lock is preserved.
-                 */
                 ROCK_LOG_SAMPLE_WARN(Hand, 1000,
                     "{} hand grab authority flush skipped unmeasured physics timing substep={}/{}", handName(),
                     timing.substepIndex, timing.substepCount);
@@ -762,38 +689,15 @@ namespace rock
             performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::GrabAuthorityFlush);
 
             pending = _grabAuthorityPendingTarget;
-            // Accept the game-frame sample exactly once; the queued-sequence
-            // identity keeps multi-substep re-flushes of the same pending
-            // target from advancing the source segment. The drive target is
-            // then phase-locked to the game clock per substep below. See
-            // GrabAuthoritySourceClockResampler.h for the contract.
             _grabAuthoritySourceClock.advanceSource(pending.proxyWorld.translate, pending.proxyWorld.rotate,
                 pending.deltaTime, _grabAuthorityProxyQueuedSequence);
             livePalmReferenceOk = tryResolveLivePalmAnchorReference(world, livePalmReference);
-            /*
-             * The game-frame held update owns pending.proxyWorld. Rebinding it
-             * here to the live palm body reintroduced one-Havok-tick latency
-             * during stick locomotion, even after collider targets were bridged.
-             * The live palm body supplies only the proxy's angular velocity and
-             * telemetry. A palm collider that is missing or being rebuilt must
-             * not stop the drive: that released the held object.
-             */
+            // pending.proxyWorld is owned by the game-frame update; rebinding to live palm body adds 1-tick locomotion lag.
             previousProxyWorld =
                 _hasLastAppliedGrabAuthorityProxyWorld ? _lastAppliedGrabAuthorityProxyWorld : pending.proxyWorld;
             proxyBodyId = _grabAuthorityProxy.getBodyId();
             angularAuthority = _activeConstraint.angularAuthority;
 
-            // Game-clock phase lock: the frame's last substep commands EXACTLY
-            // the queued game-frame sample, so frame-end proxy positions lie on
-            // the sampled wand path the same way the hand collider's do -- the
-            // OVERLAY_POINT probe proved physics-clock playback put
-            // v x (clock mismatch) between the held object and everything else
-            // the eye tracks. Intra-frame substeps interpolate along the
-            // sample segment. Local copy only: every downstream use in this
-            // flush -- keyframe drive, constraint target, motors, readback
-            // diagnostics, last-applied tracking -- sees the locked target
-            // consistently, while the stored pending target stays the raw
-            // sample. Rotation deliberately stays on the sampled path.
             pending.proxyWorld.translate =
                 _grabAuthoritySourceClock.evaluate(timing.substepIndex, timing.substepCount, resampleAction);
             resampleRebaseCount = _grabAuthoritySourceClock.rebaseCount;
@@ -939,8 +843,6 @@ namespace rock
             return;
         }
 
-        // Post-solve object velocity for release momentum. It is sampled under
-        // the proxy mutex so release never reads a half-written sample.
         std::scoped_lock lock(_grabAuthorityProxyMutex);
         const bool hasAuthority = _grabAuthorityProxy.isValid() && _grabAuthorityProxyHknpWorld == world &&
             _hasLastAppliedGrabAuthorityProxyWorld;

@@ -1,29 +1,13 @@
 #pragma once
 
-/*
- * Visual interpolation helpers only. ROCK derives a rendered-hand target from
- * the live held object and the frozen object-in-hand transform, then lerps the
- * visible hand toward that target. This header stays outside motor authority:
- * these helpers never feed object targets, pivots, collision bodies, or rotation
- * decisions.
- */
-
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <utility>
 #include "physics-interaction/TransformMath.h"
 
-// ---- Hand visual lerp math ----
-
 namespace rock::hand_visual_lerp_math
 {
-    /*
-     * Visual hand lerp is intentionally isolated from collision and grab
-     * constraint math. The physics hand frame remains authoritative; this helper
-     * only advances the rendered hand toward the solved held-object-relative
-     * pose.
-     */
     template <class Transform>
     struct AdvanceResult
     {
@@ -51,12 +35,6 @@ namespace rock::hand_visual_lerp_math
         .maxAngleDegrees = 90.0f,
     };
 
-    /*
-     * Firing-grip takeover between hands: the receiving hand slides from its
-     * support seat onto the carry seat while the weapon moves into the new
-     * hand's carry. That is a larger, two-part motion than a release return,
-     * so it gets a longer window and blends any residual a player can see.
-     */
     inline constexpr VisualReturnConfig kFiringHandoffBlendConfig{
         .minSeconds = 0.18f,
         .maxSeconds = 0.30f,
@@ -66,11 +44,6 @@ namespace rock::hand_visual_lerp_math
         .maxAngleDegrees = 90.0f,
     };
 
-    /*
-     * Visual-only release state. It deliberately owns transform values only:
-     * no scene nodes, Havok bodies, constraints, or object identity can leak
-     * past the gameplay release that created it.
-     */
     template <class Transform>
     struct VisualReturnTransition
     {
@@ -344,14 +317,6 @@ namespace rock::hand_visual_lerp_math
         return result;
     }
 
-    /*
-     * Handoff residual: a replacement solve takes over a rendered pose (the
-     * firing grip detaches into part carry, or reattaches into the two-hand
-     * solve). The residual is the rendered pose expressed in the solved
-     * frame. Decaying it to identity while the solve keeps moving starts the
-     * presentation exactly on the last rendered pose, rides the live hands
-     * during the blend, and ends exactly on the live solve.
-     */
     template <class Transform>
     inline Transform captureHandoffResidualLocal(const Transform& solvedWorld, const Transform& renderedWorld)
     {
@@ -365,13 +330,6 @@ namespace rock::hand_visual_lerp_math
             interpolateTransform(residualLocal, transform_math::makeIdentityTransform<Transform>(), alpha));
     }
 
-    /*
-     * A handoff that also moves the hand to another seat on the weapon (the
-     * support hand taking the firing grip). The weapon decays its residual
-     * while the hand's seat slides from the rendered seat to the solved one
-     * with the same alpha, so the hand stays on the presented weapon: alpha 0
-     * is the rendered pair, alpha 1 the solved pair.
-     */
     template <class Transform>
     struct SeatHandoffPose
     {
@@ -456,7 +414,6 @@ namespace rock::hand_visual_lerp_math
     inline bool shouldSmoothHeldObjectRelativeHand(bool lerpEnabled, bool touchHeldPhase, bool acquisitionVisual,
         bool weaponHold = false)
     {
-        // The authored weapon seat's blend survives generic touch/pocket phases.
         return lerpEnabled && (weaponHold || (acquisitionVisual && !touchHeldPhase));
     }
 

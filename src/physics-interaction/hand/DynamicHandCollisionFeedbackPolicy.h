@@ -1,13 +1,5 @@
 #pragma once
 
-/*
- * Dynamic hand collision feedback is driven by contact-entry generations
- * published by the physics thread. The policy is engine-independent so the
- * edge/cooldown and intensity contract can be tested without a running world.
- * Runtime code remains responsible for delivering the resulting pulse through
- * ROCK's main-thread FeedbackHaptics queue.
- */
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -62,8 +54,6 @@ namespace rock::dynamic_hand_collision_feedback
         float approachSpeedGameUnitsPerSecond, float deltaSeconds, bool authorityAllowsFeedback,
         const ContactPulseConfig& config)
     {
-        // Unmeasurable frames advance no cooldown time (hold, never a
-        // fabricated nominal rate).
         const float dt = std::clamp(std::isfinite(deltaSeconds) ? deltaSeconds : 0.0f, 0.0f, 0.1f);
         state.cooldownRemainingSeconds = std::max(0.0f, state.cooldownRemainingSeconds - dt);
 
@@ -74,8 +64,6 @@ namespace rock::dynamic_hand_collision_feedback
 
         const bool newEntry = entrySequence != 0 && entrySequence != state.observedEntrySequence;
         if (newEntry) {
-            // Consume suppressed/disabled entries so authority handoffs never
-            // replay a stale collision as a delayed haptic pulse.
             state.observedEntrySequence = entrySequence;
         }
 

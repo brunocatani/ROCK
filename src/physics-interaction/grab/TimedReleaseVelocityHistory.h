@@ -10,8 +10,6 @@
 
 namespace rock::release_velocity
 {
-    // Preserve the former five samples at 90 Hz, with the same peak policy,
-    // while making the retention interval independent of game/physics cadence.
     inline constexpr double kRetentionSeconds = 5.0 / 90.0;
 
     inline double sampleTimeSeconds() noexcept
@@ -52,8 +50,6 @@ namespace rock::release_velocity
 
         [[nodiscard]] bool needsSource(std::uint64_t source) const noexcept { return source && source > _lastSource; }
 
-        // carrier: velocity of the frame the hand moves in (the player's
-        // locomotion), kept beside the hand's own motion in that frame.
         void append(std::uint64_t source, double time, Point linear, Point angular = {}, Point carrier = {}) noexcept
         {
             if (!source || source <= _lastSource || !std::isfinite(time) || !finite(linear) || !finite(angular) ||
@@ -68,8 +64,6 @@ namespace rock::release_velocity
         {
             Point linear{};
             Point angular{};
-            // Mean, not peak: locomotion advances in uneven per-frame steps,
-            // and a peak of those steps overstates the player's speed.
             Point carrier{};
             std::size_t count{};
         };
@@ -82,7 +76,6 @@ namespace rock::release_velocity
             std::size_t linearPeak = 0, angularPeak = 0;
             if (!std::isfinite(now))
                 return result;
-            // Visit oldest first, retaining the established first-wins tie rule.
             for (std::size_t n = 0; n < _samples.size(); ++n) {
                 const auto& sample = _samples[(_next + n) % _samples.size()];
                 const double age = now - sample.time;
@@ -107,8 +100,6 @@ namespace rock::release_velocity
                     return angular ? ordered[index]->angular : ordered[index]->linear;
                 };
                 const auto center = value(peak);
-                // The old peak used its two neighbours at 90 Hz. Sample that
-                // same time span at other cadences, without extrapolating ends.
                 constexpr double radius = 1.0 / 90.0;
                 const double before = ordered[peak]->time - radius, after = ordered[peak]->time + radius;
                 if (before < ordered[0]->time - 1.0e-9 || after > ordered[result.count - 1]->time + 1.0e-9)
@@ -159,7 +150,6 @@ namespace rock::release_velocity
             bool valid{};
         };
 
-        // Bounded storage with ample room above supported display cadences.
         std::array<Sample, 32> _samples{};
         std::size_t _next{};
         std::uint64_t _lastSource{};

@@ -1,48 +1,6 @@
 #pragma once
 
-/*
- * Local grasp solve for close grabs (close-grab seat mode 1).
- *
- * The current close-grab seat keeps the object's rotation and slides the mesh
- * point nearest the palm onto the palm centre. It never reads what kind of
- * geometry is in front of the hand, so a mug handle held in front of the palm
- * is seated like any other surface point and the fingers close on the mug
- * body behind it.
- *
- * This policy reads only the mesh inside a hand-sized window around that
- * nearest point, in the palm's own frame, and classifies that piece:
- *
- *   Bar       thin in width and depth with free space around it (handle,
- *             neck, strap, plank). The centreline seats on the palm with the
- *             bar turned onto the hand's grip line. Mesh behind a
- *             finger-sized gap is reported so finger closure can thread it.
- *   Edge      thin in width but deep (plate rim, cup rim, book spine). Same
- *             turn; the rim crest seats on the palm.
- *   Cylinder  compact but too wide to close the hand around (bottle or mug
- *             body). Same turn about the nearest point, so the fingers wrap
- *             its girth.
- *   None      nothing recognised; the caller keeps the current seat.
- *
- * A recognised part does not seat on the flat palm centre, where closed
- * fingers never reach it. It seats against the finger bases, as far back
- * toward the palm centre as its own width needs (fingerBaseSeat).
- *
- * A broad flat face is deliberately left to the current seat. Swinging a face
- * flat onto the palm was tried for arrivals and removed: verified holds of
- * flat objects sit on an edge, well off the palm normal (the plate note in
- * HandGrabSeat.cpp's seat alignment). The Edge class above is that hold.
- *
- * Whole-mesh shape classes cannot do this: a mug is compact as a whole and its
- * handle is a bar only locally. The direction of the part comes from the
- * surface patch nearest the palm that is connected to the nearest point; its
- * outline comes from an exact slice of the mesh through that point, across
- * that direction. Pure value math in the pocket frame - x along
- * the fingers, y across the palm, z out of the palm - with no engine types,
- * configuration, logging or time source. Directions are returned as vectors
- * rather than a rotation so a mirrored hand frame cannot flip the turn. One
- * pass at capture; nothing here runs while an object is held.
- */
-
+// Local close-grab geometry classifier in pocket frame (x = fingers, y = across palm, z = out of palm).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -82,9 +40,6 @@ namespace rock::grab_local_grasp
         }
     }
 
-    // Game units. The hand dimensions are the closing span of the FO4VR hand,
-    // not tuning: a feature wider or thicker than the wrap limits cannot sit
-    // inside closed fingers.
     struct Config
     {
         float windowHalfExtent = 6.0f;
@@ -97,29 +52,20 @@ namespace rock::grab_local_grasp
         float nearLayerDepth = 1.25f;
         float nearLayerRadius = 5.0f;
         float minElongation = 1.6f;
-        // A round body is turned only when it is clearly longer than wide
-        // under the hand. A body about as tall as it is wide (a mug) has no
-        // wrap direction worth a turn and keeps the current seat.
         float minCylinderElongation = 1.9f;
         float minAxisRmsLength = 0.8f;
         float maxAxisDepthComponent = 0.75f;
         float maxWrapWidth = 3.6f;
         float maxWrapThickness = 3.6f;
         float maxEdgeWidth = 2.5f;
-        // Widest compact part an open hand still cups (about 9 cm).
         float maxCupWidth = 6.5f;
         float edgeNearDepth = 2.0f;
-        // A feature's crest is the nearest mesh. A steep single face instead
-        // keeps running in front of the nearest point until the window clips
-        // it, and its clipped side must not read as free space.
         float frontClipMargin = 0.3f;
         float minBarLength = 2.0f;
         float handHalfWidth = 2.0f;
         float maxStationShift = 2.5f;
         float minThreadGap = 1.0f;
         float maxThreadGapCredit = 2.4f;
-        // Added to the bar's thickness to keep the arms that close a loop at
-        // its ends in finger closure.
         float threadEndMargin = 0.3f;
         float minAlignDegrees = 1.0f;
     };
@@ -128,9 +74,7 @@ namespace rock::grab_local_grasp
     {
         Kind kind = Kind::None;
         const char* reason = "notEvaluated";
-        // Object point, pocket frame, that must seat on the palm centre.
         Vec3 pivot{};
-        // Unit object direction and the unit hand direction it must reach.
         Vec3 alignFrom{};
         Vec3 alignTo{};
         float alignDegrees = 0.0f;
@@ -138,13 +82,8 @@ namespace rock::grab_local_grasp
         float widthGameUnits = 0.0f;
         float thicknessGameUnits = 0.0f;
         float lengthGameUnits = 0.0f;
-        // Negative when nothing lies behind the feature inside the window.
         float gapBehindGameUnits = -1.0f;
         float stationShiftGameUnits = 0.0f;
-        // Threaded bar, pocket frame at capture: mesh deeper than the limit
-        // past the pivot along the depth axis lies behind the gap the fingers
-        // pass through. Only the stretch of the bar between its ends is
-        // opened, measured from the pivot along the bar.
         Vec3 threadDepthAxis{};
         Vec3 threadAxis{};
         float threadDepthLimitGameUnits = 0.0f;
@@ -154,7 +93,6 @@ namespace rock::grab_local_grasp
         std::uint32_t nearSampleCount = 0;
         bool hasAlignment = false;
         bool threadFingers = false;
-        // The window was analysed. False keeps the caller on the current seat.
         bool valid = false;
     };
 
@@ -213,12 +151,10 @@ namespace rock::grab_local_grasp
 
         struct Eigen3
         {
-            // Descending eigenvalues with their unit eigenvectors.
             std::array<double, 3> values{};
             std::array<Vec3, 3> vectors{};
         };
 
-        // Cyclic Jacobi on a symmetric 3x3. Fixed sweep bound, no allocation.
         [[nodiscard]] inline Eigen3 symmetricEigen(double xx, double xy, double xz, double yy, double yz, double zz)
         {
             double a[3][3] = { { xx, xy, xz }, { xy, yy, yz }, { xz, yz, zz } };
@@ -274,7 +210,6 @@ namespace rock::grab_local_grasp
             return result;
         }
 
-        // Area-weighted first and second moments of a sample set.
         struct Moments
         {
             double weight = 0.0;
@@ -327,7 +262,6 @@ namespace rock::grab_local_grasp
             float weight = 0.0f;
         };
 
-        // A triangle clipped by the six window planes has at most nine vertices.
         using Polygon = std::array<Vec3, 12>;
 
         [[nodiscard]] inline std::size_t clipAgainst(Polygon& polygon, std::size_t count, int axis, float limit,
@@ -374,10 +308,6 @@ namespace rock::grab_local_grasp
             return count;
         }
 
-        // Rows parallel to the longest edge, each filled at the sample spacing.
-        // Density follows area, not edge length, so the sliver triangles of a
-        // thin tube cost no more than their surface. Each sample carries an
-        // equal share of its row's area.
         template <class Emit>
         inline void sampleTriangle(Vec3 a, Vec3 b, Vec3 c, float spacing, Emit emit)
         {
@@ -422,9 +352,6 @@ namespace rock::grab_local_grasp
             }
         }
 
-        // Marks with 2 every occupied cell (1) that is 8-connected to the
-        // occupied cell nearest (column, row), looking at most `reach` cells
-        // away for that start. False when no occupied cell is that near.
         template <std::size_t N>
         [[nodiscard]] inline bool floodFromNearest(std::array<std::uint8_t, N>& grid, int cells, int column, int row,
             int reach)
@@ -446,7 +373,6 @@ namespace rock::grab_local_grasp
             if (start < 0) {
                 return false;
             }
-            // Each cell is pushed once, when it is marked.
             std::array<std::uint16_t, N> stack{};
             std::size_t stackCount = 0;
             grid[static_cast<std::size_t>(start)] = 2;
@@ -473,8 +399,6 @@ namespace rock::grab_local_grasp
             return true;
         }
 
-        // Liang-Barsky clip of a 2D segment to a rectangle. False when
-        // nothing of the segment is inside.
         [[nodiscard]] inline bool clipSegment(float& ax, float& ay, float& bx, float& by, float minX, float maxX,
             float minY, float maxY)
         {
@@ -586,8 +510,6 @@ namespace rock::grab_local_grasp
                     return false;
                 }
             }
-            // Near-layer connectivity assumes neighbouring samples land in
-            // neighbouring cells, and that the layer fits its grid.
             return config.sampleSpacing <= 0.8f * kNearCell + 0.0001f &&
                 config.nearLayerRadius <= 0.5f * static_cast<float>(kNearCells) * kNearCell &&
                 config.maxSamples >= 64 && config.maxWindowTriangles >= 1 && config.maxSectionPoints >= 64 &&
@@ -602,9 +524,6 @@ namespace rock::grab_local_grasp
         bool found = false;
     };
 
-    // The mesh point nearest the palm centre (the pocket-frame origin): the
-    // seed solve() classifies around. Taken from the same triangles solve()
-    // reads, so the seed is always on the analysed surface.
     template <class Triangles, class Project>
     [[nodiscard]] NearestPoint nearestPointToOrigin(const Triangles& triangles, Project project)
     {
@@ -619,8 +538,6 @@ namespace rock::grab_local_grasp
             if (!finite(a) || !finite(b) || !finite(c)) {
                 continue;
             }
-            // Distance from the origin to the triangle's bounds is a lower
-            // bound on its distance to the triangle.
             float boundSquared = 0.0f;
             for (int axis = 0; axis < 3; ++axis) {
                 const float low = (std::min)({ component(a, axis), component(b, axis), component(c, axis) });
@@ -658,7 +575,6 @@ namespace rock::grab_local_grasp
             return result;
         }
 
-        // Window triangles and their surface samples, relative to the seed.
         std::vector<Sample> samples;
         samples.reserve(4096);
         std::vector<std::array<Vec3, 3>> windowTriangles;
@@ -728,9 +644,6 @@ namespace rock::grab_local_grasp
             result.hasAlignment = result.alignDegrees >= config.minAlignDegrees;
         };
 
-        // Axis candidate: principal direction of the layer nearest the palm.
-        // Only the patch connected to the seed counts, so another part of the
-        // object that happens to be as near cannot skew the direction.
         Moments nearLayer{};
         {
             const float nearRadiusSquared = config.nearLayerRadius * config.nearLayerRadius;
@@ -781,7 +694,6 @@ namespace rock::grab_local_grasp
         }
 
         if (axisValid) {
-            // Cross-section through the seed, perpendicular to the axis.
             const Vec3 depthAxis = normalizeOrZero(sub(Vec3{ 0.0f, 0.0f, 1.0f }, mul(axis, axis.z)));
             const Vec3 sideAxis = cross(depthAxis, axis);
             const float sideOrigin = -0.5f * static_cast<float>(kSectionCells) * kSectionCell;
@@ -800,10 +712,6 @@ namespace rock::grab_local_grasp
             };
             auto cellIndex = [](int column, int row) { return static_cast<std::size_t>(row * kSectionCells + column); };
 
-            // Exact slice: every window triangle the plane cuts contributes
-            // its cut segment, rasterised at half-cell steps. A slab of
-            // surface samples would smear a curved handle into the body
-            // behind it.
             struct SectionPoint
             {
                 float side = 0.0f;
@@ -861,7 +769,6 @@ namespace rock::grab_local_grasp
                 }
             }
 
-            // The connected outline that contains the seed is the feature.
             int seedColumn = 0;
             int seedRow = 0;
             const bool componentFound = sectionCell(0.0f, 0.0f, seedColumn, seedRow) &&
@@ -925,8 +832,6 @@ namespace rock::grab_local_grasp
                     if (depthMin <= -config.windowFrontDepth + config.frontClipMargin) {
                         result.reason = "surfaceRunsInFrontOfNearestPoint";
                     } else if (width <= config.maxWrapWidth && thickness <= config.maxWrapThickness) {
-                        // Bar. Re-fit the axis on the bar's own samples so
-                        // neighbouring mesh at the same depth cannot skew it.
                         const float margin = 0.3f;
                         auto inBar = [&](const Vec3& point) {
                             const float side = dot(point, sideAxis);
@@ -946,8 +851,7 @@ namespace rock::grab_local_grasp
                             if (dot(refined, axis) < 0.0f) {
                                 refined = mul(refined, -1.0f);
                             }
-                            // cos(30 degrees): a larger swing means the bar's own
-                            // samples disagree with the layer that found it.
+                            // cos(30 deg) agreement threshold.
                             if (dot(refined, axis) >= 0.8660254f &&
                                 std::abs(refined.z) <= config.maxAxisDepthComponent) {
                                 barAxis = refined;
@@ -964,8 +868,6 @@ namespace rock::grab_local_grasp
                         const float length = stationMax - stationMin;
                         result.lengthGameUnits = length;
                         if (length >= config.minBarLength) {
-                            // Keep the hand's width on the bar when the nearest
-                            // point is close to one of its ends.
                             float station = 0.0f;
                             if (length >= 2.0f * config.handHalfWidth) {
                                 station = std::clamp(0.0f, stationMin + config.handHalfWidth,
@@ -980,9 +882,6 @@ namespace rock::grab_local_grasp
                             const Vec3 pivotFromSeed = add(mul(barAxis, station),
                                 add(mul(sideAxis, centreSide), mul(depthAxis, centreDepthOfComponent)));
                             result.pivot = add(seed, pivotFromSeed);
-                            // A loop is open between the arms that close it at
-                            // the bar's ends; an opening shorter than a finger
-                            // is not threaded.
                             const float endMargin = thickness + config.threadEndMargin;
                             const float openMin = stationMin - station + endMargin;
                             const float openMax = stationMax - station - endMargin;
@@ -1034,13 +933,6 @@ namespace rock::grab_local_grasp
         return result;
     }
 
-    // How far along the fingers from the palm centre the seated part's pivot
-    // belongs, in game units. Closing fingers trap a part in the corner
-    // between the palm and their first segments, so the part lies along the
-    // grip line one finger radius plus its own half width short of the finger
-    // bases. A part too wide for that corner ends up on the palm centre,
-    // which is the current seat. `fingerBaseCentre` is the mean base joint of
-    // the four fingers in the pocket frame.
     [[nodiscard]] inline float fingerBaseSeat(const Result& result, const Vec3& fingerBaseCentre, float fingerRadius,
         const Vec3& gripLine)
     {
@@ -1051,22 +943,14 @@ namespace rock::grab_local_grasp
             return 0.0f;
         }
         const Vec3 line = normalizeOrZero(Vec3{ gripLine.x, gripLine.y, 0.0f });
-        // The grip line must run across the palm to pass the finger bases.
         if (std::abs(line.y) < 0.5f) {
             return 0.0f;
         }
         const float alongAtBases = fingerBaseCentre.x - fingerRadius - 0.5f * (std::max)(result.widthGameUnits, 0.0f);
-        // The pivot sits where that line crosses the palm centre's
-        // cross-palm coordinate.
         const float alongAtPalmCentre = alongAtBases - line.x * (fingerBaseCentre.y / line.y);
         return std::clamp(alongAtPalmCentre, 0.0f, fingerBaseCentre.x);
     }
 
-    // True when a triangle, given in the pocket frame at capture, lies wholly
-    // behind the gap of a threaded bar and across its opening. Finger closure
-    // drops these so the fingers wrap the bar instead of stopping on the body
-    // behind it. The arms that close the loop at the bar's ends, and anything
-    // that crosses the gap, stay and still stop a finger.
     [[nodiscard]] inline bool behindThreadGap(const Result& result, const Vec3& a, const Vec3& b, const Vec3& c)
     {
         if (!result.threadFingers) {

@@ -1,9 +1,5 @@
 #pragma once
 
-/*
- * Hand skeleton helpers are grouped here so direct skeleton reads, cached hand frames, root-flattened runtime, and frame resolution stay on one authority path.
- */
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,15 +15,8 @@
 #include "physics-interaction/debug/SkeletonBoneDebugMath.h"
 #include "physics-interaction/hand/RenderedBoneTransportPolicy.h"
 
-// ---- Direct skeleton bone reader ----
-
 namespace rock
 {
-    /*
-     * Rendered: the live root flattened array, final only after WorldFinal.
-     * Controller: each sampled hand chain (forearm, hand, fingers) carried
-     * from that array's own wrist to the isolated controller hand.
-     */
     enum class SkeletonBoneCaptureSpace : std::uint8_t
     {
         Rendered,
@@ -47,9 +36,7 @@ namespace rock
         int parentTreeIndex = -1;
         int drawableParentSnapshotIndex = -1;
         RE::NiTransform world{};
-        // Independent live refNode world, always in scene space. Arm IK writes
-        // it before the flattened array is final; controller transport must
-        // not apply the array's delta to this already updated scene node.
+        // Live refNode world; controller transport must not apply flattened-array delta to it.
         RE::NiTransform nodeWorld{};
         bool nodeWorldValid = false;
         bool included = false;
@@ -76,7 +63,6 @@ namespace rock
     };
 
     class SkeletonBoneNameIndex;
-    // Converts this copied array once, using its own wrists as the source.
     bool transportControllerHands(DirectSkeletonBoneSnapshot& snapshot);
 
     class DirectSkeletonBoneReader
@@ -121,8 +107,6 @@ namespace rock
     };
 }
 
-// ---- Hand bone cache ----
-
 namespace rock
 {
     void logHandBoneCacheResolved(const void* skeleton, const void* boneTree, bool inPowerArmor);
@@ -130,15 +114,8 @@ namespace rock
     class HandBoneCache
     {
     public:
-        /*
-         * The interaction hand frame is sampled from the same root flattened
-         * bone tree that drives generated hand colliders. The cache stores
-         * copied transforms, not scene-node pointers, so it must be refreshed
-         * once per frame before grab, selection, and held-object math run.
-         */
         bool resolve()
         {
-            // Rendered on purpose: this cache is the controller-hand isolation's input.
             auto& snapshot = _snapshot;
             if (!_reader.capture(skeleton_bone_debug_math::DebugSkeletonBoneMode::HandsAndForearmsOnly,
                     skeleton_bone_debug_math::DebugSkeletonBoneSource::GameRootFlattenedBoneTree,
@@ -190,10 +167,6 @@ namespace rock
             return isLeft ? _leftHandWorld : _rightHandWorld;
         }
 
-        /*
-         * The hand bone's refNode world (FRIK's solved body hand, unblended).
-         * False when the tree carries no readable node for the bone.
-         */
         [[nodiscard]] bool tryGetNodeWorldTransform(bool isLeft, RE::NiTransform& outWorld) const
         {
             const bool valid = isLeft ? _leftHandNodeWorldValid : _rightHandNodeWorldValid;
@@ -247,16 +220,6 @@ namespace rock
         bool _ready = false;
     };
 }
-
-// ---- Root flattened finger skeleton runtime ----
-
-/*
- * ROCK's runtime hand geometry is sourced from the live root-flattened FO4VR
- * skeleton snapshot, not authored landmark tables in settings. This helper resolves the
- * rendered finger chains and palm-facing normal into a compact world-space
- * snapshot for collider, pose, and debug systems while leaving final pose
- * publication to the FRIK API.
- */
 
 namespace rock::root_flattened_finger_skeleton_runtime
 {
@@ -371,8 +334,6 @@ namespace rock::root_flattened_finger_skeleton_runtime
         SkeletonBoneCaptureSpace space = SkeletonBoneCaptureSpace::Controller);
 }
 
-// ---- Hand frame resolver ----
-
 namespace rock
 {
     struct HandFrame
@@ -386,12 +347,6 @@ namespace rock
     class HandFrameResolver
     {
     public:
-        /*
-         * ROCK's collision, palm selection, grab math, and debug axes use one
-         * root flattened hand-frame convention. Scene nodes from another tree
-         * are not returned as authority because mixing node conventions makes
-         * grab frames disagree with the generated collider bodies.
-         */
         HandFrame resolve(bool isLeft, bool hasRootFlattenedHand, const RE::NiTransform& rootFlattenedHandWorld) const
         {
             if (!hasRootFlattenedHand) {

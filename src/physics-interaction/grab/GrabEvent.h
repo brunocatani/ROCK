@@ -9,11 +9,6 @@ namespace RE
 
 namespace rock
 {
-    /*
-     * ROCK raises grab lifecycle events through one source so pull, grab,
-     * impact, two-hand, and future stash/consume paths do not grow separate
-     * notification code. Haptics and the Grab event callback consume them.
-     */
     enum class GrabEventType : std::uint32_t
     {
         Unknown = 0,
@@ -25,8 +20,6 @@ namespace rock
         GrabCommitted = 6,
         HeldImpact = 7,
         Released = 8,
-        // Reserved scaffold events below are ABI-visible but are only
-        // dispatched once their backing gameplay/runtime state exists.
         TwoHandStarted = 9,
         TwoHandStopped = 10,
         StashCandidate = 11,

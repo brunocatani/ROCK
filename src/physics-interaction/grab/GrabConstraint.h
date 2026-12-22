@@ -42,15 +42,7 @@ namespace rock
     inline constexpr std::uint16_t HK_REFERENCED_OBJECT_DEFAULT_MEM_FLAGS = 0xffff;
     inline constexpr std::uint32_t HK_REFERENCED_OBJECT_HEADER_DWORD = 0xffff0001u;
 
-    /*
-     * ROCK's grab constraint is a custom FO4VR hknp/hkp atom contract, not a
-     * stock hkpRagdollConstraintData instance. Ghidra disassembly of FO4VR's
-     * stock ragdoll constructor and getConstraintInfo virtual shows the atom
-     * block starts at this+0x20 (`ADD RCX, 0x20`), even though the decompiler's
-     * synthetic field labels misleadingly call it offset_0x18. Keeping the
-     * object/atom boundary identical to FO4VR reduces the number of inherited
-     * vtable paths that can observe an impossible layout.
-     */
+    // FO4VR ragdoll atom block starts at +0x20 (ADD RCX, 0x20 in getConstraintInfo).
     inline constexpr std::size_t GRAB_CONSTRAINT_SIZE = 0x168;
 
     inline constexpr int ATOMS_START = 0x20;
@@ -83,12 +75,7 @@ namespace rock
     inline constexpr int HKP_SOLVER_RESULT_SIZE = 0x08;
     inline constexpr int RT_SOLVER_RESULTS_BYTES = RUNTIME_SOLVER_RESULTS * HKP_SOLVER_RESULT_SIZE;
 
-    /*
-     * FO4VR hknp allocates hkp external runtime as solver results first, then
-     * atom private state. Stock point-to-plane, prismatic, and linear-clearance
-     * constraints all report runtime size as numSolverResults * 8 plus their
-     * motor state. Keep all motor offsets past the 12 result slots.
-     */
+    // hknp external runtime layout: solver results first, then atom private state.
     inline constexpr int RT_RAGDOLL_INIT_OFFSET = RT_SOLVER_RESULTS_BYTES;
     inline constexpr int RT_RAGDOLL_PREV_ANG_OFFSET = RT_RAGDOLL_INIT_OFFSET + 0x04;
     inline constexpr int RT_LINEAR_INIT_BASE = RT_RAGDOLL_PREV_ANG_OFFSET + 0x0C;
@@ -222,14 +209,10 @@ namespace rock
         };
 
         RE::hknpBodyId bodyId{ 0x7FFF'FFFF };
-        // An active ROCK grab owns a live reference until release cleanup.
-        // `refr` is a non-owning alias kept for the existing hot-path callers.
         RE::NiPointer<RE::TESObjectREFR> retainedRef{};
         RE::TESObjectREFR* refr = nullptr;
         grab_target::Kind targetKind = grab_target::Kind::LooseObject;
-        // A ConnectedBody grab of a living actor's limb (extension DirectLiveLimb).
         bool liveLimb = false;
-        // A ConnectedBody grab of an actor's ragdoll, living or dead: never scene-presented.
         bool actorBodies = false;
         std::uint32_t originalFilterInfo = 0;
         std::uint16_t originalMotionPropsId = 0;

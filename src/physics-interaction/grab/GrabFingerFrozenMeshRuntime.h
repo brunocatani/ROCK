@@ -22,13 +22,6 @@
 #include "physics-interaction/performance/PerformanceProfiler.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 
-/*
- * The indexed frozen-mesh base owns the common authored-open anchor, bounded
- * local BVH, and calibrated sweep solve. Regular loose grabs layer their
- * thumb/index and pad-probe presentation policy on top. Equipped weapons use
- * the base directly because their multi-part surfaces and weapon-specific
- * opposition contract are not equivalent to a freely held object.
- */
 namespace rock::grab_finger_pose_runtime
 {
     struct FrozenMeshFingerPoseSolveOptions
@@ -107,8 +100,6 @@ namespace rock::grab_finger_pose_runtime
             !resolveCommandedOpenDirectionsWorld(isLeft, handWorld, openDirections)) {
             return false;
         }
-        // Splay is an absolute pose value. Measuring from the already splayed
-        // displayed chord feeds the previous pose back into the next command.
         return buildSurfaceContactSplayValues(pose, liveFingerSnapshot, openDirections, outSplayRadians,
             maxSplayRadians);
     }
@@ -159,7 +150,6 @@ namespace rock::grab_finger_pose_runtime
         }
         const auto* liveFingerSnapshotPtr = result.liveFingerSnapshotValid ? &result.liveFingerSnapshot : nullptr;
 
-        // Captured directions (offline replay) stand in for the FRIK query, as the captured snapshot does for the scene.
         if (capturedOpenDirectionsWorld) {
             result.commandedOpenDirectionsWorld = *capturedOpenDirectionsWorld;
             result.commandedOpenDirectionsValid = true;

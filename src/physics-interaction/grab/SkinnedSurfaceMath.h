@@ -8,9 +8,7 @@ namespace rock::skinned_surface_math
     using Transform = std::array<float, 16>;
     using Affine = std::array<float, 12>;
 
-    // Native render palette: 141DB6CA0 transposes the padded Ni bases and
-    // composes them after applying the optional instance+50 bone scale.
-    // 141DB2BE0 and 141DB65D0 consume that palette for static AND dynamic skin.
+    // Matches native render palette (141DB6CA0 / 141DB2BE0).
     inline bool worldFromSkin(const Transform& boneWorld, const Transform& skinToBone,
         const std::array<float, 3>& extraScale, Affine& result) noexcept
     {
@@ -52,10 +50,7 @@ namespace rock::skinned_surface_math
     inline bool blendVertex(const std::array<const Affine*, 4>& matrices, const std::array<float, 4>& weights,
         const Point& bind, const Point& origin, Point& result) noexcept
     {
-        // 141DB2BE0 subtracts geometry world translation before blending.
-        // Half-precision weights can sum slightly above one when weight 4 is
-        // clamped to zero. Blending absolute world positions would amplify that
-        // quantization error by the distance from the world origin.
+        // Subtract geometry world translation before blending (141DB2BE0) so half-weight sum > 1 doesn't amplify origin error.
         double x = 0, y = 0, z = 0;
         bool any = false;
         for (std::size_t i = 0; i < weights.size(); ++i) {

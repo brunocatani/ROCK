@@ -23,16 +23,6 @@ namespace rock
 {
     class DynamicHandCollisionRuntime;
 
-    /*
-     * TouchGrabRuntime is intentionally separate from Hand's loose-object
-     * state machine. Provider targets retain first authority, then a selected
-     * native PA point and a selected close object, while the optional built-in surface policy supplies only a
-     * FixedAnchor wildcard fallback.
-     * Mechanisms receive one stock limited joint plus finite hand attachment,
-     * while FixedAnchor latches the rendered hand and dynamic hand twins
-     * relative to the touched target without changing that target. This keeps
-     * ordinary static/keyframed selection rejection unchanged.
-     */
     class TouchGrabRuntime
     {
     public:
@@ -54,7 +44,7 @@ namespace rock
             bool globalSurface = false;
             bool commandOwned = false;
             bool hasSurfaceAnchor = false;
-            bool keyframedMechanism = false; // A hinge or slider that was keyframed before it was held.
+            bool keyframedMechanism = false;
             ::rock::api::touch::TouchGrabKind kind{ ::rock::api::touch::TouchGrabKind::FixedAnchor };
             ::rock::api::touch::SurfaceGripMode surfaceGripMode{ ::rock::api::touch::SurfaceGripMode::CollisionAnchor };
             std::uint32_t bodyId = 0x7FFF'FFFFu;
@@ -167,9 +157,6 @@ namespace rock
         void releaseAll(RE::bhkWorld* bhkWorld, RE::hknpWorld* hknpWorld,
             ::rock::api::touch::TouchGrabReleaseReason reason, std::uint32_t collisionGeneration);
 
-        // World loss means native world teardown owns constraints already.
-        // This path releases only ROCK wrapper references and never dereferences
-        // the no-longer-authoritative target body.
         void abandonAll(::rock::api::touch::TouchGrabReleaseReason reason) noexcept;
 
     private:
@@ -182,7 +169,6 @@ namespace rock
             bool active = false;
             bool isLeft = false;
             std::uint64_t commandOwnerToken = 0;
-            // A hinge or slider follows the grabbed point of the tracked hand along its own axis.
             RE::NiPoint3 gripInTrackedHand{};
             RE::NiPoint3 lastGripWorld{};
             float gripCoordinate = 0.0f;
@@ -214,7 +200,7 @@ namespace rock
             RE::bhkNPCollisionObject* collisionObject = nullptr;
             BethesdaPhysicsBody anchor{};
             std::uint32_t mechanismConstraintId = kInvalidId;
-            void* mechanismData = nullptr; // Owned by the world's constraint.
+            void* mechanismData = nullptr;
             RE::NiTransform initialBodyWorld{};
             RE::NiPoint3 axisWorld{};
             RE::NiPoint3 initialHingeWitnessWorld{};

@@ -25,16 +25,6 @@ namespace rock::dynamic_hand_surface_contact_state
         std::uint32_t bodyId = hand_semantic_contact_state::kInvalidBodyId;
     };
 
-    /*
-     * Dynamic hand twins intentionally remain outside Hand's ordinary semantic
-     * contact set. This bounded publication is the only bridge from their
-     * physics callbacks to provider-scoped fixed-surface grabbing.
-     *
-     * Physics callbacks are the producers and the main game frame is the
-     * consumer. Each role owns one seqlock slot; an atomic writer claim drops a
-     * duplicate concurrent callback instead of blocking a physics thread.
-     * Contacts repeat every solve, so dropping one duplicate is harmless.
-     */
     class State
     {
     public:

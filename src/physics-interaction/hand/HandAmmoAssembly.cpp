@@ -1,6 +1,3 @@
-// Count-based loose ammo: keeps the reference root body and the visible
-// branch body together as one rigid object while a hand pulls or holds it.
-// Rationale and engine evidence: object/CountBasedAmmo.h.
 #include "physics-interaction/hand/HandGrabInternal.h"
 
 namespace rock
@@ -13,8 +10,6 @@ namespace rock
             return false;
         }
 
-        // Body ownership comes from each node's own collision object: the
-        // body set records whichever node enumerated the shared system first.
         const auto bodies = count_based_ammo::resolveBodies(world, assembly);
         if (!bodies.valid() || !bodySet.containsAcceptedBody(bodies.root) ||
             !bodySet.containsAcceptedBody(bodies.branch)) {
@@ -38,8 +33,6 @@ namespace rock
 
         auto* root = assembly.root;
         auto* branchNode = assembly.variantNode;
-        // The root body drives the root node, so their measured relation is
-        // the body's fixed frame inside that node.
         const RE::NiTransform anchorBodyLocal = transform_math::composeTransforms(transform_math::invertTransform(root->world), anchorBodyWorld);
         const RE::NiTransform restRootWorld = branchNode->world;
         const RE::NiTransform anchorTarget = transform_math::composeTransforms(restRootWorld, anchorBodyLocal);
@@ -55,8 +48,6 @@ namespace rock
         }
         (void)havok_runtime::activateBody(world, bodies.root);
 
-        // The body write lands on the next physics step; the scene graph moves
-        // now so every root-relative capture this frame sees one object.
         bool sceneRestored = false;
         if (branchNode->parent && branchNode->parent == root->IsNode()) {
             root->local = root->parent ? transform_math::composeTransforms(transform_math::invertTransform(root->parent->world), restRootWorld)
@@ -93,9 +84,6 @@ namespace rock
         if (!isInvertiblePositiveScaleTransform(anchorTarget)) {
             return;
         }
-        // Overwritten every held frame; the anchor has no geometry, so its own
-        // velocity only matters at release, where the held body-set velocity
-        // (connected-dynamic scope) gives it the branch body's motion.
         (void)havok_runtime::setBodyTransformDeferred(world, _ammoCarry.anchorBodyId, anchorTarget, 1);
     }
 }

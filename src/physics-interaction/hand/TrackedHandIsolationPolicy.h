@@ -8,32 +8,9 @@
 
 #include "RE/NetImmerse/NiTransform.h"
 
-/*
- * Controller-hand isolation under FRIK API v2.
- *
- * ROCK reads its raw controller hand from the body skeleton's flattened hand
- * bone. FRIK solves that bone to the tracked controller hand, or, while a
- * ROCK claim is registered, to the claim itself - one frame after ROCK
- * published it. Reading the bone as controller input during a claim therefore
- * feeds ROCK its own previous output.
- *
- * FRIK's tracked target is the first-person skeleton hand node: FRIK reads
- * `findNode(fpSkeleton, "RArm_Hand")->world` after the game's own first-person
- * arm update and solves the body arm (looked up under the common node) to it.
- * Nothing writes the first-person hand afterwards, so it is the controller
- * hand whether or not a claim is active, dampening and native kick included.
- *
- * On claim-free frames the flattened bone stays the raw hand, exactly as
- * before, and the relation between the first-person hand and the body hand
- * node (solver residual, skeleton scale) is measured. On claimed frames the
- * raw hand is the first-person hand carried through that relation, plus the
- * palm pitch/yaw blend FRIK applies to the flattened bone on top of its
- * refNode, which is readable every frame as flattened-versus-node.
- */
+// Reconstructs raw controller hand from FP skeleton + calibrated relation on claimed frames to avoid feeding ROCK's own output back.
 namespace rock::tracked_hand_isolation_policy
 {
-    // The solver reaches its target exactly; anything larger is a different
-    // skeleton state (scope-menu collapse, missing arm) and is not a relation.
     inline constexpr float kMaxRelationTranslationGameUnits = 4.0f;
     inline constexpr float kMaxRelationRotationDegrees = 12.0f;
     inline constexpr float kMinRelationScale = 0.25f;
@@ -51,25 +28,14 @@ namespace rock::tracked_hand_isolation_policy
     {
         RE::NiTransform firstPersonHandWorld{};
         bool firstPersonHandValid = false;
-        // A scope transition supplied a controller-derived hand input instead
-        // of the displaced native first-person output. Reconstruct even when
-        // no claim is active; the rendered body may carry that same reset.
         bool firstPersonInputCorrected = false;
-        // The flattened hand bone's refNode: the body hand FRIK's solver wrote.
         RE::NiTransform bodyHandNodeWorld{};
         bool bodyHandNodeValid = false;
-        // The flattened bone ROCK has always read (refNode plus palm blend).
         RE::NiTransform flattenedHandWorld{};
         bool flattenedHandValid = false;
-        // Last finite local palm blend from this skeleton. This is calibration,
-        // not a previous world pose; recovery still follows current input.
         RE::NiTransform retainedPalmBlend{};
         bool retainedPalmBlendValid = false;
-        // FRIK solved this hand to a ROCK claim in the frame just rendered.
         bool claimConsumed = false;
-        // False while FRIK composes a native recoil kick onto the tracked
-        // target: the body hand then differs from the first-person hand by
-        // the kick, which is not a relation.
         bool calibrationAllowed = true;
     };
 
@@ -78,8 +44,6 @@ namespace rock::tracked_hand_isolation_policy
         Unavailable,
         Flattened,
         Reconstructed,
-        // A claim was consumed but the reconstruction inputs are missing:
-        // the flattened bone is ROCK's previous output.
         FlattenedContaminated,
     };
 
@@ -90,8 +54,6 @@ namespace rock::tracked_hand_isolation_policy
         bool valid = false;
     };
 
-    // External hand writers must not acquire the previous rendered output
-    // before a controller-to-body relation has been measured successfully.
     [[nodiscard]] inline bool canDriveExternalPose(const RelationState& relation, const FrameResult& frame) noexcept
     {
         return relation.valid && frame.valid &&
@@ -103,19 +65,11 @@ namespace rock::tracked_hand_isolation_policy
         return vector_math::distance(lhs.translate, rhs.translate);
     }
 
-    /*
-     * Angle of lhs^T * rhs from both its cosine (trace) and sine (skew part),
-     * so a sub-degree difference is exact instead of acos-noise near 1.
-     */
     [[nodiscard]] inline float rotationDegrees(const RE::NiTransform& lhs, const RE::NiTransform& rhs) noexcept
     {
         return transform_math::rotationDeltaDegreesPrecise(lhs.rotate, rhs.rotate);
     }
 
-    /*
-     * Measure body-hand-node = firstPersonHand * relation on a claim-free
-     * frame. Rejected samples keep the previous relation.
-     */
     [[nodiscard]] inline bool calibrateRelation(RelationState& state, const RE::NiTransform& firstPersonHandWorld,
         const RE::NiTransform& bodyHandNodeWorld) noexcept
     {
@@ -139,10 +93,6 @@ namespace rock::tracked_hand_isolation_policy
         return true;
     }
 
-    /*
-     * The palm pitch/yaw blend FRIK applied to the flattened bone this frame,
-     * as flattened = bodyHandNode * blend. Independent of who owns the arm.
-     */
     [[nodiscard]] inline RE::NiTransform makePalmBlend(const RE::NiTransform& bodyHandNodeWorld,
         const RE::NiTransform& flattenedHandWorld) noexcept
     {
@@ -177,13 +127,7 @@ namespace rock::tracked_hand_isolation_policy
         return true;
     }
 
-    /*
-     * Every input basis is orthonormalized first. The rendered bones carry
-     * float drift from FRIK's matrix chains, and on claimed frames the body
-     * bones are ROCK's own previous target: a drifted basis that is inverted
-     * as a transpose here and rendered again next frame squares the drift
-     * every frame until the hand stretches and flies off.
-     */
+    // Orthonormalize first so FRIK float drift doesn't square every frame when inverted as a transpose.
     [[nodiscard]] inline FrameResult resolveFrame(RelationState& state, const FrameInput& rawInput) noexcept
     {
         FrameInput input = rawInput;
@@ -220,8 +164,6 @@ namespace rock::tracked_hand_isolation_policy
             return result;
         }
         if (input.flattenedHandValid && transform_math::isNonCollapsedTransform(input.flattenedHandWorld)) {
-            // Keep the diagnostic provenance, but never admit our own claimed
-            // output as controller input when reconstruction is unavailable.
             result.source = RawHandSource::FlattenedContaminated;
         }
         return result;

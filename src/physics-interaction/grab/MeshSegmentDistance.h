@@ -1,11 +1,5 @@
 #pragma once
 
-/*
- * Exact segment-to-triangle distance on mesh-local triangles. Used by the
- * immersive-aid contact test, which measures hand capsules against the
- * item mesh in its own local space.
- */
-
 #include "physics-interaction/grab/GrabCore.h"
 
 #include <algorithm>

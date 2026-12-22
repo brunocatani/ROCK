@@ -10,29 +10,9 @@
 
 namespace rock::grab_constraint_math
 {
-    /*
-     * ROCK's proxy grab keeps the HIGGS constraint relationship while preserving
-     * the FO4VR byte-storage convention that was proven locally. Transform A is
-     * the frozen proxy-local palm pivot with identity rotation.
-     *
-     * FO4VR's ragdoll-motor atom solve was disassembled.
-     * The solver equilibrium is wRa*tA = wRb*target_bRca; transform-B rotation
-     * cancels out of that fixed point and only places the reference frame the
-     * per-axis angle decomposition (and linear motor axes) are measured from.
-     * Both fields therefore receive the identical solver-row proxy-in-BODY
-     * write: the reference frame coincides with the motor target frame by
-     * construction (zero separation at any grab orientation). This replaced
-     * the retired empirical COL-90 mode selector after in-game validation;
-     * ROCK NiMatrix3 storage is row-axes, so the rows write is the
-     * correct transposition into Havok's column-major read.
-     */
+    // Disassembled ragdoll-motor solve: equilibrium is wRa*tA = wRb*target_bRca; write identical solver-row proxy-in-BODY to both transform-B and target_bRca.
 
-    /*
-     * ROCK allocates raw bytes for a FO4VR custom atom chain, so constructor
-     * defaults that Havok normally applies must be written explicitly. The setup
-     * stabilization atom starts disabled but needs its impulse/angle clamps
-     * initialized to HK_REAL_MAX/HK_REAL_HIGH.
-     */
+    // Setup stabilization atom requires explicit HK_REAL_MAX/HK_REAL_HIGH on raw-allocated chain.
     inline constexpr std::uint32_t kHavokRealMaxBits = 0x7f7fffeeu;
     inline constexpr std::uint32_t kHavokRealHighBits = 0x5f7ffff0u;
 
@@ -114,13 +94,6 @@ namespace rock::grab_constraint_math
     inline void writeGrabConstraintAngularDecomposition(float* transformBRotation, float* targetBRca,
         const Transform& proxyInBody)
     {
-        /*
-         * Zero-separation write: transform-B carries the same solver-visible
-         * rotation bytes as target_bRca, so the constraint-B reference frame
-         * coincides with the motor target frame on every write regardless of
-         * grab orientation. The file header note
-         * describes the disassembly this rests on.
-         */
         writeHavokRotationRows(transformBRotation, proxyInBody.rotate);
         writeHavokRotationRows(targetBRca, proxyInBody.rotate);
     }

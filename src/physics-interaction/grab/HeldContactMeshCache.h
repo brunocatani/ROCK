@@ -4,8 +4,6 @@
 
 namespace rock
 {
-    // Value-only acceleration owned by the same grab frame as the triangles.
-    // Every replacement/clear of that mesh invalidates this lazy preparation.
     struct HeldContactMeshCache
     {
         static constexpr std::size_t maximumTriangles = 16384;
@@ -42,7 +40,6 @@ namespace rock
                 }
             }
             valid = true;
-            // Tiny meshes use the same exact loop without paying tree construction.
             indexed = triangles.size() >= 64;
             if (indexed)
                 index.build(triangles);

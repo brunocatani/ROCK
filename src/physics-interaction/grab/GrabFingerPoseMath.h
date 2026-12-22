@@ -23,13 +23,6 @@
 
 namespace rock::grab_finger_pose_math
 {
-    /*
-     * The first mesh-matched pose pass keeps the expensive choice localized:
-     * ROCK computes a stable per-finger curl from visible mesh triangles, while
-     * FRIK remains the only system that writes actual finger bones. The solver is
-     * deliberately geometric and frame-independent so grab selection, hand lerp,
-     * and two-handed grip can share the same result without owning skeleton state.
-     */
     template <class Vector>
     struct Triangle
     {
@@ -61,12 +54,6 @@ namespace rock::grab_finger_pose_math
         std::array<std::uint16_t, 3> sweptProbeStartRow{};
         std::array<std::uint8_t, 3> sweptProbeStartRowValid{};
         bool openedByBehindContact = false;
-        /*
-         * Swept-arc solver only: no candidate triangle lies within the finger's
-         * whole closing arc, so the finger cannot touch the object from here.
-         * Callers use this to hold an anticipation pose during pull-to-grab
-         * flight instead of closing on nothing.
-         */
         bool outOfReach = false;
         enum class HitKind : std::uint8_t
         {
@@ -170,16 +157,6 @@ namespace rock::grab_finger_pose_math
         return normalize(cross(sub(triangle.v1, triangle.v0), sub(triangle.v2, triangle.v0)));
     }
 
-    /*
-     * Closed-mesh occupancy for the over-open clearance decision. A proximity
-     * sphere cannot distinguish "free" from "deep inside": once a probe is
-     * farther than its radius from the enclosing surface, both cases return
-     * no contact. The signed solid-angle sum does make that distinction while
-     * deliberately rejecting isolated/open sheets (their winding magnitude
-     * stays at or below one half). Inconsistent or incomplete winding fails
-     * closed to the authored-open sweep; it can never manufacture an unsafe
-     * over-open result.
-     */
     template <class TriangleContainer, class Vector>
     [[nodiscard]] inline bool pointInsideClosedTriangleMesh(const TriangleContainer& triangles, const Vector& point)
     {
@@ -592,15 +569,7 @@ namespace rock::grab_finger_pose_math
     static_assert(grab_finger_calibration_data::kGrabFingerCalibrationSampleCount == kCalibratedFingerCurveSampleCount,
         "Generated grab-finger calibration sample count must match the runtime solver sample count.");
 
-    /*
-     * kMaxFingerOpenValue is the authored open pose (hFRIK slerp t = 1);
-     * kMaxOverOpenValue is the hFRIK flex ceiling (slerp extrapolates to
-     * t = 2, hyper-extension past the authored open pose). The baked arc
-     * tables span [0, kMaxOverOpenValue] for every finger: rows past 1.0
-     * carry negative angles relative to the value-1.0 zero reference. How
-     * far the sweep may actually open is a per-call cap (config-driven),
-     * not a table property.
-     */
+    // 1.0 = authored open pose, 2.0 = hFRIK extrapolated over-open ceiling (rows > 1 carry negative angles).
     inline constexpr float kMaxFingerOpenValue = 1.0f;
     inline constexpr float kMaxOverOpenValue = 2.0f;
 
@@ -689,11 +658,6 @@ namespace rock::grab_finger_pose_math
         curve.sampleCount = curve.samples.size();
         for (std::size_t i = 0; i < curve.samples.size(); ++i) {
             const auto& sample = baked.samples[i];
-            /*
-             * Over-open rows (openValue > 1) legitimately carry negative
-             * angles: they extend the arc on the far side of the value-1.0
-             * zero reference.
-             */
             curve.samples[i] = CalibratedFingerCurveSample<Vector>{
                 .openValue =
                     std::clamp(std::isfinite(sample.openValue) ? sample.openValue : 1.0f, 0.0f, kMaxOverOpenValue),
@@ -789,28 +753,7 @@ namespace rock::grab_finger_pose_math
         bool valid = false;
     };
 
-    /*
-     * The runtime anchors every arc reconstruction on the live chain CHORD
-     * (pad - base), which is the true zero reference only while the chain is
-     * fully open. The calibration's Tip probe tracks the pad point relative to
-     * the base, so at any curl the chord direction is rotated by exactly the
-     * Tip probe's baked angle and the chord length equals the Tip probe's
-     * baked reach. Inverting the reach table therefore recovers the current
-     * curl - and the chord's rotation - from live geometry alone: no
-     * published-value bookkeeping, exact even mid-smoothing. normalSign is the
-     * baked arc-plane sign the reconstruction applies to the caller's curl
-     * normal; de-rotation must rotate by -chordAngle * normalSign around the
-     * unsigned curl normal to stay in the same plane convention.
-     * Reach decreases toward closed; the scan takes the first bracketing pair
-     * from the open end so non-monotonic wiggles fail toward LESS de-rotation.
-     *
-     * The scan is restricted to rows with openValue <= 1: past the authored
-     * open pose the chord SHORTENS again (hyper-extension folds the tip the
-     * other way), so reach is ambiguous across the over-open region and a
-     * length inversion there would map a curled chord onto an over-open
-     * angle. Fingers holding an over-open pose use the recorded contact-row
-     * rotation (GrabFingerArcAnchorHints) instead of this inversion.
-     */
+    // Restricted to openValue <= 1: past authored open the chord shortens again, making length inversion ambiguous.
     [[nodiscard]] inline CalibratedChainCurlEstimate estimateCalibratedChainCurlFromChord(std::size_t fingerIndex,
         bool isLeft, bool inPowerArmor, float fingerLength, float liveChordLength)
     {
@@ -893,15 +836,6 @@ namespace rock::grab_finger_pose_math
         };
     }
 
-    /*
-     * Swept-arc finger curl solver. Every allowed baked row is geometrically
-     * walked from the hFRIK flex ceiling toward closed. Contacts above the
-     * authored open pose are clearance evidence, not automatically a selected
-     * pose: an over-open contact is accepted only when the corresponding probe
-     * at value 1.0 touches the mesh or lies inside a consistently wound closed
-     * shell. This preserves the skull/dorsal-graze fix while also detecting the
-     * thick-object case that a single value-1.0 proximity sphere cannot see.
-     */
     template <class Vector, class SphereContactQuery, class PointInsideQuery>
     inline FingerCurlValue sweepCalibratedFingerCurveCurlValueWithContactQuery(
         const CalibratedFingerCurve<Vector>& curve, float minValue, float contactRadiusGameUnits, float maxOpenValue,
@@ -965,8 +899,6 @@ namespace rock::grab_finger_pose_math
                 continue;
             }
 
-            // Rows are ordered most-open first; only an explicit cap can trim
-            // the 2.0 -> 0.0 calibrated domain.
             std::size_t overOpenStartRow = 0;
             while (overOpenStartRow < probe.sampleCount &&
                 probe.samples[overOpenStartRow].openValue > clampedMaxOpen + 0.0001f) {
@@ -1035,12 +967,6 @@ namespace rock::grab_finger_pose_math
                 return candidate;
             };
 
-            /*
-             * The geometric walk always starts at the configured ceiling.
-             * Selection is split at authored-open so a dorsal-only contact can
-             * be ignored without hiding the 2 -> 1 path from clearance logic
-             * or diagnostics.
-             */
             const ContactCandidate overOpenContact = firstContactInRange(overOpenStartRow, authoredOpenRow);
             if (overOpenContact.valid()) {
                 const bool authoredOpenTouches = sphereContact(rowPositions[authoredOpenRow], radius, nullptr, nullptr);
@@ -1108,10 +1034,6 @@ namespace rock::grab_finger_pose_math
                         *outPoint = closest;
                     }
                     if (outNormal) {
-                        /*
-                         * Orient the triangle normal toward the probe so the
-                         * published surface normal always faces the finger pad.
-                         */
                         Vector normal = triangleNormal(triangle);
                         if (dot(normal, sub(position, closest)) < 0.0f) {
                             normal = scale(normal, -1.0f);
@@ -1129,13 +1051,6 @@ namespace rock::grab_finger_pose_math
             maxOpenValue, sphereContact, pointInside);
     }
 
-    /*
-     * Thumb-aware wrapper over the swept-arc solver. Lane bookkeeping (wrap
-     * first, then opposition/side-pad candidates with their normal blends and
-     * local correction strengths) intentionally mirrors the retired
-     * plane-slice selector so the downstream local-transform machinery keeps
-     * its contract; only the per-lane curl solve changed.
-     */
     template <class Vector, class CurveSolver>
     inline ThumbAwareFingerCurveCurlValue<Vector> sweepThumbAwareCalibratedFingerCurveCurlValueWithCurveSolver(
         std::size_t fingerIndex, bool isLeft, bool inPowerArmor, const Vector& center, const Vector& primaryNormal,
@@ -1243,11 +1158,6 @@ namespace rock::grab_finger_pose_math
             result.usedAlternateThumbCurve = true;
         }
 
-        /*
-         * The thumb is "awaiting arrival" only when every lane's whole arc is
-         * out of reach; a thumb that can reach the mesh through ANY lane is
-         * genuinely closing, not anticipating.
-         */
         result.value.outOfReach = !result.value.hit && result.primary.outOfReach && result.alternateThumb.outOfReach &&
             result.sidePadThumb.outOfReach;
 
@@ -1276,13 +1186,6 @@ namespace rock::grab_finger_pose_math
         return std::clamp(std::isfinite(value) ? value : kMaxFingerOpenValue, 0.0f, kMaxOverOpenValue);
     }
 
-    /*
-     * Every finger may carry an over-open value (the sweep's per-call cap is
-     * the policy boundary, not this expansion). The proximal/distal biases
-     * scale with how CLOSED the finger is, so they vanish past 1.0 and
-     * over-open joints hyper-extend uniformly - mirrored by the offline
-     * generator's expand_rock_grab_open_value.
-     */
     inline std::array<float, 15> expandFingerCurlsToJointValues(const std::array<float, 5>& values)
     {
         std::array<float, 15> joints{};
@@ -1312,8 +1215,6 @@ namespace rock::grab_finger_pose_math
 
         const float dt = (std::isfinite(deltaTime) && deltaTime > 0.0f) ? deltaTime : 0.0f;
         if (dt <= 0.0f) {
-            // Unmeasurable frame: hold the current pose instead of advancing
-            // by fabricated time.
             for (std::size_t i = 0; i < result.size(); ++i) {
                 result[i] = clampOpenValue(current[i]);
             }

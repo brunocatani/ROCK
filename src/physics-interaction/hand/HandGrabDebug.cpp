@@ -324,13 +324,6 @@ namespace rock
 
     bool Hand::getGrabForceTorqueDebugSnapshot(RE::hknpWorld* world, GrabForceTorqueDebugSnapshot& out) const
     {
-        /*
-         * This view is intentionally built from the same BODY-local pivot and
-         * generated/proxy authority relation used by the active ragdoll-motor grab. Its
-         * job is to show whether the solver is being asked to pull an off-center
-         * frozen pivot toward the hand, which can rotate a body even when the
-         * selected mesh/contact point looked reasonable at acquisition time.
-         */
         out = {};
 
         if (!world || !isHolding() || _savedObjectState.bodyId.value == INVALID_BODY_ID ||
@@ -559,14 +552,6 @@ namespace rock
 
         const RE::NiTransform currentNodeWorld =
             deriveNodeWorldFromBodyWorld(liveBodyWorld, _grabFrame.authority.bodyLocal);
-        /*
-         * Active pivot-B markers answer a different question than mesh evidence:
-         * mesh points show what ROCK selected visually, while this converts the
-         * exact BODY-local pivot consumed by the constraint back through the
-         * rendered node. If this visual equivalent separates from the live BODY
-         * pivot, the solver and rendered mesh disagree even when the blue mesh
-         * selection point itself looks correct.
-         */
         if (_grabFrame.heldNode) {
             const RE::NiPoint3 activePivotBNodeLocal =
                 transform_math::worldPointToLocal(currentNodeWorld, livePivotWorld);
@@ -670,7 +655,6 @@ namespace rock
         }
     }
 
-    // Bench only: the solve half of the replay record, taken from the exact inputs and result of the capsule solve.
     void Hand::beginGrabPoseReplay(const GrabFingerSolveFrame& frame,
         const std::vector<GrabLocalTriangle>& localTriangles,
         const root_flattened_finger_skeleton_runtime::Snapshot& solveSkeleton,
@@ -711,18 +695,6 @@ namespace rock
         }
     }
 
-    /*
-     * Bench pose metric, logged once per grab 60 held updates (FRIK eases bones ~7.8%/frame, so ~99% settled) after the final pose
-     * publishes. Everything comes from what is drawn: the rendered finger
-     * bones and the held node's world transform, against the grab's cached
-     * mesh index (object space). Distances are from bone centrelines to the
-     * nearest mesh point, signed by the triangle's outward winding: negative
-     * means the bone line is inside the object. Skin sits about 0.7 gu off the
-     * finger centreline, so anything under +0.7 visibly penetrates. Curl
-     * values and the open caps show whether a finger could have opened
-     * further. Object-local palm and finger directions record how the hand sat
-     * on the object, the input for deriving grasp rules from good grabs.
-     */
     void Hand::logGrabPoseQuality()
     {
         if (!_grabFrame.heldNode || _grabFingers.triangleIndex.empty() || !_hasGrabVisualHandTransform) {
@@ -730,12 +702,6 @@ namespace rock
                 _grabFrame.heldNode != nullptr, !_grabFingers.triangleIndex.empty(), _hasGrabVisualHandTransform);
             return;
         }
-        /*
-         * The drawn fingers: the in-frame flattened array may still hold pre-IK bones
-         * (bench: 4.2 gu off the drawn wrist), so take the chain relative to its own
-         * wrist (Controller capture, transported onto the raw hand) and place it at the
-         * hand ROCK published, which is the drawn hand bone (AfterWorldFinal: 0.00 gu).
-         */
         root_flattened_finger_skeleton_runtime::Snapshot rendered{};
         RE::NiTransform rawHand{};
         if (!root_flattened_finger_skeleton_runtime::resolveLiveFingerSkeletonSnapshot(_isLeft, rendered) ||
@@ -800,7 +766,6 @@ namespace rock
                 kSegment[worstSegment], insideSamples, curl, (_grabFingers.pose.contactValidMask >> finger) & 1u);
         }
 
-        // Palm centreline: wrist (visual hand origin) toward the knuckle midpoint.
         RE::NiPoint3 knuckles{};
         for (std::size_t finger = 1; finger < 5; ++finger)
             knuckles = knuckles + rendered.fingers[finger].points[0] * 0.25f;
@@ -824,7 +789,6 @@ namespace rock
         writeGrabPoseReplay(rendered, objectWorld);
     }
 
-    // Bench only: completes the replay record with what was published and rendered, and writes it once.
     void Hand::writeGrabPoseReplay(const root_flattened_finger_skeleton_runtime::Snapshot& rendered,
         const RE::NiTransform& renderedObjectWorld)
     {
@@ -860,7 +824,6 @@ namespace rock
         record.presentedHandValid = frik_hand_world_authority::tryGetPresentedHandWorld(_isLeft, presented);
         record.presentedHandWorld = toReplay(presented);
 
-        // One small file per grab, bench only, written after the pose settled (never on the solve frame).
         try {
             auto directory = F4SE::log::log_directory();
             if (!directory) {

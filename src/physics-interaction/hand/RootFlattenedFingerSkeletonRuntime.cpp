@@ -3,14 +3,6 @@
 #include "physics-interaction/hand/SkeletonBoneNameIndex.h"
 #include "physics-interaction/performance/PerformanceProfiler.h"
 
-/*
- * Runtime lookup is intentionally kept outside the header so pure math tests
- * can validate finger-chain conventions without depending on live FO4VR scene
- * objects. Production code resolves the same root flattened bone tree used by
- * generated hand colliders and returns a compact world-space snapshot to the
- * pose solver and debug overlay.
- */
-
 #include "physics-interaction/debug/DebugMath.h"
 
 #include <string_view>
@@ -109,8 +101,6 @@ namespace rock::root_flattened_finger_skeleton_runtime
         SkeletonBoneCaptureSpace space)
     {
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::FingerBoneCapture);
-        // No engine calls or callbacks occur between capture and copying the compact result.
-        // Each calling thread owns its scratch; transforms are freshly captured on every call.
         thread_local FingerCaptureScratch scratch;
         auto& boneSnapshot = scratch.bones;
         if (!scratch.reader.capture(skeleton_bone_debug_math::DebugSkeletonBoneMode::HandsAndForearmsOnly,

@@ -70,7 +70,6 @@ namespace rock::touch_grab_math
         return initialCoordinate + signedAngle(initialWitnessWorld, currentWitnessWorld, axisWorld);
     }
 
-    // How far a point turned around the hinge axis from one frame to the next, in radians.
     [[nodiscard]] inline float hingeStep(const Vector3& pivot, const Vector3& previousPoint,
         const Vector3& currentPoint, const Vector3& axisValue)
     {

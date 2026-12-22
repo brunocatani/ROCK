@@ -59,7 +59,6 @@ namespace rock::held_scene_presentation_policy
         return "unknown";
     }
 
-    // Finite, with a positive scale inside the range a presented scene node can carry.
     template <class Transform>
     inline bool isPresentableTransform(const Transform& transform) noexcept
     {
@@ -85,8 +84,6 @@ namespace rock::held_scene_presentation_policy
         TargetTransportRejectReason reason = TargetTransportRejectReason::InvalidTransform;
     };
 
-    // Step, advance and rotation limits are per 90 Hz frame; frameSeconds
-    // scales them so a slow frame's real motion still presents on the hand.
     template <class Transform>
     inline TargetTransportDecision<Transform> buildTargetTransport(const Transform& previousTargetWorld,
         const Transform& currentTargetWorld, const Transform& previousSolvedBodyWorld,
@@ -148,8 +145,6 @@ namespace rock::held_scene_presentation_policy
         return decision;
     }
 
-    // Every body keeps its own solved pose. Only the primary target's clock
-    // advance is shared; freezing offsets here would erase articulation.
     template <class Transform>
     inline bool transportAssemblyBody(const Transform& solvedPrimary, const Transform& presentedPrimary,
         const Transform& solvedBody, Transform& presentedBody, float frameSeconds = 0.0f) noexcept
@@ -169,9 +164,6 @@ namespace rock::held_scene_presentation_policy
             kMaxTargetRotationStepDegrees * motionScale;
     }
 
-    // Order independent owner subtrees before their descendants. Bound the walk
-    // and reject cycles before the first scene write. Duplicate owners may only
-    // describe the same pose; one scene node cannot represent two body frames.
     template <class Node, class Transform>
     struct ScenePose
     {
@@ -182,10 +174,6 @@ namespace rock::held_scene_presentation_policy
         bool refreshRoot = true;
     };
 
-    // Loose references can have mesh-only branches beside their collision owners.
-    // Present the reference root first, then retain each body's independent
-    // solved pose. The captured root/body relation never uses last frame's
-    // presented node as a new physics input.
     template <class Node, class Transform>
     inline bool appendAssemblyRootPose(ScenePose<Node, Transform>* poses, std::size_t& count, std::size_t capacity,
         Node* root, const Transform& presentedBody, const Transform& bodyInRoot) noexcept
@@ -248,8 +236,6 @@ namespace rock::held_scene_presentation_policy
             [](const auto& first, const auto& second) { return first.depth < second.depth; });
         for (std::size_t index = 0; index < count; ++index) {
             auto& pose = poses[index];
-            // An ancestor's native refresh covers this subtree after every
-            // owner local has been assigned. Parent walks were bounded above.
             for (auto* parent = pose.node->parent; parent && pose.refreshRoot; parent = parent->parent) {
                 for (std::size_t prior = 0; prior < index; ++prior) {
                     if (!poses[prior].duplicate && poses[prior].node == parent) {
@@ -276,9 +262,6 @@ namespace rock::held_scene_presentation_policy
             node->local = node->parent
                 ? transform_math::composeTransforms(transform_math::invertTransform(node->parent->world), pose.world)
                 : pose.world;
-            // Intermediate non-owner parents must follow an updated ancestor
-            // before the next owner's local is derived. This pass changes only
-            // transforms; geometry/skin notification follows the complete batch.
             updateTransforms(node);
         }
         for (std::size_t index = 0; index < count; ++index) {
@@ -294,10 +277,6 @@ namespace rock::held_scene_presentation_policy
         Transform world{};
     };
 
-    // Snapshot the last presented pose before any owner or intermediate parent
-    // is advanced. Native world updates roll world into previousWorld on every
-    // call, so their history is not usable after an already-presented subtree
-    // has been refreshed. The snapshots live only for this presentation batch.
     template <class Node, class Transform, class VisitSubtree>
     inline bool captureSceneHistory(const ScenePose<Node, Transform>* poses, std::size_t count,
         SceneHistoryPose<Node, Transform>* history, std::size_t capacity, std::size_t& historyCount,

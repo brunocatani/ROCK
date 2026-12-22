@@ -11,12 +11,6 @@
 #include "physics-interaction/VectorMath.h"
 #include "physics-interaction/native/havok/PhysicsScale.h"
 
-/*
- * Held-object helpers are grouped here because body-set policy, damping, physics math, player-space math, and character-controller contact policy shape the same held-object behavior.
- */
-
-// ---- Held object body set policy ----
-
 namespace rock::held_object_body_set_policy
 {
     inline constexpr std::uint32_t kInvalidBodyId = 0x7FFF'FFFF;
@@ -62,8 +56,6 @@ namespace rock::held_object_body_set_policy
     }
 }
 
-// ---- Held object drive policy ----
-
 namespace rock::held_object_drive_policy
 {
     enum class HeldBodySetDriveMode : std::uint8_t
@@ -100,9 +92,6 @@ namespace rock::held_object_drive_policy
         std::uint32_t scanFailureCount = 0;
         std::uint32_t invalidPhysicsSystemCount = 0;
         bool incompleteNativeScan = false;
-        // Unconstrained bodies of one rigid object that ROCK keeps at their
-        // rest relation for the whole hold (count-based loose ammo). Their
-        // separate motions are not joints.
         bool carriedRigidAssembly = false;
     };
 
@@ -117,11 +106,6 @@ namespace rock::held_object_drive_policy
 
     inline HeldBodySetDriveDecision evaluateHeldBodySetDrive(const HeldBodySetDriveInput& input)
     {
-        /*
-         * The held body list is the ownership/cleanup scope. Drive scope is
-         * narrower: fixed-attached and incomplete scans should not receive broad
-         * velocity writes that can energize unknown or anchored object parts.
-         */
         const std::uint32_t acceptedBodies = input.acceptedBodyCount;
         const std::uint32_t uniqueMotions =
             input.uniqueMotionCount > 0 ? input.uniqueMotionCount : (acceptedBodies > 0 ? 1u : 0u);
@@ -173,9 +157,6 @@ namespace rock::held_object_drive_policy
     [[nodiscard]] inline constexpr bool canShareTwoHandPivot(HeldBodySetDriveMode firstMode,
         HeldBodySetDriveMode secondMode, bool sameBody, bool sharedWeaponRoot) noexcept
     {
-        // Weapons already provide one canonical assembly frame. Other props
-        // can share a root only when both captures establish a rigid assembly;
-        // grabbing separate joints must not freeze their relative motion.
         const auto rigid = [](HeldBodySetDriveMode mode) {
             return mode == HeldBodySetDriveMode::SingleDynamic || mode == HeldBodySetDriveMode::ConnectedDynamic;
         };
@@ -188,18 +169,8 @@ namespace rock::held_object_drive_policy
     }
 }
 
-// ---- Held object contact policy ----
-
 namespace rock::held_object_contact_policy
 {
-    /*
-     * Multipart held refs need one external-impact signal for the whole held
-     * object, not a feedback loop where two bodies from that same object keep
-     * telling grab code that the object is colliding with the world. This policy
-     * keeps the HIGGS connected-component rule at the ROCK contact boundary:
-     * same-held-object contacts are internal, while held-to-world/object/body
-     * contacts still notify the active grab.
-     */
     struct HeldExternalContactInput
     {
         bool handHolding = false;
@@ -307,12 +278,6 @@ namespace rock::held_object_contact_policy
     inline HeldContactMotorSofteningDecision evaluateHeldContactMotorSoftening(
         const HeldContactMotorSofteningInput<Vec3>& input)
     {
-        /*
-         * A held contact should weaken the grab motor only when the requested
-         * correction is pushing the held object deeper into a fixed/static
-         * obstacle. Sliding along the contact or pulling away should keep
-         * authority; otherwise balls, watches, and long handles feel sticky.
-         */
         if (!input.recentContact) {
             return {};
         }
@@ -367,14 +332,8 @@ namespace rock::held_object_contact_policy
     }
 }
 
-// ---- Held object physics math ----
-
 namespace rock::held_object_physics_math
 {
-    /*
-     * Pure held-object motion formulas shared by the constraint code and the
-     * release path so both use one velocity convention.
-     */
     template <class Vec3>
     inline Vec3 makeVector(float x, float y, float z)
     {
@@ -393,9 +352,6 @@ namespace rock::held_object_physics_math
 
     using vector_math::length;
 
-    // An unmeasurable frame contributes zero time: velocity estimates
-    // invalidate, dwell accumulation holds, and smoothing does not advance.
-    // Nothing here fabricates a nominal-rate delta.
     inline float measuredDeltaOrZero(float deltaTime)
     {
         return (std::isfinite(deltaTime) && deltaTime > 0.00001f) ? deltaTime : 0.0f;
@@ -403,11 +359,7 @@ namespace rock::held_object_physics_math
 
     inline float finitePositiveOrZero(float value) { return std::isfinite(value) && value > 0.0f ? value : 0.0f; }
 
-    /*
-     * Axis-angle rate extraction from two rotation matrices sampled deltaTime
-     * apart. Matrix3 must expose entry[3][3] with world axes stored as
-     * columns (RE::NiMatrix3 layout).
-     */
+    // Matrix3 stores world axes as columns (RE::NiMatrix3 layout).
     template <class Matrix3, class Vec3>
     [[nodiscard]] inline Vec3 angularVelocityFromRotationDelta(const Matrix3& previous, const Matrix3& current,
         float deltaTime)
@@ -450,13 +402,6 @@ namespace rock::held_object_physics_math
 
         Vec3 axis = normalizedOrZero(axisSum);
         if (lengthSquared(axis) <= 0.000001f) {
-            /*
-             * At exactly 180 degrees the cross-sum axis is singular even
-             * though the correction is maximal. Pick the strongest
-             * unchanged-axis witness from previous+current columns so the
-             * release angular history still records the bad half-turn state
-             * instead of outputting zero velocity.
-             */
             float bestAxisLength = 0.0f;
             Vec3 bestAxis{};
             for (int index = 0; index < 3; ++index) {
@@ -494,7 +439,6 @@ namespace rock::held_object_physics_math
 
         const float step = speed * measuredDeltaOrZero(deltaTime);
         if (step <= 0.0f) {
-            // Unmeasured frame: hold instead of advancing by fabricated time.
             return current;
         }
         const float delta = target - current;
@@ -506,16 +450,8 @@ namespace rock::held_object_physics_math
 
 }
 
-// ---- Grab held response ----
-
 namespace rock::grab_held_response
 {
-    /*
-     * ROCK dynamic grab authority uses proxy-backed finite motors for ordinary
-     * loose-object holds. These helpers derive bounded release velocity from
-     * measured hand translation and rotation. Solver lag and the grip-to-COM
-     * lever must not steer a throw away from the hand's movement.
-     */
     inline float finiteOr(float value, float fallback) { return std::isfinite(value) ? value : fallback; }
 
     inline float safePositive(float value, float fallback)
@@ -596,8 +532,6 @@ namespace rock::grab_held_response
     {
         Vec3 localVelocity{};
         if (input.controllerDerivedEnabled && input.hasHandLocalVelocity) {
-            // Use the measured movement vector intact, including a stationary
-            // hand. Object motor corrections and wrist rotation are not aim.
             localVelocity = input.handLocalVelocityHavok;
         } else if (input.hasObjectLocalVelocity) {
             localVelocity = input.objectLocalVelocityHavok;
@@ -624,19 +558,6 @@ namespace rock::grab_held_response
         return clampMagnitude(scale(input.handAngularVelocityRadiansPerSecond, scaleFactor), maxAngularVelocity);
     }
 }
-
-// ---- Held grab character controller policy ----
-
-/*
- * Held grabs must not have a hidden character-controller authority fighting the
- * grab motor. In FO4VR, the verified character-proxy callback exposes paired
- * manifold/contact rows before ROCK calls the original listener, so ROCK can
- * compact held-body rows out before the original callback sees them instead of
- * using a broad world-cast hook. The rejected alternative was a post-callback
- * surface-velocity scrub, because it leaves the engine-generated held-body
- * contact alive and adds a late writer against the same body the grab constraint
- * is already controlling.
- */
 
 namespace rock::held_grab_cc_policy
 {
@@ -824,9 +745,7 @@ namespace rock::held_grab_cc_policy
 
         const int removedCount = view.pairCount - writeIndex;
         if (removedCount > 0) {
-            // Only the paired prefix carries the identities classified above.
-            // Preserve any unmatched native rows; they may provide support or
-            // additional constraints and cannot be attributed to a held object.
+            // Only the paired prefix is classified; preserve any unmatched tail rows.
             const int manifoldTail = view.manifoldCount - view.pairCount;
             const int constraintTail = view.constraintCount - view.pairCount;
             if (manifoldTail > 0) {

@@ -1,5 +1,3 @@
-// The long axis of a grabbed object's visual mesh, used to present long objects
-// during a pull and to seat them.
 #pragma once
 
 #include "physics-interaction/hand/HandGrabInternal.h"
@@ -17,21 +15,6 @@ namespace rock::hand_grab_internal
         bool valid = false;
     };
 
-    /*
-         * Principal axis of the rendered mesh via area-weighted PCA over the
-         * extracted world-space triangles. NIF axes are not authored
-         * consistently across props, so long-object orientation must come from
-         * the geometry itself. elongationRatio = sqrt(lambda1/lambda2), the RMS
-         * extent ratio between the dominant and second axis: ~1 for compact
-         * objects, >2 for bottle/broom shapes. secondAxisWorld is the second
-         * principal axis and secondElongationRatio = sqrt(lambda2/lambda3)
-         * (lambda3 recovered from the covariance trace): ~1 for round cross
-         * sections where roll about the long axis is meaningless, high for
-         * plank/board shapes with a well-defined flat face. Both axis signs
-         * are arbitrary; callers must align to the nearest hemisphere of
-         * their target axis. Double accumulators because world coordinates
-         * are large; covariance is built about the area-weighted mean.
-         */
     inline GrabMeshLongAxisResult computeGrabMeshLongAxis(const std::vector<TriangleData>& worldTriangles)
     {
         GrabMeshLongAxisResult result{};
@@ -101,7 +84,6 @@ namespace rock::hand_grab_internal
             out[2] = m[2] * v[0] + m[4] * v[1] + m[5] * v[2];
         };
         auto dominantEigen = [&covMultiply](const double m[6], double outAxis[3]) {
-            // Deterministic start: the coordinate axis with the largest diagonal.
             double v[3] = {};
             if (m[0] >= m[3] && m[0] >= m[5]) {
                 v[0] = 1.0;
@@ -156,7 +138,6 @@ namespace rock::hand_grab_internal
         result.elongationRatio =
             static_cast<float>((std::min)(100.0, std::sqrt(lambda1 / (std::max)(lambda2, lambda1 * 1e-4))));
         if (lambda2 > 1e-9) {
-            // Re-orthogonalize against axis1: deflation leaves numerical drift.
             const double axis12dot = axis2[0] * axis1[0] + axis2[1] * axis1[1] + axis2[2] * axis1[2];
             double axis2Ortho[3] = {
                 axis2[0] - axis12dot * axis1[0],
@@ -172,8 +153,7 @@ namespace rock::hand_grab_internal
                     static_cast<float>(axis2Ortho[1] * invLen),
                     static_cast<float>(axis2Ortho[2] * invLen),
                 };
-                // Eigenvalues of a symmetric matrix sum to its trace, so
-                // lambda3 needs no third power iteration.
+                // Eigenvalues sum to trace, avoiding a 3rd power iteration.
                 const double trace = cov[0] + cov[3] + cov[5];
                 const double lambda3 = (std::max)(0.0, trace - lambda1 - lambda2);
                 result.secondElongationRatio =

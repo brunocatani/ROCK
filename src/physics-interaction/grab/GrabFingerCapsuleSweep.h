@@ -7,42 +7,6 @@
 #include <array>
 #include <cmath>
 
-/*
- * Capsule finger sweep on FRIK's own finger kinematics: ROCK's only mesh
- * finger solve, for loose-object grabs and weapon support grips.
- *
- * Why: the baked-curve sweep it replaced reported pad contact while the
- * fingers FRIK drew for the chosen values sat 1-1.3 gu inside the mesh
- * (bench replays of typewriter, basketball and coffee cup grabs). The baked
- * rows approximated the finger; FRIK's open/closed local transforms are the
- * finger. Replays (tests/GrabPoseReplayTests.cpp) left no index-pinky bone
- * inside the mesh, at 2-8x lower cost per solve.
- *
- * Model. Each finger's three bones are posed exactly as FRIK poses them:
- * local rotation = slerp(closed -> open, jointValue) with the interpolant
- * unclamped (values above 1 bend back), local translation = authored rest,
- * world = parent * local from the hand bone. Joint values come from the curl
- * through expandFingerCurlsToJointValues, the same expansion ROCK publishes.
- * Each bone is a capsule (sampled as overlapping spheres) with the hand
- * collider radius for its segment, so solve and physical hand agree on
- * thickness.
- *
- * Decision per finger. A finger never bends past its authored open pose
- * (curl 1): a hand bent backwards reads as broken, a finger clipping the
- * surface in its natural pose reads as holding (bench sessions: a quarter of
- * the grabs had a finger opened past 1 to clear, a tenth past 1.3). From the
- * open pose: if it is clear, close in fixed steps and keep the last clear
- * curl before any capsule touches the mesh (closing fully to minValue on a
- * miss). If the open pose already intersects, the object is across the open
- * finger (a handle the hand reached into, a bar along the finger backs):
- * close inward until the finger clears what it was inside, then on until it
- * touches again, and keep that last clear curl, the finger closed onto the
- * inner surface. A finger that never clears inward, or clears and then closes
- * to minValue without touching anything, keeps the open pose and is reported
- * blocked: FRIK moves a finger only along its closed-open arc, and when the
- * object fills that arc (a palm on a large or deep object) there is no clear
- * pose on it.
- */
 namespace rock::grab_finger_capsule_sweep
 {
     struct Quat
@@ -87,7 +51,7 @@ namespace rock::grab_finger_capsule_sweep
         return m;
     }
 
-    // FRIK common Quaternion::slerp: shortest arc, no clamp on t (extrapolates past the target).
+    // Shortest-arc slerp matching FRIK (unclamped t extrapolates past target).
     inline Quat slerpUnclamped(Quat from, const Quat& to, float t)
     {
         float d = from.w * to.w + from.x * to.x + from.y * to.y + from.z * to.z;
@@ -105,7 +69,6 @@ namespace rock::grab_finger_capsule_sweep
         return { s0 * from.w + s1 * to.w, s0 * from.x + s1 * to.x, s0 * from.y + s1 * to.y, s0 * from.z + s1 * to.z };
     }
 
-    // FRIK's per-bone pose for a joint value, from its authored closed and open local transforms.
     struct FrikFingerRig
     {
         std::array<Quat, 15> closed{};
@@ -138,7 +101,6 @@ namespace rock::grab_finger_capsule_sweep
         return rig;
     }
 
-    // FRIK's authored closed (0) and open (1) finger local transforms, read from FRIK itself.
     inline bool captureFrikRigLocals(bool isLeft, std::array<RE::NiTransform, 15>& closedLocal,
         std::array<RE::NiTransform, 15>& openLocal)
     {
@@ -183,11 +145,6 @@ namespace rock::grab_finger_capsule_sweep
         return rig.valid;
     }
 
-    /*
-     * Moves a finger skeleton captured relative to sourceHandWorld onto
-     * targetHandWorld. The skeleton is read relative to its own wrist, so this
-     * places it at the hand pose being solved for (or at the drawn hand).
-     */
     inline bool rebaseSkeleton(root_flattened_finger_skeleton_runtime::Snapshot& snapshot,
         const RE::NiTransform& sourceHandWorld, const RE::NiTransform& targetHandWorld)
     {
@@ -227,7 +184,7 @@ namespace rock::grab_finger_capsule_sweep
 
     struct FingerChainPose
     {
-        std::array<RE::NiPoint3, 4> joints{}; // three bone origins, then the tip end
+        std::array<RE::NiPoint3, 4> joints{};
     };
 
     inline FingerChainPose poseFinger(const FrikFingerRig& rig, const RE::NiTransform& handBoneWorld,
@@ -245,13 +202,6 @@ namespace rock::grab_finger_capsule_sweep
         return out;
     }
 
-    /*
-     * The hand bone frame the fingers hang from. Its rotation is the solve
-     * hand's (bench replay: residual 0.01-0.04 gu with rotation unchanged);
-     * its position is recovered from the live finger bases and FRIK's rest
-     * offsets, so the chains hang exactly where the captured skeleton puts
-     * the knuckles.
-     */
     inline RE::NiTransform resolveHandBoneWorld(const RE::NiTransform& solveHandWorld,
         const root_flattened_finger_skeleton_runtime::Snapshot& skeleton, const FrikFingerRig& rig)
     {
@@ -275,7 +225,6 @@ namespace rock::grab_finger_capsule_sweep
 
     struct CapsuleRadii
     {
-        // Hand collider radius + convex radius per segment (HandBoneColliderSet roleRadius/roleConvexRadius).
         std::array<float, 3> segment{ 0.65f, 0.56f, 0.48f };
     };
 
@@ -289,9 +238,9 @@ namespace rock::grab_finger_capsule_sweep
     struct FingerResult
     {
         float value = 1.0f;
-        bool contact = false; // closed onto the surface
-        bool closedPastIntersection = false; // the open pose intersected; closed inward past it onto the surface
-        bool blocked = false; // the open pose intersected and no inward pose clears and touches; kept open
+        bool contact = false;
+        bool closedPastIntersection = false;
+        bool blocked = false;
     };
 
     struct Result
@@ -311,12 +260,6 @@ namespace rock::grab_finger_capsule_sweep
         return { joints[finger * 3], joints[finger * 3 + 1], joints[finger * 3 + 2] };
     }
 
-    /*
-     * The spheres that stand for one finger's capsules. The solve and the probe
-     * visualizer both walk this, so what is drawn is exactly what is tested.
-     * visit(center, radius, segment) returns true to stop; the result says
-     * whether a visit stopped the walk.
-     */
     template <class Visit>
     bool forEachCapsuleSphere(const FingerChainPose& pose, const CapsuleRadii& radii, Visit&& visit)
     {
@@ -326,7 +269,6 @@ namespace rock::grab_finger_capsule_sweep
             const float radius = radii.segment[segment];
             const RE::NiPoint3 ab = b - a;
             const float length = std::sqrt(ab.x * ab.x + ab.y * ab.y + ab.z * ab.z);
-            // Spheres spaced at most one radius apart cover the capsule to within ~13% of the radius.
             const int samples = (std::max)(2, static_cast<int>(std::ceil(length / radius)) + 1);
             for (int i = 0; i < samples; ++i) {
                 const RE::NiPoint3 center = a + ab * (static_cast<float>(i) / static_cast<float>(samples - 1));
@@ -396,7 +338,6 @@ namespace rock::grab_finger_capsule_sweep
         return result;
     }
 
-    // Distal tip length per finger from a live skeleton: twice the tip-segment centre offset.
     inline std::array<float, 5> tipLengths(const root_flattened_finger_skeleton_runtime::Snapshot& skeleton)
     {
         std::array<float, 5> out{};
@@ -410,11 +351,6 @@ namespace rock::grab_finger_capsule_sweep
         return out;
     }
 
-    /*
-     * The grab-time solve: hand bone recovered from the live skeleton placed at the
-     * solve hand, capsules swept against the object's mesh index in its frozen
-     * relation to that hand.
-     */
     template <class Index>
     Result solveForHand(const FrikFingerRig& rig, const RE::NiTransform& solveHandWorld,
         const root_flattened_finger_skeleton_runtime::Snapshot& skeleton, const Index& index,
@@ -425,22 +361,6 @@ namespace rock::grab_finger_capsule_sweep
             options);
     }
 
-    /*
-     * Pinch reach. A pinch leaves the object where the hand found it, so
-     * the fingers have to come to the object. The sweep and the pinch
-     * closure both move a finger along one arc (all three joints from one
-     * curl value); an object smaller than the fingers, such as a single
-     * cartridge, rarely lies on both arcs, and thumb and index closed on
-     * empty space beside it while it hung off the fingertip (log of a
-     * .38 round: thumb 1.6 gu and index 1.0 gu from the mesh).
-     *
-     * Thumb and index here bend their three joints separately: the pose
-     * whose tip end is nearest the mesh while no capsule of the finger
-     * enters it. The spread term keeps the joints near one another so the
-     * finger still reads as one curl. The result replaces the arc pose only
-     * when the tip ends up measurably nearer the mesh, or when the arc pose
-     * was inside it. Capture-time only.
-     */
     struct PinchReach
     {
         float beforeGameUnits = -1.0f;
@@ -453,7 +373,6 @@ namespace rock::grab_finger_capsule_sweep
         const grab_finger_pose_runtime::FingerPoseTriangleSpatialIndex& index, const RE::NiTransform& objectWorld,
         const Options& options, float minimumJointValue)
     {
-        // A tip farther than this from the mesh is not pinching this object.
         constexpr float kReachGameUnits = 8.0f;
         constexpr float kSpreadCostGameUnits = 0.3f;
         constexpr float kMinimumGainGameUnits = 0.15f;
@@ -538,7 +457,6 @@ namespace rock::grab_finger_capsule_sweep
         }
         pose.hasJointValues = true;
         pose.values[finger] = (best[0] + best[1] + best[2]) / 3.0f;
-        // On the surface: the tip capsule's own radius plus a sweep step's slack.
         if (bestDistance <= options.radii.segment[2] + 0.35f && (pose.contactValidMask & (1u << finger)) == 0) {
             pose.contactValidMask |= static_cast<std::uint8_t>(1u << finger);
             ++pose.hitCount;
@@ -547,7 +465,6 @@ namespace rock::grab_finger_capsule_sweep
         return reach;
     }
 
-    // ROCK's shared finger pose record for a capsule result.
     inline grab_finger_pose_runtime::SolvedGrabFingerPose toSolvedPose(const Result& result,
         std::uint32_t triangleCount)
     {

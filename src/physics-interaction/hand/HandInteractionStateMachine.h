@@ -6,11 +6,6 @@
 
 namespace rock
 {
-    /*
-     * Hand state transitions are kept as a pure policy layer so grab, pull,
-     * and selection legality stays in one place while Hand owns runtime side
-     * effects.
-     */
     enum class HandInteractionEvent : std::uint8_t
     {
         SelectionFoundClose,
@@ -68,11 +63,6 @@ namespace rock
 
     [[nodiscard]] constexpr bool suppressesGeneratedHandContactEvidence(HandState state)
     {
-        /*
-         * ROCK disables generated hand contact while a locked, pulled, or held
-         * grab owns the hand. SelectedClose/SelectedFar stay open because fresh
-         * pre-grab contact is useful evidence.
-         */
         return hasExclusiveObjectSelection(state);
     }
 }

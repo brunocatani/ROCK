@@ -11,8 +11,7 @@ namespace rock
 {
     inline bool nativeSkinLayoutVerified()
     {
-        // Native iterator 1402888E0 reads array live count at +10; resize
-        // 141C358D0 distinguishes it from capacity at +8. Instance bones start +10.
+        // 1402888E0 reads live count at +0x10; 141C358D0 capacity at +0x08; bones start +0x10.
         static const bool verified = [] {
             constexpr std::array<std::uint8_t, 6> expected{ 0x48, 0x8B, 0xC1, 0x8B, 0x49, 0x10 };
             std::array<std::uint8_t, expected.size()> live{};
@@ -32,9 +31,7 @@ namespace rock
     {
         if (!skinRoot || !worldTransform || !native_memory::pointerRangeLooksReadable(skinRoot, sizeof(RE::NiAVObject)))
             return nullptr;
-        // Native skin clone 141C34070 matches world pointers to tree+188,
-        // entry stride A0 / world+40. 141C21030 and 141C20D30 read refNode+88;
-        // 141C20D30 and 141C21690 establish the signed parent index at +80.
+        // 141C34070 tree+0x188 stride 0xA0 world+0x40; 141C20D30 refNode+0x88, signed parent+0x80.
         static const bool verified = [] {
             constexpr std::array<std::uint8_t, 6> expected{ 0x45, 0x33, 0xC0, 0x48, 0x8B, 0xC1 };
             std::array<std::uint8_t, 6> live{};
@@ -74,8 +71,6 @@ namespace rock
         };
         if (auto* owner = resolveTree(skinRoot))
             return owner;
-        // 141C34070 calls the native tree search with depth one. Preserve that
-        // scope rather than searching another actor or manufacturing bone nodes.
         if (auto* root = skinRoot->IsNode()) {
             auto& children = root->GetRuntimeData().children;
             if (children.size() > 256)

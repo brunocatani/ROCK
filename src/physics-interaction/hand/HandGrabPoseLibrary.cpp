@@ -1,7 +1,3 @@
-// Library grab poses: the pose an object without an authored offset borrows
-// from the authored objects shaped like it (GrabPoseLibrary.h). This file
-// reads the object's mesh into the library's frame, lets the finger solve pick
-// among the borrowed candidates, and keeps the result per base form.
 #include "physics-interaction/hand/Hand.h"
 #include "physics-interaction/hand/HandGrabInternal.h"
 
@@ -31,24 +27,10 @@ namespace rock
         namespace library = grab_pose_library;
         namespace sweep = grab_finger_capsule_sweep;
 
-        // A mesh this large is not a hand-held prop; describing it would stall the grab frame.
         constexpr std::size_t kMaxLibraryMeshTriangles = 120'000;
-        // Candidates tried with the finger solve, best signature match first:
-        // eight exemplars at four headings each. Two exemplars left objects
-        // with a finger through them when a nearby exemplar held them cleanly.
-        // A mesh too large for one finger index rebuilds it per pose, so it
-        // tries four exemplars.
         constexpr std::size_t kMaxTestedCandidates = 32;
         constexpr std::size_t kMaxTestedCandidatesLargeMesh = 16;
 
-        /*
-         * How well the hand holds the object in a candidate pose, lower is
-         * better. A finger whose open pose starts inside the object and never
-         * clears it means the object sits through the hand; a finger that
-         * closes without meeting the surface holds nothing; the thumb matters
-         * most; surface behind the palm is the object passing through the hand.
-         * The signature order and the exemplar's own heading break ties.
-         */
         float candidateScore(const sweep::Result& fingers, float behindPalmFraction, std::uint32_t rank,
             std::uint32_t heading)
         {
@@ -63,7 +45,6 @@ namespace rock
                 0.35f * static_cast<float>(rank) + (heading == 0 ? 0.0f : 0.5f);
         }
 
-        // Share of the surface behind the palm plane within the hand's outline (palm frame, game units).
         float behindPalmFraction(const library::Pose& pose, const std::vector<library::Vec3>& samples)
         {
             if (samples.empty()) {
@@ -79,7 +60,6 @@ namespace rock
             return static_cast<float>(behind) / static_cast<float>(samples.size());
         }
 
-        // A library pose as the saved-offset transform: rows are the object's axes in the palm frame.
         RE::NiTransform objectInPalm(const library::Pose& pose)
         {
             RE::NiTransform out = transform_math::makeIdentityTransform<RE::NiTransform>();
@@ -114,13 +94,6 @@ namespace rock
         return false;
     }
 
-    /*
-     * One library pose solve, resumable. Everything in it is relative to the
-     * hand as captured at its start (palm frame, knuckles, finger rig), so it
-     * can run a little each frame while the hand points at the object and the
-     * hand moves: the solved pose is the object's place in the palm. It holds
-     * no engine pointers. Frame thread only.
-     */
     struct Hand::LibraryGrabPoseJob
     {
         std::uint32_t baseFormId = 0;
@@ -135,10 +108,7 @@ namespace rock
         std::array<float, 5> tips{};
         sweep::Options options{};
 
-        // The mesh in the object's frame, unscaled, for the finger index.
         std::vector<GrabLocalTriangle> localTriangles;
-        // Each triangle's bounding sphere: an exact closest point per triangle
-        // per pose was most of a 9 ms solve on a 21,000-triangle mesh.
         struct TriangleSphere
         {
             RE::NiPoint3 center{};
@@ -147,8 +117,6 @@ namespace rock
         std::vector<TriangleSphere> triangleSpheres;
         std::vector<std::pair<float, std::uint32_t>> nearestScratch;
         std::vector<GrabLocalTriangle> nearestTriangles;
-        // The finger solve's index holds a bounded number of triangles: the
-        // whole mesh when it fits, otherwise those nearest the palm per pose.
         grab_finger_pose_runtime::FingerPoseTriangleSpatialIndex index{};
         bool wholeMesh = true;
 
@@ -170,7 +138,6 @@ namespace rock
         }
         [[nodiscard]] bool finished() const { return next >= limit; }
 
-        // Reads the mesh: its shape, its surface samples and the poses to try.
         void begin(const RE::NiTransform& objectFrameWorld, const std::vector<TriangleData>& worldTriangles)
         {
             const auto started = std::chrono::steady_clock::now();
@@ -222,7 +189,6 @@ namespace rock
                 std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
         }
 
-        // Tries the next pose with the finger solve.
         void step()
         {
             if (finished()) {
@@ -287,9 +253,6 @@ namespace rock
     bool Hand::startLibraryGrabPoseJob(RE::TESObjectREFR* refr, const RE::NiTransform& objectFrameWorld,
         std::uint8_t ammoVariant, const std::vector<TriangleData>& worldTriangles)
     {
-        // The live hand: the finger rig, the palm frame the pose is expressed
-        // in and the knuckles the fingers hang from. Without them nothing is
-        // solved or remembered, and a later frame or grab tries again.
         RE::NiTransform rawHand{};
         auto job = std::make_shared<LibraryGrabPoseJob>();
         root_flattened_finger_skeleton_runtime::Snapshot skeleton{};
@@ -339,7 +302,6 @@ namespace rock
                     solved.offset.rotate[row * 3 + column] = objectProxyLocal.rotate.entry[row][column];
                 }
             }
-            // The fingers as the solve closed them on this mesh in this pose.
             solved.offset.hasFingerPose = true;
             for (std::size_t finger = 0; finger < 5; ++finger) {
                 solved.offset.fingerValues[finger] = std::clamp(job->bestFingers.values[finger], 0.0f, 1.0f);
@@ -370,14 +332,6 @@ namespace rock
             job->bestScore, job->triangleCount, job->limit, job->milliseconds, job->frames, grabFrameMilliseconds);
     }
 
-    /*
-     * Runs the selected object's library pose solve ahead of the grab: the mesh
-     * is read on the frame the object is first selected, and the poses are
-     * tried within a small time budget on the frames after it, so a pull or
-     * grab finds the pose ready instead of paying for the whole solve on its
-     * own frame. Count-based ammo is read in its visible branch's frame, which
-     * is the root's frame once the grab restores the assembly.
-     */
     void Hand::prewarmLibraryGrabPose()
     {
         constexpr float kFrameBudgetMilliseconds = 0.3f;
@@ -400,7 +354,6 @@ namespace rock
             return;
         }
 
-        // A newly selected object: decide once whether it needs a solve.
         _libraryPrewarmRef = refr;
         auto* baseForm = refr->GetObjectReference();
         auto* root = refr->Get3D();
@@ -432,7 +385,6 @@ namespace rock
             (std::max)(1, g_rockConfig.rockObjectPhysicsTreeMaxDepth), &stats, false);
         if (worldTriangles.empty() ||
             !startLibraryGrabPoseJob(refr, frameNode->world, ammoVariant, worldTriangles)) {
-            // Nothing to read yet, or no live hand: look again next frame.
             _libraryPrewarmRef = nullptr;
         }
     }
@@ -449,8 +401,6 @@ namespace rock
         const float rootScale = rootNode->world.scale;
         const auto ammoVariant = static_cast<std::uint8_t>(count_based_ammo::resolve(refr).variant);
         const bool jobMatches = _libraryGrabPoseJob && _libraryGrabPoseJob->matches(baseFormId, rootScale, ammoVariant);
-        // A root-relative pose says nothing about an object whose bodies move
-        // against each other, and guns and melee seat through their grips.
         const auto* weapon = looseWeaponFormFromRef(refr);
         if (!rigidObject || !saved_grab_offset::participatesInSavedGrabOffsets(weapon != nullptr,
                                 isThrowableLooseWeapon(weapon)) ||

@@ -8,20 +8,8 @@
 #include "physics-interaction/VectorMath.h"
 #include "physics-interaction/hand/HandColliderTypes.h"
 
-/*
- * Hand lifecycle helpers are grouped here so lifecycle state, semantic contact state, and collision suppression share one hand-state policy surface.
- */
-
-// ---- Hand lifecycle policy ----
-
 namespace rock::hand_lifecycle_policy
 {
-    /*
-     * Hand::reset is only safe after native Havok ownership has already been
-     * released. Constraint IDs, held body IDs, saved inertia, and suppression
-     * filters are not plain cache data; dropping them loses the only state ROCK
-     * has for restoring the world.
-     */
     inline constexpr bool requiresHavokCleanupBeforeReset(bool activeConstraintValid, bool handCollisionSuppressed,
         std::size_t heldBodyCount, bool savedObjectStateValid, bool handCollisionBodyValid)
     {
@@ -29,8 +17,6 @@ namespace rock::hand_lifecycle_policy
             handCollisionBodyValid;
     }
 }
-
-// ---- Hand state ----
 
 namespace rock
 {
@@ -73,18 +59,8 @@ namespace rock
     }
 }
 
-// ---- Hand semantic contact state ----
-
 namespace rock::hand_semantic_contact_state
 {
-    /*
-     * Semantic hand contacts are stored separately from generic touch state so
-     * ROCK can preserve dynamic body ownership while still knowing which
-     * generated hand part actually touched the object. Runtime code uses this as
-     * evidence for source-body routing and as a safe pivot candidate only when
-     * the contact is fresh and belongs to the same target body.
-     */
-
     inline constexpr std::uint32_t kInvalidBodyId = hand_collider_semantics::kInvalidBodyId;
 
     struct SemanticContactVector
@@ -94,8 +70,6 @@ namespace rock::hand_semantic_contact_state
         float z = 0.0f;
     };
 
-    // Sentinel age for a record that has never seen a contact on the seconds
-    // clock; any finite freshness window classifies it as stale.
     inline constexpr float kSemanticContactNeverSeconds = 1.0e9f;
 
     struct SemanticContactRecord
@@ -108,12 +82,6 @@ namespace rock::hand_semantic_contact_state
         std::uint32_t handBodyId = kInvalidBodyId;
         std::uint32_t otherBodyId = kInvalidBodyId;
         std::uint32_t sequence = 0;
-        /*
-         * Frame fields are publication/sequence identity and stay counters:
-         * the provider V1 contract and frame-count configuration gates consume
-         * them. secondsSinceContact is the rate-independent elapsed-freshness
-         * value internal gameplay windows consume.
-         */
         std::uint32_t contactFrame = 0xFFFF'FFFFu;
         std::uint32_t contactRunStartFrame = 0xFFFF'FFFFu;
         std::uint32_t framesSinceContact = 0xFFFF'FFFFu;
@@ -302,12 +270,8 @@ namespace rock::hand_semantic_contact_state
     }
 }
 
-// ---- Hand collision suppression math ----
-
 namespace rock::hand_collision_suppression_math
 {
-    // Configuration parsing still uses this pure sanitizer. Runtime lease and
-    // delayed-restore ownership now lives in CollisionSuppressionRegistry.h.
     inline float sanitizeDelaySeconds(float seconds)
     {
         return std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f;

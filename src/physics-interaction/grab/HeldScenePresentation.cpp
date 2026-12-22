@@ -69,11 +69,7 @@ namespace rock::held_scene_presentation
             std::atomic<std::uint32_t> bodyId{ 0x7FFF'FFFFu };
         };
 
-        /*
-         * Grab/release publication and the native scene writer can execute on
-         * different engine threads. Every component remains atomic to avoid a
-         * C++ data race; the odd/even sequence rejects mixed registrations.
-         */
+        // Odd/even sequence seqlock shared with native scene writer.
         struct AtomicHandRegistration
         {
             std::atomic<std::uint64_t> sequence{ 0 };
@@ -315,9 +311,6 @@ namespace rock::held_scene_presentation
             if (!rightOwns && !leftOwns) {
                 return false;
             }
-            // Registration, not publication readiness, owns arbitration. A
-            // warming or rejected older hold must not switch individual parts
-            // onto the other hand's clock.
             const bool isLeft = leftOwns &&
                 (!rightOwns || held_scene_presentation_policy::preferEarlierTrace(left.traceId, right.traceId));
             return copyTargetTransport(s_targetTransport[isLeft ? 1u : 0u], isLeft, world, bodyId, match) &&
@@ -623,7 +616,7 @@ namespace rock::held_scene_presentation
         resetTargetTransport(isLeft ? 1u : 0u);
         auto& destination = registrationFor(isLeft);
         destination.sequence.fetch_add(1,
-            std::memory_order_acq_rel); // odd: write in progress
+            std::memory_order_acq_rel);
 
         const std::size_t count = (std::min)(registration.count, kMaxRegisteredBodies);
         destination.count.store(0, std::memory_order_relaxed);
@@ -637,7 +630,7 @@ namespace rock::held_scene_presentation
         destination.complete.store(registration.complete, std::memory_order_relaxed);
         destination.count.store(count, std::memory_order_relaxed);
         destination.sequence.fetch_add(1,
-            std::memory_order_release); // even: complete registration
+            std::memory_order_release);
     }
 
     void clearHeldBodies(bool isLeft) noexcept
@@ -657,9 +650,6 @@ namespace rock::held_scene_presentation
             return {};
         }
 
-        // The existing publication mutex serializes target updates with release
-        // and registration reset. The native writer consumes only atomics and
-        // never waits on this game-side ownership lock.
         std::scoped_lock publicationLock(s_targetTransportHistoryMutex);
         held_scene_presentation_policy::TargetTransportDecision<RE::NiTransform> decision{};
         bool rebased = false;
@@ -783,27 +773,19 @@ namespace rock::held_scene_presentation
             return {};
         }
         if (selected.isLeft == isLeft) {
-            // Commit all owner locals first; native geometry updates then see
-            // the complete assembly, including mesh-only sibling branches.
             const auto rootBefore = referenceRoot ? referenceRoot->world : RE::NiTransform{};
             held_scene_presentation_policy::applyScenePoses(
                 scenePoses.data(), scenePoseCount,
                 [](RE::NiAVObject* node) noexcept { f4vr::updateTransformsDown(node, false); },
                 [referenceRoot](RE::NiAVObject* node) noexcept {
                     if (referenceRoot) {
-                        // FO4VR BSGeometry::UpdateWorldData (0x1C31C10) also
-                        // sets the shader's transform-changed flag. Direct
-                        // NiTransform writes alone omit that notification.
+                        // BSGeometry::UpdateWorldData (0x1C31C10) sets the shader transform-changed flag.
                         f4vr::updateDown(node, true);
                     } else {
                         f4vr::updateTransformsDown(node, false);
                     }
                 });
-            // Native 0x1C23740 snapshots world -> previousWorld before it
-            // computes world; BSGeometry 0x1C31C10 calls it. The raw owner
-            // writes above have already advanced world, so restore the actual
-            // prior presented pose for roots, independent parts and geometry.
-            // Native scene writer 0x1E06B00 only writes local/world, not history.
+            // Native 0x1C23740 rolls world->previousWorld; restore actual prior presented pose (0x1E06B00 skips history).
             held_scene_presentation_policy::commitSceneHistory(sceneHistory.data(), historyCount);
             if (logBodies && referenceRoot) {
                 ROCK_LOG_INFO(HeldScenePresentation,

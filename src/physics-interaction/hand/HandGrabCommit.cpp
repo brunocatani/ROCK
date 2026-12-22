@@ -1,7 +1,3 @@
-// Grab commit: freezes the grab authority relation, initializes the held state,
-// solves and publishes the grab finger pose and creates the grab constraint
-// (commitGrabConstraintAndPose). Also the hand-collision suppression a grab
-// applies and restores.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabFingerPoseApply.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
@@ -42,13 +38,6 @@ namespace rock
             return false;
         }
 
-        /*
-         * A resolved offset's finger pose is only meaningful for the loose-
-         * weapon synthetic primary attach (pull-catch/force-grab): that path
-         * has no mesh contact to solve fingers from, so it otherwise falls
-         * back to a generic canned named pose (see
-         * publishLooseWeaponPrimaryAttachHandPose / grabSelectedObject).
-         */
         bool tryBuildSavedGrabOffsetFingerPose(const saved_grab_offset::HandOffset& handOffset,
             grab_finger_pose_runtime::SolvedGrabFingerPose& pose)
         {
@@ -56,9 +45,7 @@ namespace rock
                 return false;
             }
 
-            // Offsets saved by earlier solves hold fingers bent past the
-            // authored open pose; a finger never shows past open (see
-            // GrabFingerCapsuleSweep.h), so those read as the open pose.
+            // Clamp older saved offsets to 1.0 (open pose).
             pose.solved = true;
             for (std::size_t finger = 0; finger < pose.values.size(); ++finger) {
                 pose.values[finger] = (std::min)(handOffset.fingerValues[finger], 1.0f);
@@ -82,20 +69,6 @@ namespace rock
             target.motionInertiaStates = peer.motionInertiaStates;
         }
 
-        /*
-         * Thumb and index keep the mesh solve, so they stop on the object's
-         * surface instead of closing through it onto each other. The free
-         * fingers tuck to the pinch curl unless the mesh stops them first.
-         */
-        /*
-         * Pinch grab: the object sits between the thumb and index pads, so those
-         * two fingers end at the pinch closure (tips as far apart as the object
-         * is thick at the pinch point) unless the sweep met the object on their
-         * own arc, which is the better stop. Without this a thin object (a
-         * lens, a cartridge) slipped between the sweep's samples and the two
-         * fingers closed into a fist beside the held object. The other fingers
-         * stay at least as open as the tucked pose.
-         */
         void applyPinchFingerPosePolicy(grab_finger_pose_runtime::SolvedGrabFingerPose& pose,
             const CanonicalGrabFrame& frame)
         {
@@ -215,12 +188,6 @@ namespace rock
 
     void Hand::suppressHandCollisionForGrab(RE::hknpWorld* world)
     {
-        /*
-         * Held-object grabs suppress the grabbing hand's generated colliders
-         * (palm and fingers) while the object is constrained to that hand. The
-         * adjacent forearm and wrist body colliders lose only their pairs with
-         * the held bodies (PhysicsInteraction::publishHeldBodyExclusion).
-         */
         _grabHandCollisionSuppression.cancelDelayedRestore();
 
         if (!world || !hasCollisionBody())
@@ -486,7 +453,6 @@ namespace rock
 
         suppressHandCollisionForGrab(world);
 
-        // Native ragdoll inertia belongs to its joints/solver.
         if (!grab_target::requiresNativeBodyOwnership(sel.targetKind)) {
             if (joiningPeerHeldObject && sharedContext.peerSavedObjectState) {
                 copyPeerInertiaSnapshot(_savedObjectState, *sharedContext.peerSavedObjectState);
@@ -501,23 +467,6 @@ namespace rock
         }
     }
 
-    /*
-     * The one mesh finger solve. Commit calls it when the seat is already
-     * final; otherwise arrival at TouchHeld does. The live finger skeleton is
-     * rebased from the live hand onto the hand pose being solved for.
-     */
-    /*
-     * The one mesh finger solve. Commit calls it when the seat is already
-     * final; otherwise arrival at TouchHeld does. The live finger skeleton is
-     * rebased from the live hand onto the hand pose being solved for.
-     *
-     * Each finger is swept with per-bone capsules along FRIK's own finger
-     * motion (GrabFingerCapsuleSweep.h) and published as FRIK joint values
-     * only. The baked-curve solver, its pad-probe refinement and the
-     * surface-aim local-transform layer were removed with it: bench replays
-     * showed the baked curves leaving drawn fingers 1+ gu inside objects and
-     * the local layer pushing them a further 0.1-0.6 gu in.
-     */
     void Hand::solveAndPublishGrabFingerPose(const GrabFingerSolveFrame& frame)
     {
         const bool pinchFingerPose = _grabFrame.seat.mode == GrabSeatMode::PinchPocket;
@@ -526,13 +475,6 @@ namespace rock
             : _grabFrame.localMeshTriangles;
 
         if (_grabFingers.sweptArc) {
-            /*
-             * FingerPoses.LooseGrabFingerPoseMode = 1: the pre-capsule solve,
-             * unchanged: frozen-mesh swept arc, pad-probe
-             * refinement, surface-aim capture, joint publication now and the
-             * local-transform layer on the next TouchHeld update. Not recorded
-             * for bench replay (the replay record holds capsule solves).
-             */
             const auto fingerPoseTargets = rebuildFingerPoseTargetsFromGrabFrame(_grabFrame, frame.objectWorld);
 
             root_flattened_finger_skeleton_runtime::Snapshot liveFingerSnapshot{};
@@ -613,7 +555,6 @@ namespace rock
                 beginGrabPoseReplay(frame, localFingerPoseTriangles, liveFingerSnapshot, capsule, options);
             }
         } else {
-            // Fail closed: an unsolved pose publishes ROCK's neutral fallback grip.
             _grabFingers.pose = {};
             ROCK_LOG_WARN(Hand, "{} GRAB FINGER POSE: not solved skeleton={} frikRig={} meshIndex={} triangles={}",
                 handName(), liveFingerSnapshotValid, rigValid, indexBuilt, localFingerPoseTriangles.size());
@@ -624,9 +565,7 @@ namespace rock
                 grab_finger_capsule_sweep::resolveHandBoneWorld(frame.solveHandWorld, liveFingerSnapshot, rig);
             const auto tipLengths = grab_finger_capsule_sweep::tipLengths(liveFingerSnapshot);
             const auto reachStarted = std::chrono::steady_clock::now();
-            // The thumb's base joint may close all the way: at the sweep's
-            // minimum curl it stopped 1.0-1.45 gu short of a single cartridge
-            // with its base joint pinned at that minimum.
+            // Allow thumb base joint to close to 0; sweep min-curl left it short on thin objects.
             const auto thumb = grab_finger_capsule_sweep::reachPinchFinger(_grabFingers.pose, 0, rig, handBone, tipLengths[0],
                 _grabFingers.triangleIndex, frame.objectWorld, options, 0.0f);
             const auto index = grab_finger_capsule_sweep::reachPinchFinger(_grabFingers.pose, 1, rig, handBone, tipLengths[1],
@@ -715,8 +654,7 @@ namespace rock
         } else if (grab_target::requiresNativeBodyOwnership(sel.targetKind) &&
             (!surface.surfaceHit.valid || !surface.surfaceHit.sourceShape ||
                 surface.surfaceHit.sourceNode != _grabFrame.heldNode)) {
-            // Pocket refinement can choose another surface after primary
-            // resolution. Never commit that point to a different limb.
+            // Pocket refinement can hit a different limb; reject if sourceNode no longer matches heldNode.
             ROCK_LOG_WARN(Hand, "{} ragdoll final surface rejected: body={} source='{}' owner='{}' valid={}",
                 handName(), objectBodyId.value, nodeDebugName(surface.surfaceHit.sourceNode),
                 nodeDebugName(_grabFrame.heldNode), surface.surfaceHit.valid);
@@ -769,10 +707,6 @@ namespace rock
                 joiningPeerHeldObject ? "joining-peer-held-loose-object" : "ordinary-dynamic-loose-object";
             RE::NiTransform initialProxyWorld = proxyFrameWorldAtGrab;
             RE::NiPoint3 initialConstraintPivotWorld = grabPivotAWorld;
-            // A local grasp seat can turn the object up to a quarter turn
-            // about its grip. Ramp the target there like the other seats
-            // that rotate at capture; the visual hand stays on the
-            // controller until the ramp ends.
             if (!joiningPeerHeldObject && sel.targetKind == grab_target::Kind::LooseObject &&
                 (_grabFrame.syntheticLooseWeaponPrimaryAttach || sel.forcedArrival || _grabFrame.seat.localGraspSeat)) {
                 _grabOffsetAcquisition = looseWeaponGrab
@@ -788,9 +722,7 @@ namespace rock
                         _grabFrame.proxyAuthorityBodyHandSpace, _grabFrame.authority.pivotBConstraintLocalGame, 0.0f);
                     initialConstraintPivotWorld = generatedProxyLocalPointToWorld(initialProxyWorld,
                         _grabFrame.authority.pivotAHandBodyLocalGame);
-                    // The initial constraint is already satisfied. Ramp its
-                    // target, not its force budget, to avoid letting the
-                    // body sag while a second startup fade is running.
+                    // Initial constraint is already satisfied; ramp target without force fade to prevent sag.
                     _grabFrame.fadeInGrabConstraint = false;
                     _grabFrame.motorFadeReason = "offsetAcquisitionTarget";
                     const auto initialGrip = transform_math::localPointToWorld(_grabFrame.authority.bodyWorldAtGrab,
@@ -916,13 +848,6 @@ namespace rock
             if (_grabFrame.authoredWeaponPose.valid()) {
                 _grabFingers.posePublished = authoredPoseReady;
             } else if (hasSavedGrabFingerPose) {
-                /*
-                     * Reuse the same saved offset that established the object
-                     * attach. This synthetic attach has no mesh contact
-                     * to solve fingers from, so without the resolved snapshot it
-                     * would fall back to a generic canned pose. This is a one-time
-                     * publish; mesh-resolve paths must not mutate it afterward.
-                     */
                 _grabFingers.pose = savedGrabFingerPose;
                 applyRockGrabHandPose(_isLeft, _grabFingers.pose, _grabFingers.jointPose, _grabFingers.hasJointPose,
                     _grabFingers.localTransforms, _grabFingers.localTransformMask, _grabFingers.hasLocalTransforms, 0.0f);
@@ -953,8 +878,6 @@ namespace rock
                         _grabFingers.hasLocalTransforms = true;
                         ROCK_LOG_INFO(Hand, "{} saved exact grab pose applied: 15 normal-rig joints", handName());
                     } else {
-                        // Never retain the scalar seed as if the exact pose
-                        // succeeded. Existing release cleanup owns this tag.
                         (void)frik_visual_authority::clearHandPose("ROCK_Grab", handFromBool(_isLeft));
                         _grabFingers.posePublished = false;
                         ROCK_LOG_WARN(Hand,
@@ -985,13 +908,6 @@ namespace rock
                     _grabFrame.fingerPoseLocalMeshTriangles.empty() ? _grabFrame.localMeshTriangles.size()
                                                                     : _grabFrame.fingerPoseLocalMeshTriangles.size());
             } else if (deferFingerPoseUntilSettledTouch) {
-                /*
-                     * A programmatic arrival whose pivot still needs seated
-                     * promotion has no final object-hand relation yet. Publish
-                     * only the neutral pre-close pose during approach. The
-                     * promotion path solves once against the final live seat,
-                     * after the object reaches the hand.
-                     */
                 const grab_finger_pose_runtime::SolvedGrabFingerPose pendingTarget{};
                 const auto acquisitionFingerPose = buildAcquisitionFingerPose(pendingTarget, 0.0f);
                 if (_grabFingers.sweptArc) {
@@ -1011,7 +927,6 @@ namespace rock
                     _grabFrame.fingerPoseLocalMeshTriangles.empty() ? _grabFrame.localMeshTriangles.size()
                                                                     : _grabFrame.fingerPoseLocalMeshTriangles.size());
             } else {
-                // The seat is final: solve once against the commanded relation.
                 solveAndPublishGrabFingerPose(GrabFingerSolveFrame{
                     .objectWorld = _grabFrame.authority.desiredObjectWorldAtGrab,
                     .liveHandWorld = handWorldTransform,

@@ -55,8 +55,6 @@ namespace rock
             break;
 
         case HandInteractionEvent::ClearSelection:
-            // Selection cleanup cannot release native grab ownership. Keep a
-            // held hand eligible for releaseGrabbedObject until that cleanup runs.
             if (!isHoldingState(current)) {
                 return accept(HandState::Idle, "clearSelection");
             }

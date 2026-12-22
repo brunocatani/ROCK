@@ -20,21 +20,8 @@
 #include "physics-interaction/object/PhysicsBodyClassifier.h"
 #include "physics-interaction/weapon/authored/AuthoredWeaponGripPose.h"
 
-/*
- * Grab core policy is grouped here to keep object preparation, lifecycle, canonical frames, frame math and interaction decisions together. Pull flight lives in PullFlightPolicy.h.
- */
-
-// ---- Active object prep policy ----
-
 namespace rock::active_object_prep_policy
 {
-    /*
-     * Active grab/pull temporarily promotes the selected object tree through
-     * FO4VR's recursive SetMotion wrapper before the constraint exists. If the
-     * later setup step fails, ROCK must undo that temporary promotion for every
-     * original non-dynamic state; successful grabs still keep objects dynamic on
-     * release so they can settle naturally.
-     */
     inline constexpr std::uint16_t kMotionPresetDynamic = 1;
 
     inline constexpr bool shouldRestoreMotionAfterFailedActivePrep(bool recursiveMotionWasConverted,
@@ -43,18 +30,6 @@ namespace rock::active_object_prep_policy
         return recursiveMotionWasConverted && originalMotionPropsId != kMotionPresetDynamic;
     }
 }
-
-// ---- Active grab body lifecycle ----
-
-/*
- * Active grab lifecycle is captured as a full object-body snapshot because
- * multi-body props can contain Fallout-owned bodies with different original
- * motion states. ROCK preserves the held relationship and restores engine-owned
- * state at release boundaries while keeping ordinary loose dynamic props
- * dynamic. This policy layer keeps those release decisions pure, so runtime code
- * can apply them without re-deriving intent from whichever body happened to
- * become the primary constraint target.
- */
 
 namespace rock::active_grab_body_lifecycle
 {
@@ -109,11 +84,6 @@ namespace rock::active_grab_body_lifecycle
 
     inline constexpr BodyRestorePolicy releaseRestorePolicyForTargetKind(grab_target::Kind targetKind) noexcept
     {
-        /*
-         * Whole actor ragdolls are Fallout-owned physics systems even when the
-         * selected body is already dynamic. Return every touched actor body and
-         * filter to its captured state before the engine later detaches the cell.
-         */
         return targetKind == grab_target::Kind::ConnectedBody ? BodyRestorePolicy::RestoreAllChanged
                                                               : BodyRestorePolicy::ProtectComplexSystemOwned;
     }
@@ -222,8 +192,6 @@ namespace rock::active_grab_body_lifecycle
 
     inline constexpr bool keepsLooseObjectInWorld(grab_target::Kind targetKind, BodyReleaseIntent intent) noexcept
     {
-        // Pending pickup may still fail. Keep the same motion/filter contract
-        // as a physical drop until native transfer consumes the world object.
         return targetKind == grab_target::Kind::LooseObject &&
             (intent == BodyReleaseIntent::PhysicalDrop || intent == BodyReleaseIntent::PendingTransfer);
     }
@@ -384,18 +352,6 @@ namespace rock::active_grab_body_lifecycle
         BodyRestorePlan makeRestorePlan(BodyRestoreReason reason, BodyRestorePolicy policy,
             grab_target::Kind targetKind, BodyReleaseIntent intent) const
         {
-            /*
-             * Release restore must keep one coherent body contract. If ROCK keeps
-             * a loose object dynamic after a physical drop, restoring its pre-grab
-             * collision filter can leave it dynamic but non-colliding. Failure and
-             * explicit restore-all paths still put every captured filter back;
-             * protected non-physical release restores filters only for system-owned
-             * non-dynamic bodies whose motion ownership is also returned to the engine.
-             * A physical drop or pending transfer of a converted keyframed loose
-             * object still belongs to the world. Preserve dynamic motion and the
-             * matching active filter; a rejected pickup must not leave it floating
-             * or non-colliding. Successful pickup consumes that world body.
-             */
             BodyRestorePlan plan{};
             plan.reason = reason;
             plan.policy = policy;
@@ -478,9 +434,7 @@ namespace rock::active_grab_body_lifecycle
             return false;
         }
 
-        // A protected loose-dynamic physical drop intentionally leaves both
-        // motion and filter active. Running the coarse recursive restore after
-        // that can collapse weapon-specific motion property ids such as 5.
+        // Skip coarse recursive restore when nothing changed; it can clobber weapon motion property IDs.
         if (plan.motionRestoreCount == 0 && plan.filterRestoreCount == 0) {
             return true;
         }
@@ -531,17 +485,6 @@ namespace rock
     }
 }
 
-// ---- Canonical grab frame ----
-
-/*
- * ROCK keeps one canonical object-local grab frame so constraint pivots, visible
- * hand ownership, mesh finger solving, and debug logging all read the same data.
- * The previous scattered fields worked, but every new grab-quality feature had to
- * remember the same hand/body/node transforms separately. This wrapper preserves
- * the existing transform convention while making the grab frame an explicit piece
- * of held-object state.
- */
-
 namespace RE
 {
     class NiAVObject;
@@ -561,8 +504,6 @@ namespace rock::grab_authority_frame_math
         LooseWeaponPrimaryAttach,
         PalmRayMeshPoint,
 
-        // Generic policy sources remain distinct values because their
-        // established diagnostic labels omit capture-time detail.
         PinchPocket,
         PalmPocketMesh,
         SelectionMeshSnap,
@@ -579,17 +520,8 @@ namespace rock
         RE::NiPoint3 v2{};
     };
 
-    /*
-     * What the capture-time seat machinery decided: the shape class it read
-     * from the mesh PCA, the ratios it classified from, and the outcome of
-     * every correction it applied. Kept so a saved ground-truth capture can be
-     * compared against the seat ROCK actually produced without re-running the
-     * grab - the before/after pair a pose solver has to close. Reason strings
-     * are static literals owned by the seat code; the frame never allocates.
-     */
     struct GrabSeatDiagnostics
     {
-        // "closeGrab" | "pullCatch" | "forceGrab" | "unknown"
         const char* acquisitionMode = "unknown";
         const char* shapeClass = "none";
         float elongationRatio = 0.0f;
@@ -668,14 +600,9 @@ namespace rock
         bool hasPalmSeatPoint = false;
         bool hasPinchPocket = false;
         bool programmaticArrival = false;
-        // The seat placed a fixed authored pose (aid, grenade): its finger
-        // pose is published whatever the mesh finger pose setting.
         bool fixedAuthoredPose = false;
         bool requiresSettledVisualHandRelation = false;
         bool hasSettledVisualHandRelation = false;
-        // Close-grab seat mode 1 turned or re-pivoted the object at capture.
-        // The commit ramps the drive target into that seat instead of
-        // snapping to it.
         bool localGraspSeat = false;
     };
 
@@ -698,13 +625,6 @@ namespace rock
 
     struct ImmutableGrabCaptureTelemetry
     {
-        /*
-         * Capture telemetry is intentionally separate from the live grab frame.
-         * The live frame may be rewritten by acquisition/reacquire logic because
-         * it feeds the active constraint, but the capture record is the original
-         * evidence trail used by debug overlays to answer "what did this grab
-         * select?" without being contaminated by later solver authority changes.
-         */
         std::uint32_t sourceBodyId = 0x7FFF'FFFF;
         GrabGripEvidenceState gripEvidence{};
         GrabPivotAuthorityState pivotAuthority{};
@@ -733,12 +653,6 @@ namespace rock
         std::uint64_t traceId = 0;
         const char* bodyResolutionReason = "none";
         const char* fingerPoseAimReason = "none";
-        /*
-         * ROCK only fades the dynamic grab when the object must be synced from
-         * an initial/custom alignment. The canonical frame stores that decision
-         * so the native spring and diagnostics agree about whether startup
-         * softness is part of this grab.
-         */
         const char* motorFadeReason = "none";
         ImmutableGrabCaptureTelemetry captureTelemetry{};
         std::vector<GrabLocalTriangle> localMeshTriangles;
@@ -756,18 +670,12 @@ namespace rock
         loose_weapon_authored_grab_policy::Arrangement authoredWeaponArrangement{
             loose_weapon_authored_grab_policy::Arrangement::Pending
         };
-        // Game-frame-only carry corrections. Frozen constraint/visual seats
-        // remain immutable; both proxies receive the same two-hand root target.
         RE::NiTransform looseObjectSoloProxyCorrection{};
         RE::NiTransform looseObjectSharedProxyCorrection{};
         std::uint64_t looseObjectSharedPeerTrace = 0;
         bool looseObjectSharedPrimaryIsLeft = false;
-        // The pair's grip points are too close to aim the object by
-        // (Hand::coordinateLooseObjectProxy): it follows the primary hand.
         bool looseObjectSharedWithoutPivot = false;
         bool equippedWeaponTransfer = false;
-        // The grab took a body's mesh point away from the fingers
-        // (Hand::grabSelectedObject): the drawn hand glides to it.
         bool handReach = false;
         bool hasLooseObjectSoloProxyCorrection = false;
         bool hasTelemetryCapture = false;
@@ -837,19 +745,6 @@ namespace rock
         }
     };
 }
-
-// ---- Grab interaction policy ----
-
-// ---- Grab frame math ----
-
-/*
- * ROCK's calibrated grab pivot is authored in semantic handspace, but the live
- * grab has two different consumers: the root-flattened hand frame and the
- * generated physics hand body. ROCK keeps one coherent palm-to-object relation
- * while preserving separate visual and collision frames. These helpers keep that
- * split explicit so pivot A, pivot B, captured object frames, and debug
- * measurements cannot silently drift onto different conventions.
- */
 
 namespace rock::grab_frame_math
 {
@@ -966,8 +861,7 @@ namespace rock::grab_frame_math
         return result;
     }
 
-    // Inverse of objectFromGeneratedProxyLocalSpace. Proxy rotations store
-    // native column axes; object and relation transforms store Ni row axes.
+    // Inverse of objectFromGeneratedProxyLocalSpace (proxy uses column axes, object uses row axes).
     template <class Transform>
     inline Transform generatedProxyFromObjectWorld(const Transform& objectWorld, const Transform& objectProxyLocal)
     {
@@ -977,15 +871,6 @@ namespace rock::grab_frame_math
         return proxy;
     }
 
-    /*
-     * The palm proxy frame carried onto another wrist pose: the result keeps
-     * exactly the relation to wristWorld that referenceProxy has to the
-     * referenceWrist it was built from. Saved grab offsets are measured and
-     * applied in this frame. The live palm body cannot serve: it lags its
-     * target, and while two hands share an object the shared solve moves the
-     * object away from each physical palm, so the measured relation differed
-     * from the grip the player saw.
-     */
     template <class Transform>
     inline Transform generatedProxyForWrist(const Transform& referenceProxy, const Transform& referenceWrist,
         const Transform& wristWorld)
@@ -997,10 +882,6 @@ namespace rock::grab_frame_math
     template <class Transform, class Vector>
     inline Vector computePivotAHandBodyLocal(const Transform& handBodyWorld, const Vector& grabPivotWorld)
     {
-        /*
-         * The active hand body for proxy grab authority is the generated palm
-         * proxy frame, whose physical local axes are stored as Ni columns.
-         */
         return hand_bone_collider_geometry_math::generatedColliderWorldPointToLocal(handBodyWorld, grabPivotWorld);
     }
 
@@ -1016,14 +897,6 @@ namespace rock::grab_frame_math
         return result;
     }
 }
-
-// ---- Grab authority frame math ----
-
-/*
- * Active grab authority is one resolved point frozen through one coherent set of
- * body/proxy relations. Evidence may choose the point, but it must not become a
- * second live motor truth after the frame is frozen.
- */
 
 namespace rock::grab_authority_frame_math
 {
@@ -1066,7 +939,6 @@ namespace rock::grab_authority_frame_math
         return vector_math::hasFiniteComponents(value);
     }
 
-    // A grab frame inverts and is not mirrored: a negative scale is rejected.
     template <class Transform>
     inline bool isUsableGrabFrame(const Transform& value)
     {
@@ -1175,10 +1047,6 @@ namespace rock::grab_authority_frame_math
         if (!isUsableGrabFrame(frozen.bodyLocal)) {
             return frozen;
         }
-        /*
-         * The solver target is BODY authority. Visual object space may describe
-         * mesh evidence, but it must not define body-B's frozen motor frame.
-         */
         frozen.desiredBodyWorld = input.hasDesiredBodyWorld
             ? input.desiredBodyWorld
             : grab_frame_math::shiftObjectToAlignGripWithPocket(input.bodyWorld, input.pivotAWorld,
@@ -1198,15 +1066,7 @@ namespace rock::grab_authority_frame_math
             return frozen;
         }
 
-        /*
-         * BODY is the solver authority. The selected BODY-local pivot B must be
-         * the point written into transform-B, so freeze the generated/proxy BODY
-         * relation around that exact point. The proxy parent is a generated
-         * collider frame, so use the same column-authored local conversion as
-         * the collider and pivot code instead of normal NiTransform inverse math.
-         * Otherwise a relation-implied pivot can replace the selected grip point
-         * and feed Havok a coherent but wrong linear/angular frame pair.
-         */
+        // Proxy parent uses column-authored axes; use objectInGeneratedProxyLocalSpace rather than NiTransform inverse.
         frozen.proxyAuthorityBodyHandSpace =
             grab_frame_math::objectInGeneratedProxyLocalSpace(input.proxyWorld, frozen.desiredBodyWorld);
         if (!alignLocalPointInTransformToLocalTarget(frozen.proxyAuthorityBodyHandSpace,
@@ -1228,8 +1088,6 @@ namespace rock::grab_authority_frame_math
 
         const auto splitFrame = grab_frame_math::buildSplitGrabFrameFromDesiredObject(input.rawHandWorld,
             input.proxyWorld, frozen.desiredObjectWorld, input.pivotAWorld);
-        // Authored seats define the visual wrist in object space. Keep the
-        // physical proxy and its motor relation independent of that pose.
         frozen.rawHandSpace = input.hasVisualHandObjectLocal
             ? transform_math::invertTransform(input.visualHandObjectLocal)
             : splitFrame.rawHandSpace;

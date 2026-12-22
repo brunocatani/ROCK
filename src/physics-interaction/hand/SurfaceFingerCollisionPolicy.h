@@ -14,8 +14,6 @@ namespace rock::surface_finger_collision_policy
     struct SegmentContact
     {
         float blockedDepthGameUnits = 0.0f;
-        // Signed displacement toward the solver-safe direction produced by
-        // closing/opening the calibrated pose by Config::probeDeltaOpenUnits.
         float closingProbeTravelGameUnits = 0.0f;
         float openingProbeTravelGameUnits = 0.0f;
         bool active = false;
@@ -150,14 +148,6 @@ namespace rock::surface_finger_collision_policy
                     }
                 }
 
-                /*
-                 * The squared residual is convex and piecewise quadratic.
-                 * With only three phalanxes, enumerating the eight possible
-                 * active-positive-contact sets gives every stationary point;
-                 * zero crossings and the anatomical bound are considered
-                 * above. This chooses the deflection that helps the whole
-                 * finger instead of letting one segment overdrive the rest.
-                 */
                 for (std::uint32_t activePositiveMask = 0; activePositiveMask < (1u << kSegmentCount);
                     ++activePositiveMask) {
                     float numerator = 0.0f;
@@ -221,9 +211,6 @@ namespace rock::surface_finger_collision_policy
         return result;
     }
 
-    // The solver works from its captured baseline. Add back only the relief
-    // observed in the applied geometry, not the requested curl; otherwise the
-    // target relaxes as soon as its own correction starts to work.
     [[nodiscard]] inline float baselineBlockedDepth(float remainingDepth, float achievedTravel) noexcept
     {
         if (!std::isfinite(remainingDepth) || remainingDepth <= 0.0f)

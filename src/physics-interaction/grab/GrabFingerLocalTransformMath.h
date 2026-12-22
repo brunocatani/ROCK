@@ -21,14 +21,6 @@
 #include "physics-interaction/performance/PerformanceProfiler.h"
 #include "physics-interaction/visual/FrikVisualAuthorityBridge.h"
 
-/*
- * ROCK gets convincing wrapped fingers by driving the visible skeleton, not by
- * changing the held-object constraint. The mesh solver still produces scalar
- * joint curls, FRIK supplies the authored local-transform baseline for those
- * curls, and this policy decides when ROCK may add bounded surface-aim
- * corrections to that baseline.
- */
-
 namespace rock::grab_finger_local_transform_math
 {
     inline constexpr std::uint16_t kFullFingerLocalTransformMask = 0x7FFF;

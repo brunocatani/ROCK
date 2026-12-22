@@ -12,8 +12,6 @@ namespace rock::saved_grab_offset
     {
         using nlohmann::json;
 
-        // Ids serialize as hex strings ("0x0004822D"): human-readable and
-        // immune to any JSON integer-precision surprises in external tools.
         std::string formIdToHex(std::uint32_t id)
         {
             char buffer[16]{};
@@ -94,8 +92,6 @@ namespace rock::saved_grab_offset
             return j;
         }
 
-        // Reads a fixed-size float array field; leaves out untouched and returns
-        // false on any missing/wrong-size/non-numeric entry (fail closed).
         template <std::size_t N>
         bool floatArrayFromJson(const json& j, const char* key, float (&out)[N])
         {
@@ -189,9 +185,6 @@ namespace rock::saved_grab_offset
                     if (!validExactRotation(out.exactFingerRotations[i]))
                         return false;
                 }
-                // The scalar seed establishes the existing tagged override and
-                // provides its normal-rig rest translations. It is never a
-                // lossy substitute for an invalid exact pose.
                 if (!out.hasFingerPose || !out.hasFingerJointValues)
                     return false;
                 for (float value : out.fingerJointValues) {
@@ -225,7 +218,6 @@ namespace rock::saved_grab_offset
         if (file.left.present) {
             j["left"] = handOffsetToJson(file.left);
         }
-        // 2-space indent: these files are the hand-tuning surface.
         return j.dump(2);
     }
 

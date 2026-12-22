@@ -135,8 +135,6 @@ namespace rock
             _tuningPowerArmor = powerArmor;
             _tuningReady = true;
         }
-        // Keep the original effective signature: unrelated config edits must
-        // not rebuild native colliders, and constrained hands still defer.
         return _tuning.signature;
     }
 
@@ -148,8 +146,6 @@ namespace rock
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::HandBoneCapture);
         outLookup = {};
         DirectSkeletonBoneSnapshot snapshot{};
-        // A pose that cannot be read yet is the one create() failure that
-        // resolves by itself; a missing bone or a native failure does not.
         _createWaitedOnPose = !_reader.capture(skeleton_bone_debug_math::DebugSkeletonBoneMode::HandsAndForearmsOnly,
                                   skeleton_bone_debug_math::DebugSkeletonBoneSource::GameRootFlattenedBoneTree,
                                   SkeletonBoneCaptureSpace::Controller, snapshot) ||
@@ -251,13 +247,7 @@ namespace rock
             outFrame.transform = lookup.hand;
             outFrame.transform.translate = hand_bone_collider_geometry_math::add(palmPlaneCenter,
                 hand_bone_collider_geometry_math::mul(rawPalmDepthAxis, -0.25f));
-            /*
-             * Palm roles take roll from the normal Ni frame, but generated hand
-             * collider bodies still consume the legacy column-authored rotation
-             * convention before the shared Ni-to-Havok conversion. Convert only
-             * this palm target; segment colliders already build their frames
-             * through matrixFromAxes.
-             */
+            // Palm target uses column-authored rotation convention for generated bodies.
             outFrame.transform.rotate =
                 hand_bone_collider_geometry_math::transposeStoredRotation(lookup.rollAuthorityWorld.rotate);
             outFrame.transform.scale = 1.0f;
@@ -320,13 +310,6 @@ namespace rock
                 input.start = lookup.fingers[fingerIndex][2];
                 input.end = makeIdentityTransform();
                 input.extrapolateFromPrevious = true;
-                /*
-                 * The distal phalanx has its own flexion angle (FRIK writes
-                 * prox/mid/dist joint rotations); extrapolating straight along
-                 * the middle→distal segment left the tip collider unbent while
-                 * the rendered fingertip curled. Follow the distal bone's own
-                 * long axis instead.
-                 */
                 input.extrapolateAlongStartBoneAxis = true;
             }
         } else {
@@ -357,14 +340,7 @@ namespace rock
     void HandBoneColliderSet::publishPalmPoint(const BoneFrameLookup& lookup, bool isLeft,
         const RoleFrameResult& anchorFrame) const
     {
-        // The object-grab authority point (palm anchor plus proxy offset),
-        // brought into the raw hand frame by inverting
-        // transformHandspaceLocalToWorld. The anchor comes from the finger
-        // base positions, which the skeleton fixes relative to the hand, so
-        // the point is published only when the colliders are built (skeleton,
-        // power armor or tuning change). Republishing it every pose update
-        // fed world-space float noise and the alternating mid-frame and
-        // final-pose snapshots into every weapon grip seat as jitter.
+        // Published only on collider build; per-frame updates fed float jitter into weapon seats.
         const RE::NiTransform authority = applyGrabAuthorityProxyLocalOffsetToFrame(anchorFrame.transform, isLeft);
         const RE::NiTransform& hand = lookup.rollAuthorityWorld;
         if (!std::isfinite(hand.scale) || hand.scale <= 0.0001f) {
@@ -373,9 +349,6 @@ namespace rock
         const RE::NiPoint3 local = (hand.rotate * (authority.translate - hand.translate)) * (1.0f / hand.scale);
         if (std::isfinite(local.x) && std::isfinite(local.y) && std::isfinite(local.z)) {
             palm_point::publishHandLocal(isLeft, local);
-            // Once per collider build. The offline grip tools (Reload Maker,
-            // Offset Maker) seat their hands with this point, measured from
-            // the hand bone, so they need it and the roll frame's offset.
             float rotationDelta = 0.0f;
             for (int row = 0; row < 3; ++row) {
                 for (int column = 0; column < 3; ++column) {
@@ -452,13 +425,6 @@ namespace rock
             return nullptr;
         }
 
-        /*
-         * The dynamic twins reuse the exact hull construction of their
-         * keyframed counterparts: the palm-anchor box hull or a finger-segment
-         * capsule hull for the published dimensions. buildShapeForRole only
-         * branches on palm-vs-segment, so any finger role selects the segment
-         * path.
-         */
         RoleFrameResult frame{};
         frame.valid = true;
         frame.transform = slotFrame.target;

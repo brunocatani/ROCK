@@ -26,7 +26,5 @@ namespace rock::collider_tuning
         std::array<HandRole, hand_collider_semantics::kHandColliderBodyCountPerHand> roles{};
     };
 
-    // Pure value preparation. Owners call these only when config revision or
-    // armor profile changes; the existing precedence and signatures are kept.
     HandProfile prepareHand(const RockConfigValues& config, bool powerArmor);
 }

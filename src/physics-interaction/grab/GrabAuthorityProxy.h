@@ -1,13 +1,5 @@
 #pragma once
 
-/*
- * Dynamic grab needs a hand-owned solver anchor that can be driven in the
- * same physics phase as the custom finite-force constraint. This proxy is not
- * a hand collider and is not gameplay contact evidence; it is a hidden,
- * no-contact, keyframed body whose only job is to give the grab constraint a
- * stable body A while the held object remains dynamic body B.
- */
-
 #include "physics-interaction/collision/CollisionLayerPolicy.h"
 #include "physics-interaction/collision/CollisionSuppressionRegistry.h"
 #include "physics-interaction/grab/GrabAuthorityProxyMotion.h"

@@ -18,8 +18,6 @@ namespace rock
             if (!triShape)
                 return false;
 
-            // Flame render geometry belongs to the armed-state visual, never to the
-            // bottle's grab/finger surface. Preserve this reader's guarded boundary.
             const char* shapeName = nullptr;
             std::array<char, sizeof(loose_molotov_visual_policy::kVisualShapeName)> name{};
             if (!native_memory::tryReadField(triShape, offsetof(RE::NiObjectNET, name), shapeName))
@@ -338,9 +336,6 @@ namespace rock
         return skinInst != nullptr;
     }
 
-    // Select work from visible, valid triangles before skinning. Every admitted
-    // vertex still uses the same full blend; hidden or unreferenced data cannot
-
     int extractTrianglesFromSkinnedTriShape(RE::BSTriShape* triShape, std::vector<TriangleData>& outTriangles,
         std::vector<GrabSurfaceTriangleData>* outSurfaceTriangles, bool allowPositionOnlySkinnedSurface,
         std::vector<TriangleData>* outLocalTriangles, std::vector<TriangleData>* outPositionTriangles)
@@ -459,7 +454,6 @@ namespace rock
             return 0;
         }
 
-        // Verify the live image before using the corrected native skin layout.
         if (!nativeSkinLayoutVerified())
             return 0;
 
@@ -623,8 +617,6 @@ namespace rock
             worldVertexValid[vi] = 1;
         }
 
-        // Surface extraction shares the influence table with this shape's
-        // triangles instead of copying three vertices' worth into each.
         std::shared_ptr<GrabSurfaceSkin> surfaceSkin;
         if (outSurfaceTriangles) {
             surfaceSkin = std::make_shared<GrabSurfaceSkin>();
@@ -734,8 +726,6 @@ namespace rock
                 }
             }
 
-            // Only a skinned surface read drops triangles; the other kinds give
-            // the position reader the same triangles they appended.
             if (outPositionTriangles && !skinned) {
                 outPositionTriangles->insert(outPositionTriangles->end(),
                     outTriangles.begin() + static_cast<std::ptrdiff_t>(before), outTriangles.end());
@@ -773,12 +763,6 @@ namespace rock
                 return;
             }
 
-            /*
-             * Some loaded objects expose render geometry through the engine geometry
-             * visitor even when the selected root node itself is culled or otherwise
-             * not useful to the hand-rolled NiNode walk. Keep this as a zero-triangle
-             * recovery path so strict grab still requires real render geometry.
-             */
             RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* geometry) -> RE::BSVisit::BSVisitControl {
                 if (!geometry) {
                     return RE::BSVisit::BSVisitControl::kContinue;

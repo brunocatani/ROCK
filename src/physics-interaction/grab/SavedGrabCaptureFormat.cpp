@@ -178,8 +178,6 @@ namespace rock::saved_grab_capture
         if (file.capture.present) {
             document["capture"] = handToJson(file.capture);
         }
-        // Two-space indent: captures are large but must stay diffable and
-        // readable when a single object's ground truth is inspected by hand.
         return document.dump(2);
     }
 }

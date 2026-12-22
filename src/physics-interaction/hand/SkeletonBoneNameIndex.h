@@ -8,8 +8,6 @@
 
 namespace rock
 {
-    // Main-thread topology cache. Only indices and an opaque reader identity
-    // survive a bind; live transforms always come from the supplied snapshot.
     class SkeletonBoneNameIndex
     {
     public:
@@ -28,7 +26,6 @@ namespace rock
             }
         };
 
-        // The returned view is borrowed for this operation, until the next bind.
         [[nodiscard]] View bind(const DirectSkeletonBoneSnapshot& snapshot)
         {
             if (!snapshot.valid) {
@@ -43,7 +40,6 @@ namespace rock
                 std::sort(_indices.begin(), _indices.end(), [&](std::size_t a, std::size_t b) {
                     const auto& aName = snapshot.bones[a].name;
                     const auto& bName = snapshot.bones[b].name;
-                    // The previous emplace-based map kept the first duplicate.
                     return aName == bName ? a < b : aName < bName;
                 });
                 _owner = snapshot.topologyOwner;

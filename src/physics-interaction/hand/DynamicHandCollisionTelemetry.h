@@ -1,16 +1,5 @@
 #pragma once
 
-/*
- * Internal dynamic-hand collision telemetry contract. This is deliberately
- * separate from the modular public provider records: public readbacks copy
- * the stable, engine-agnostic subset without exposing
- * runtime objects, pointers, or thread-owned state.
- *
- * The runtime publishes one fixed-capacity snapshot per main frame. All vector
- * names state their coordinate space and all distances/speeds state their
- * units. Proxy body IDs are transient diagnostics, never ownership handles.
- */
-
 #include "physics-interaction/hand/DynamicHandTwinTargets.h"
 #include "physics-interaction/hand/HandColliderTypes.h"
 
@@ -144,14 +133,11 @@ namespace rock::dynamic_hand_collision_telemetry
         std::uint32_t bodyId{ kInvalidBodyId };
         RE::NiPoint3 requestedTargetWorldGame{};
         RE::NiPoint3 liveBodyWorldGame{};
-        // live - requested while in contact: the blocked depth.
         RE::NiPoint3 contactDeviationWorldGame{};
         float contactDeviationGameUnits = 0.0f;
         bool bodyCreated = false;
         bool physicsSampleValid = false;
         bool contactActive = false;
-        // Static-world and car contact only. Hand and equipped-weapon contact
-        // must not drive the anatomical surface-finger response.
         bool worldContactActive = false;
     };
 

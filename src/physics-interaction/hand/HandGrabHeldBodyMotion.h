@@ -1,5 +1,3 @@
-// Velocity and mass of held bodies: writing a held body's velocity, reading the
-// mass of a held body set, and classifying what a held body touched.
 #pragma once
 
 #include "physics-interaction/hand/HandGrabInternal.h"
@@ -114,14 +112,6 @@ namespace rock::hand_grab_internal
     inline HeldBodyMassSummary readHeldBodyMassSummary(RE::hknpWorld* world, RE::hknpBodyId primaryBodyId,
         const std::vector<std::uint32_t>& heldBodyIds, bool includeConnectedBodies = true)
     {
-        /*
-             * Dynamic grab owns one held object even when FO4VR exposes that
-             * object as several hknp bodies. Lifecycle, inertia normalization,
-             * release velocity, and nearby damping already operate on the whole
-             * accepted body set. The motor mass budget must use the same object
-             * scope, with unique-motion dedupe, so multipart loose weapons are
-             * not budgeted from whichever child body happened to be selected.
-             */
         HeldBodyMassSummary summary{};
         summary.primaryMass = readBodyMass(world, primaryBodyId);
         if (!world) {

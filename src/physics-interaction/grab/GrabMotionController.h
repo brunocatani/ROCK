@@ -9,13 +9,6 @@
 
 namespace rock::grab_motion_controller
 {
-    /*
-     * ROCK's grabbed-object feel comes from a motor controller, not from a
-     * single static force value. The verified FO4VR hknp constraint remains the
-     * owner, but motor targets are computed in one pure helper so stronger follow
-     * behavior, collision softening, mass caps, and startup fade all use the same
-     * rules before any low-level Havok fields are written.
-     */
     struct MotorInput
     {
         bool heldBodyColliding = false;
@@ -26,13 +19,9 @@ namespace rock::grab_motion_controller
         float currentLinearTau = 0.1f;
         float currentAngularTau = 0.03f;
         float tauLerpSpeed = 0.5f;
-        // Measured game-frame delta; zero (no tau advance) until measured.
         float deltaTime = 0.0f;
-        // Measured physics substep delta; zero means unknown rate and yields
-        // no measured rate.
         float physicsDeltaSeconds = 0.0f;
 
-        // Contact effort caps; free motion uses mass and inertia below.
         float baseMaxForce = 2000.0f;
         float authorityForceScale = 1.0f;
         float angularForceMultiplier = 1.0f;
@@ -58,7 +47,6 @@ namespace rock::grab_motion_controller
         float linearMaxForce = 0.0f;
         float angularMaxForce = 0.0f;
         float fadeFactor = 1.0f;
-        // Zero until a measured physics delta produced a rate.
         float physicsHz = 0.0f;
     };
 
@@ -85,8 +73,6 @@ namespace rock::grab_motion_controller
             return target;
         }
 
-        // An unmeasured frame advances no time: hold instead of stepping by a
-        // fabricated nominal rate.
         const float dt = safePositive(deltaTime, 0.0f);
         if (dt <= 0.0f) {
             return current;
@@ -129,9 +115,6 @@ namespace rock::grab_motion_controller
         return (std::max)(sanitizedMass, sanitizedFloor);
     }
 
-    // Returns the measured physics rate, or zero when the delta is
-    // unmeasured. Zero means "unknown" honestly; force scaling treats it as
-    // the neutral calibration point.
     inline float computePhysicsHz(float physicsDeltaSeconds)
     {
         const float sanitizedDelta = safePositive(physicsDeltaSeconds, 0.0f);
@@ -146,11 +129,6 @@ namespace rock::grab_motion_controller
     inline float computeLongObjectAngularSpeedScale(bool enabled, float leverGameUnits, float referenceLeverGameUnits,
         float minScale)
     {
-        /*
-         * Long-object release handling should reduce angular throw velocity,
-         * not move the grip. Held rotation is owned by the constraint motor;
-         * this scale only limits release angular velocity after the grab ends.
-         */
         if (!enabled) {
             return 1.0f;
         }
@@ -164,10 +142,6 @@ namespace rock::grab_motion_controller
         return std::clamp(reference / lever, floor, 1.0f);
     }
 
-    /*
-     * Held motors read one fact: whether the held object is pressed into
-     * something. Release keeps a lower spin cap for that case.
-     */
     struct HeldAuthorityState
     {
         bool softenForContact = false;
@@ -230,9 +204,6 @@ namespace rock::grab_motion_controller
             decision.reason = "missingPivotTracking";
             return decision;
         }
-        // An equipped-to-loose transfer continues a held grip. Its authored
-        // hand relation is already valid while the new physics seat converges;
-        // new-grab contact/settling gates must not release that rendered hand.
         if (input.transferredAuthoredGrip) {
             decision.apply = true;
             decision.reason = "transferredAuthoredGripAccepted";
@@ -276,8 +247,6 @@ namespace rock::grab_motion_controller
         const float baseAngularTau = safePositive(input.baseAngularTau, baseLinearTau);
         const float collisionTau = safePositive(input.collisionTau, baseLinearTau);
 
-        // Native tau multiplies recovery demand: higher tau is stronger.
-        // Contact retains its existing softened response and finite force cap.
         const float linearTauTarget = heldAuthority.softenForContact ? collisionTau : baseLinearTau;
         const float angularTauTarget = heldAuthority.softenForContact ? collisionTau : baseAngularTau;
         out.linearTau = advanceToward(input.currentLinearTau, linearTauTarget, input.tauLerpSpeed, input.deltaTime);
@@ -296,11 +265,6 @@ namespace rock::grab_motion_controller
             out.angularMaxForce = out.linearMaxForce * angularForceMultiplier;
         } else {
             const float freeLinear = motorMass * input.freeLinearAcceleration;
-            // A shared angular motor needs a bound valid for every orientation.
-            // max principal inertia bounds n^T I n. The lever term allows the
-            // angular row to oppose r x F from all three linear rows. These are
-            // CAPACITIES only: the native coupled solver still computes effort.
-            // No parallel-axis torque or feed-forward impulse is applied twice.
             const float freeAngular = input.maximumInertia * input.freeAngularAcceleration +
                 input.gripRadiusHavok * 1.732050808f * freeLinear;
             out.linearMaxForce = freeLinear * out.fadeFactor * authorityForceScale;

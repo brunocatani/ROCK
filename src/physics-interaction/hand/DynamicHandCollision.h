@@ -36,30 +36,6 @@ namespace rock
     struct PhysicsFrameContext;
     struct HandFrameInput;
 
-    /*
-     * Dynamic world collision uses one palm-rooted animated compound per hand.
-     * Its 17 semantic children are the palm, all 15 finger segments, and one
-     * merged ForeArm1->Hand proxy. The current ROCK/FRIK presentation contract
-     * remains unchanged: the compound supplies per-child position deviations,
-     * and the normal game-frame path publishes the existing combined position
-     * correction. No additional FRIK phase or transform convention exists.
-     * Finger-segment residuals independently drive bounded anatomical flexion
-     * or extension, choosing the direction that best moves all contacted
-     * phalanxes toward their solver-safe positions. During ordinary tracking
-     * authority is strictly one-directional
-     * (wand/skeleton targets -> twins -> render): twin targets come from the
-     * same HandBoneColliderSet/BodyBoneColliderSet role-frame publications the
-     * keyframed colliders are driven with. A fixed-surface latch captures one
-     * solved-pose readback, then drives both twins and rendering from immutable
-     * target-local relationships so no render-to-physics feedback loop exists.
-     * The twins provide solver response against world surfaces, dedicated car
-     * rows, peer dynamic colliders, and optionally native NPC layer 33.
-     * NPC contacts do not enter the separate palm/fingertip surface-grab channel.
-     *
-     * Threading: updateFrame runs on the main game thread; the drive flush runs
-     * on the physics step thread and publishes fixed per-body telemetry through
-     * atomics that updateFrame consumes one substep later (~1/270 s).
-     */
     class DynamicHandCollisionRuntime
     {
     public:
@@ -80,25 +56,11 @@ namespace rock
         void flushPendingPhysicsDrive(RE::hknpWorld* world, const havok_physics_timing::PhysicsTimingSample& timing);
         void finalizePose(const PhysicsFrameContext& frame, const Hand& rightHand, const Hand& leftHand,
             const BodyBoneColliderSet& bodyBoneColliders);
-        /*
-         * Post-solve deviation sampling (physics step thread, after-solve
-         * phase). Two-stage measurement against the SAME substep's targets:
-         * the residual vs the COMMANDED (velocity-limited) target detects
-         * contact — an unobstructed hard-keyframe drive lands exactly on it,
-         * so tracking motion (hand, locomotion, room scale) produces exactly
-         * zero — and only in contact is the render deviation published,
-         * measured vs the REQUESTED (pre-limit) target so it equals the true
-         * blocked depth. Sampling pre-collide leaks one substep of tracking
-         * lag (sessions 1-2 twitch/drag); rendering the commanded residual
-         * saturates at the dt-dependent limiter distance (sessions 3-5
-         * milli-punch pulsing).
-         */
+        // Physics thread (after-solve): detects contact against commanded target, publishes depth against pre-limit target.
         void samplePostSolveDeviations(RE::hknpWorld* world, const havok_physics_timing::PhysicsTimingSample& timing);
         void retireAll(void* bhkWorld);
         void refreshCollisionFilters(RE::hknpWorld* world);
         void reset();
-        // Main-thread snapshot/event access. Future provider adapters must copy
-        // from here on the main thread rather than retain runtime-owned state.
         [[nodiscard]] bool getTelemetrySnapshot(dynamic_hand_collision_telemetry::Snapshot& outSnapshot) const;
 
         [[nodiscard]] bool isTransitionCollisionSuppressedAtomic() const
@@ -106,7 +68,6 @@ namespace rock
             return _transitionCollisionSuppressedAtomic.load(std::memory_order_acquire);
         }
 
-        // The hand's dynamic compound body, or the invalid body ID.
         [[nodiscard]] std::uint32_t proxyBodyIdAtomic(bool isLeft) const
         {
             return _hands[isLeft ? 1 : 0].bodies[0].bodyIdAtomic.load(std::memory_order_acquire);
@@ -161,11 +122,6 @@ namespace rock
             api::PowerArmorPoint animatedPoint{};
         };
 
-        /*
-         * Fixed-surface ownership does not constrain or mutate the target.
-         * Instead the hand and all live dynamic twins retain their transforms
-         * relative to that target until TouchGrabRuntime ends the latch.
-         */
         [[nodiscard]] bool beginSurfaceLatch(const dynamic_hand_surface_contact_state::ContactSource& source,
             std::uint32_t targetBodyId, RE::hknpWorld* world, const SurfaceLatchPresentation* presentation = nullptr,
             SurfaceLatchFailure* outFailure = nullptr);
@@ -174,10 +130,6 @@ namespace rock
         [[nodiscard]] bool isSurfaceLatchMeshAuthoritative(bool isLeft) const noexcept;
         [[nodiscard]] bool getLastPresentedHandWorld(bool isLeft, RE::NiTransform& outHandWorld) const noexcept;
 
-        /*
-         * Debug-overlay accessor; main thread only (creation/retire happen on
-         * the same thread as the overlay publish).
-         */
         [[nodiscard]] RE::hknpBodyId proxyBodyIdForDebug(bool isLeft, std::size_t bodyIndex) const
         {
             if (bodyIndex != 0) {
@@ -187,13 +139,7 @@ namespace rock
             return slot.created ? slot.body.getBodyId() : RE::hknpBodyId{ 0x7FFF'FFFF };
         }
 
-        // Main-thread debug publication only. Returns the current compound-root
-        // target queued for the next generated-body physics callback.
-
     private:
-        // Per-child post-solve result published by the physics step thread:
-        // the requested (pre-limit) target and the live body position, whose
-        // difference is the blocked depth while in contact.
         struct PhysicsTelemetrySample
         {
             RE::NiPoint3 requestedTargetWorldGame{};
@@ -203,11 +149,7 @@ namespace rock
             bool worldContactActive = false;
         };
 
-        /*
-         * Physics writes and the main thread reads these fields. Components
-         * stay atomic to avoid a C++ data race; the odd/even sequence is a
-         * bounded seqlock that prevents accepting a mixed-substep sample.
-         */
+        // Odd/even sequence seqlock written by physics thread, read by main thread.
         struct AtomicPhysicsTelemetry
         {
             std::atomic<std::uint64_t> sequence{ 0 };
@@ -232,35 +174,14 @@ namespace rock
             std::uint64_t createdGeometryGeneration = 0;
             bool created = false;
             std::atomic<std::uint32_t> bodyIdAtomic{ hand_semantic_contact_state::kInvalidBodyId };
-            /*
-             * Physics-thread-only handshake between the pre-collide drive and
-             * the after-solve deviation sample of the same substep. Contact
-             * comes from solver callbacks; the REQUESTED (pre-limit wand intent)
-             * target measures how deep the blocked intent is. The commanded
-             * (velocity-limited) residual would saturate at
-             * maxLinearVelocity * driveDt and pulse with framerate changes.
-             */
             bool droveThisSubstep = false;
             RE::NiTransform requestedTargetWorld{};
-            // Physics-thread copy of the last post-solve CONTACT deviation
-            // (zero while tracking freely); feeds the next substep's contact
-            // press cap (drive must lean on an established contact, not slam
-            // the full deficit into it). The hysteresis flag keeps a grazing
-            // contact from flapping around the enter threshold.
             RE::NiPoint3 lastPostSolveDeviationGame{};
             bool lastPostSolveDeviationValid = false;
             RE::NiPoint3 droveTargetVelocityGameUnitsPerSecond{};
             bool droveTargetVelocityValid = false;
             bool droveRecoveryTeleport = false;
-            /*
-             * Divergence must PERSIST before a recovery teleport fires
-             * (physics thread only). Without the dwell, a hand fighting a wall
-             * near the divergence threshold limit-cycles: teleport into the
-             * geometry, solver ejection, divergence again — the harsh
-             * position-reset stutter of the third in-game session. The dwell
-             * resets after each teleport, so it doubles as the re-fire
-             * cooldown.
-            */
+            // Dwell prevents wall-fighting limit cycles (teleport -> ejection -> re-teleport).
             float divergenceDwellSeconds = 0.0f;
             std::atomic<bool> teleportedAtomic{ false };
             std::atomic<bool> rebuildRequestedAtomic{ false };
@@ -320,18 +241,11 @@ namespace rock
             std::uint64_t compoundGeometryGeneration = 0;
             RE::NiPoint3 appliedDeviation{};
             bool visualActive = false;
-            // Lines emitted for the current contact episode (debug trace).
-            std::uint64_t poseFrame = 0; // Early decision awaiting final articulation.
+            std::uint64_t poseFrame = 0;
             RE::NiTransform lastPresentedHandWorld{};
             bool lastPresentedHandWorldValid = false;
             SurfaceLatch surfaceLatch{};
             SurfaceFingerResponse surfaceFingerResponse{};
-            /*
-             * Post-teleport visual recovery: while this window is open the
-             * render-side filter uses a slow eased glide instead of the snappy
-             * contact smoothing, so a divergence recovery reads as the hand
-             * smoothly rejoining the controller instead of a position snap.
-             */
             float teleportRecoverySecondsRemaining = 0.0f;
             bool physicsContactActive = false;
             std::atomic<std::uint64_t> contactEntrySequenceAtomic{ 0 };

@@ -9,28 +9,8 @@
 #include <cstddef>
 #include <limits>
 
-/*
- * Pinch pocket decision for a close grab. A close grab of an object that sits
- * between the thumb and the index finger is a pinch: the object stays where
- * the fingers found it and the pinch point is the hold's authority, whatever
- * the object's size. "Between" is measured on the mesh: the object's span
- * along the live thumb-index axis, through the surface the pocket faces, has
- * to be more than nothing and fit the live gap (plus the pads' own radii,
- * since the pads may already press into it). A plant stem, a handle or a
- * plate rim between the fingers passes; a face the hand lies on does not,
- * since along the axis the mesh runs far wider than the gap. An earlier
- * whole-object volume limit made the pinch depend on the object instead of
- * on where the fingers were, so a plant was seated into the palm.
- *
- * The pinch pose (solveClosure) opens thumb and index until the gap between
- * their tips equals the object's thickness at the pinch point, anywhere from
- * closed to fully open. thumbIndexMaxOpenValue is the fixed opposition pose of
- * weapon support grips only; it no longer caps the pinch.
- */
 namespace rock::grab_pinch_pocket_policy
 {
-    // Two pad collider radii plus a little: how much wider than the live
-    // thumb-index gap an object may span and still count as between the pads.
     inline constexpr float kPinchSpanAllowanceGameUnits = 1.5f;
     inline constexpr float kDefaultMaxPocketDistanceGameUnits = 8.0f;
     inline constexpr float kDefaultMinFingerGapGameUnits = 1.0f;
@@ -79,7 +59,6 @@ namespace rock::grab_pinch_pocket_policy
         bool multipleAcceptedBodies = false;
         float thumbIndexGapGameUnits = 0.0f;
         float pocketToSurfaceDistanceGameUnits = std::numeric_limits<float>::infinity();
-        // Mesh span along the live thumb-index axis through the pinch surface.
         float pinchSpanGameUnits = std::numeric_limits<float>::infinity();
     };
 
@@ -136,8 +115,7 @@ namespace rock::grab_pinch_pocket_policy
         bool valid = false;
     };
 
-    // The generated finger hull ends at half-length, with only the Havok
-    // convex skin extending along its axis. Its radial size is not a tip cap.
+    // Generated finger hull ends at half-length + convex skin; radius is not a tip cap.
     [[nodiscard]] inline bool colliderTipEndpoint(const RE::NiPoint3& center, const RE::NiPoint3& axis, float length,
         float convexRadius, RE::NiPoint3& endpoint)
     {
@@ -194,9 +172,6 @@ namespace rock::grab_pinch_pocket_policy
         metrics.minExtentGameUnits = extents[0];
         metrics.middleExtentGameUnits = extents[1];
         metrics.maxExtentGameUnits = extents[2];
-        // Object-local enclosing bounds include every captured mesh part.
-        // This is deliberately a bounding-volume estimate: open and hollow
-        // render meshes do not provide a dependable signed solid volume.
         metrics.boundsVolumeCubicGameUnits =
             static_cast<float>(static_cast<double>(extents[0]) * extents[1] * extents[2]);
         metrics.valid = std::isfinite(metrics.minExtentGameUnits) && std::isfinite(metrics.middleExtentGameUnits) &&
@@ -357,9 +332,6 @@ namespace rock::grab_pinch_pocket_policy
         bool valid = false;
     };
 
-    // Capture-time work only. Sample the provider's actual joint poses, then
-    // refine the first gap/thickness crossing. Never feed a rendered hand
-    // already following the object back into its held constraint target.
     template <class Evaluate>
     [[nodiscard]] ClosureSolution solveClosure(float minimumOpening, float maximumOpening, Evaluate evaluate)
     {

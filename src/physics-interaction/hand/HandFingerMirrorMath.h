@@ -6,20 +6,7 @@
 
 namespace rock::hand_finger_mirror_math
 {
-    /*
-     * Exact mirror of one finger-bone local transform between the two
-     * hands. The active skeleton.nif places every left arm, hand, and
-     * finger bone as the Z-reflection of its right counterpart in the
-     * parent frame (exact to five decimals), so a pose authored on one
-     * hand transfers to the other by conjugating each local with
-     * diag(1,1,-1): the rotation entries with exactly one Z index change
-     * sign and the local Z translation negates. The reflection is diagonal,
-     * so the map is convention-free and an involution; it applies to either
-     * hand. It replaces hFRIK's flex/splay projection, which re-synthesised
-     * the pose along a generic open-to-closed curl and lost every off-arc
-     * rotation: on a handguard wrap that was 40-60 degrees per proximal
-     * joint and visibly spread the fingers.
-     */
+    // Skeleton mirrors left/right finger locals by Z-reflection diag(1,1,-1).
     template <class Transform>
     [[nodiscard]] inline Transform mirrorFingerLocalAcrossHands(const Transform& local)
     {
@@ -46,12 +33,6 @@ namespace rock::hand_finger_mirror_math
             std::isfinite(local.translate.z) && std::isfinite(local.scale) && std::abs(local.scale) > 0.0001f;
     }
 
-    /*
-     * Mirrors a complete finger pose bone by bone. Bone order is per finger
-     * and joint, identical on both hands, so the enabled mask carries over
-     * unchanged. Fails closed on a size mismatch or a non-finite source
-     * local and clears the target.
-     */
     template <class Transform>
     [[nodiscard]] inline bool mirrorFingerLocalsAcrossHands(std::span<const Transform> source,
         std::span<Transform> target)

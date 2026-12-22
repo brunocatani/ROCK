@@ -118,8 +118,6 @@ namespace rock
         const SkeletonBoneCaptureSpace space, DirectSkeletonBoneSnapshot& outSnapshot,
         const SkeletonBoneCapturePayload payload)
     {
-        // Reuse copied storage, but replace every transform and validity bit.
-        // Controller transport below always starts from this capture's array.
         outSnapshot.valid = false;
         mode = skeleton_bone_debug_math::sanitizeDebugSkeletonBoneMode(static_cast<int>(mode));
         source = skeleton_bone_debug_math::sanitizeDebugSkeletonBoneSource(static_cast<int>(source));
@@ -297,7 +295,6 @@ namespace rock
         std::size_t capturedCount = 0;
 
         for (const auto& cached : _cachedBones) {
-            // Keep full arm topology for presentation; only narrow this copied output.
             if (handRootsOnly && (cached.name != "RArm_Hand" && cached.name != "LArm_Hand"))
                 continue;
             if (handRootsOnly &&
@@ -319,8 +316,6 @@ namespace rock
             entry.included = cached.included;
             entry.nodeWorld = {};
             entry.nodeWorldValid = false;
-            // refNode is an engine scene pointer the tree owns; a guarded copy
-            // keeps a torn tree from faulting the frame.
             if (handRootsOnly) {
                 if (const RE::NiNode* refNode = tree->transforms[cached.treeIndex].refNode) {
                     entry.nodeWorldValid = native_memory::tryReadValue(&refNode->world, entry.nodeWorld);

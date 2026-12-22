@@ -1,20 +1,11 @@
 #pragma once
 
-/*
- * All semantic children belong to one hand compound. Their solver deviations
- * already measure its displacement from controller intent, including forearm
- * contacts. Applying an additional IK leverage gain overcorrects the hand and
- * makes it move away from a surface as the controller presses farther into it.
- */
-
 #include <array>
 #include <cmath>
 #include <cstddef>
 
 namespace rock::dynamic_hand_collision_kinematics
 {
-    // Preserve the existing bounded half-space projection: contacts sharing a
-    // surface collapse to one correction; contacts around a corner compose.
     template <class Vector, std::size_t SlotCount>
     [[nodiscard]] inline Vector combineTwinDeviations(const std::array<Vector, SlotCount>& deviations,
         const std::array<bool, SlotCount>& deviationValid) noexcept

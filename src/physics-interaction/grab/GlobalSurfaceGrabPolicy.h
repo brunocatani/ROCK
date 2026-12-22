@@ -32,21 +32,12 @@ namespace rock::global_surface_grab_policy
         return wildcardTarget && closeObjectCandidate;
     }
 
-    /*
-     * A built-in FixedAnchor only follows the target body's live transform; it
-     * never changes motion properties, velocities, activation, or constraints
-     * on that body. That makes noncanonical Havok motion-property handles safe
-     * for this one path. Provider mechanisms still require a classified motion
-     * type because their creation and restoration mutate target state.
-     */
     [[nodiscard]] inline constexpr bool canFollowUnclassifiedMotion(const bool globalSurfaceFallback,
         const bool fixedAnchor) noexcept
     {
         return globalSurfaceFallback && fixedAnchor;
     }
 
-    // Either hand may leave a shared target and grab a different body while
-    // its peer retains the original. Target identity therefore belongs to the body.
     [[nodiscard]] inline constexpr std::uint64_t targetIdForBody(const std::uint32_t bodyId) noexcept
     {
         return kTargetIdPrefix | bodyId;
@@ -57,7 +48,6 @@ namespace rock::global_surface_grab_policy
         return released || (!held && !commandOwned);
     }
 
-    // The rows shouldUseFallback admits: dynamic-hand surface contacts.
     [[nodiscard]] inline constexpr std::uint64_t allowedLayerMask() noexcept
     {
         std::uint64_t mask = 0;

@@ -17,11 +17,6 @@ namespace rock::touch_grab_join_policy
         return (target.flags & flag(value)) != 0;
     }
 
-    /*
-     * Separate per-hand wildcard descriptors preserve independent-body grabs.
-     * They may share an already active FixedAnchor body only when both opt into
-     * two-hand ownership and their non-hand runtime contracts are identical.
-     */
     [[nodiscard]] inline constexpr bool canJoinSameBody(const std::uint64_t activeOwnerToken,
         const std::uint64_t activeScopeToken, const ::rock::api::touch::TouchGrabTarget& activeTarget,
         const std::uint64_t candidateOwnerToken, const std::uint64_t candidateScopeToken,

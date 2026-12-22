@@ -20,13 +20,7 @@ namespace rock
 {
     namespace detail
     {
-        /*
-         * This is a deliberately narrow local mirror of the FO4VR
-         * VatsEffectTarget allocation contract. CommonLibF4VR does not expose
-         * the class, but Ghidra verifies a 0xA8 object with BSIntrusiveRefCounted
-         * at offset 0, constructed by REL::ID(820921), destroyed by REL::ID(1073050),
-         * and retained/released by VatsEffectControl's target array.
-         */
+        // Mirror of FO4VR VatsEffectTarget (0xA8, BSIntrusiveRefCounted at +0; ctor 820921, dtor 1073050).
         struct VatsEffectTarget : RE::BSIntrusiveRefCounted
         {
             VatsEffectTarget() = default;
@@ -202,7 +196,6 @@ namespace rock
             using set_override_t = void (*)(float, float, float);
             static REL::Relocation<set_override_t> setOverrideColor{ REL::ID(403512) };
 
-            // FO4VR stores the VATS target override as native-global shader state; ROCK must restore or yield it explicitly.
             if (!s_hasSavedNativeVatsOverride) {
                 s_savedNativeVatsOverride = readNativeVatsOverrideState();
                 if (!s_savedNativeVatsOverride.valid) {
@@ -367,7 +360,6 @@ namespace rock
 
     bool VatsSelectionHighlight::stashAvailable() noexcept
     {
-        // Storage highlights share the effect with a stash candidate.
         if (s_activeRockVatsTargets - s_worldTargets != s_stashTargets)
             return false;
         const auto native = readNativeVatsOverrideState();
@@ -474,8 +466,6 @@ namespace rock
                 TargetSmartPointer owned(target);
                 removeTarget(owned);
             }
-            // An external color owner may have taken over while our target
-            // was active. Remove only our target without disabling its effect.
             if (!stash || stashAvailable())
                 disableVatsEffectControl(!stash);
             restoreRockGrabHighlightOverride();

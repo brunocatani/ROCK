@@ -2,16 +2,8 @@
 
 #include "physics-interaction/VectorMath.h"
 
-/*
- * Physics collision identifies the object and body; the rendered mesh supplies
- * the grabbed point when one is found, and the collision point is the fallback.
- */
-
 namespace rock::grab_contact_source_policy
 {
-    // A weapon may have one native collision owner and several visual sibling
-    // branches. Prove both branches belong to that reference without crossing
-    // another collision owner. No node is retained beyond this acquisition.
     template <class Node>
     [[nodiscard]] bool isSingleBodyOwnerlessVisualBranch(const Node* root, const Node* bodyOwner,
         const Node* visualNode)

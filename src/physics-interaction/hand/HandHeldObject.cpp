@@ -1,8 +1,3 @@
-// The held object each frame: controller and object motion samples for the
-// release throw, the held body set and scope, provider held-object targets,
-// coordination of an object held by both hands, the drive and visual
-// presentation (updateHeldObject), acquisition and the hand's visual return
-// after a grab.
 #include "physics-interaction/hand/HandGrabInternal.h"
 #include "physics-interaction/hand/HandGrabFingerPoseApply.h"
 #include "physics-interaction/hand/HandGrabHeldBodyFlags.h"
@@ -76,9 +71,6 @@ namespace rock
             return;
         }
 
-        // A submitted IK target is not necessarily the rendered wrist (reach,
-        // final arm solve and locomotion can move it). Release from what was
-        // actually shown, before discarding the held-object authority.
         auto start = _lastPublishedGrabVisualHandTransform;
         RE::NiTransform presented{};
         const bool hasPresentedStart = weaponReturn &&
@@ -183,12 +175,6 @@ namespace rock
         const RE::NiPoint3 currentHandPositionHavok = gamePointToHavokPoint(handWorldTransform.translate);
         _lastHeldHandPositionHavok = currentHandPositionHavok;
 
-        // The hand's world motion is the arm's motion in player space plus the
-        // player's locomotion. A throw scales only the arm; the released object
-        // carries locomotion at exactly the player's speed. The previous hand
-        // pose is re-based into this frame's room, so the difference is the
-        // arm alone; the room's turning (snap or smooth) is neither and is not
-        // passed to the object.
         const auto& playerSpace = runtime_state::currentFrame().playerSpace;
         const bool samePlayerSpace = playerSpace.valid && _previousHeld.roomSource == playerSpace.source;
         if (_previousHeld.valid && samePlayerSpace && usableDeltaTime) {
@@ -210,8 +196,6 @@ namespace rock
                 locomotionVelocityHavok);
         }
 
-        // Without player space there is no frame to measure the arm in; the
-        // next sample with one starts a new pair.
         _previousHeld.rawHandWorld = handWorldTransform;
         _previousHeld.roomWorld = playerSpace.world;
         _previousHeld.roomSource = playerSpace.valid ? playerSpace.source : nullptr;
@@ -251,7 +235,6 @@ namespace rock
     void Hand::captureCarriedWeaponMotion(const RE::NiTransform& handWorldTransform,
         const game_frame_timing_policy::GameFrameTiming& timing)
     {
-        // A held object's update owns the history while the hand holds one.
         if (!isHolding())
             recordHeldControllerMotionSample(handWorldTransform, timing);
     }
@@ -297,10 +280,7 @@ namespace rock
 
         _heldBodyIdsSequence.fetch_add(1, std::memory_order_release);
 
-        // An actor's held limb, living or dead, lags the hand: his motors or the
-        // rest of his body pull on it. Presenting his ragdoll would draw every
-        // body shifted by the hand's lead over the held limb, so his hands,
-        // feet and head shook with a shaken limb. His nodes stay with his own bodies.
+        // Actor ragdolls lag the hand; shifting their nodes to the hand shakes the whole skeleton.
         if (_savedObjectState.actorBodies) {
             held_scene_presentation::clearHeldBodies(_isLeft);
             return;
@@ -367,8 +347,6 @@ namespace rock
         if (!changed)
             return true;
 
-        // Native topology changes are rare. Allocation and lease reconciliation
-        // occur only on this transition; unchanged frames read bounded arrays.
         std::vector<std::uint32_t> removed, added;
         for (const auto id : _heldBodyIds)
             if (!component.contains(id))
@@ -382,7 +360,7 @@ namespace rock
             _savedObjectState.targetKind, heldBodyFlagLeaseOwner(this), true);
         const auto acquired = acquireHeldObjectBodyFlagLeases(world, INVALID_BODY_ID, added,
             _savedObjectState.targetKind, heldBodyFlagLeaseOwner(this));
-        // Include newly acquired leases even on failure so normal release owns all cleanup.
+        // Keep newly acquired leases even on failure so release cleans them up.
         std::erase_if(_heldBodyIds, [&](auto id) { return !component.contains(id); });
         _heldBodyIds.insert(_heldBodyIds.end(), added.begin(), added.end());
         publishHeldBodyScope(world);
@@ -400,9 +378,6 @@ namespace rock
     std::size_t Hand::moveBodySetRigidly(RE::hknpWorld* world, std::uint32_t primaryBodyId,
         const std::vector<std::uint32_t>& bodyIds, const RE::NiTransform& worldDelta)
     {
-        // One rigid move for the whole set, written once per motion (bodies
-        // sharing a motion move with it), with velocity cleared. Every body is
-        // resolved and every target validated before the first write.
         if (!world || !isInvertiblePositiveScaleTransform(worldDelta))
             return 0;
         std::array<std::uint32_t, MAX_HELD_BODIES> motions{};
@@ -443,9 +418,6 @@ namespace rock
     bool Hand::placeHeldBodiesOnHandTarget(RE::hknpWorld* world, const RE::NiTransform& primaryBodyWorld,
         const RE::NiTransform& targetBodyWorld, float gripErrorGameUnits)
     {
-        // A mechanically anchored set cannot reach the palm, and an incomplete
-        // scan does not know every body that would have to move with it.
-        // A living actor's body follows its animation; it is never moved onto the hand.
         if (!world || _savedObjectState.liveLimb ||
             _heldDriveDecision.mode == held_object_drive_policy::HeldBodySetDriveMode::FixedAttached ||
             _heldDriveDecision.mode == held_object_drive_policy::HeldBodySetDriveMode::IncompleteNativeScan) {
@@ -570,8 +542,6 @@ namespace rock
         const bool sameObject = isHolding() && peer && peerHandWorld && peer->isHolding() && getHeldRef() &&
             getHeldRef() == peer->getHeldRef();
         const bool sameBody = sameObject && _savedObjectState.bodyId.value == peer->_savedObjectState.bodyId.value;
-        // Detached pieces can retain the same actor ref without sharing a
-        // rigid root. Only two grips on the same ragdoll body may share a pivot.
         const bool sameAssembly = sameObject &&
             (sameBody ||
                 (!grab_target::requiresNativeBodyOwnership(_savedObjectState.targetKind) &&
@@ -583,16 +553,11 @@ namespace rock
             auto& frame = hand._grabFrame;
             if (frame.looseObjectSharedPeerTrace && frame.looseObjectSharedPeerTrace != peerTrace &&
                 frame.looseObjectSharedWithoutPivot) {
-                // The object was never turned by the pair, so there is no
-                // shared pose to keep: the remaining hand holds it the way it
-                // grabbed it.
                 frame.looseObjectSharedWithoutPivot = false;
                 frame.looseObjectSharedPeerTrace = 0;
                 ROCK_LOG_INFO(Hand, "{} hand close two-hand hold ended; holding as grabbed", hand.handName());
             }
             if (frame.looseObjectSharedPeerTrace && frame.looseObjectSharedPeerTrace != peerTrace) {
-                // A remaining firing grip returns to its solo aim. A support
-                // carry or prop retains its acquired orientation.
                 const bool preserveSharedPose = !hand.isHoldingFiringGrip();
                 frame.looseObjectSoloProxyCorrection = preserveSharedPose
                     ? frame.looseObjectSharedProxyCorrection
@@ -634,8 +599,6 @@ namespace rock
                 if (!readPresentedBody(*this, presentedBody))
                     return false;
                 if (!isHoldingFiringGrip()) {
-                    // When the firing hand leaves, keep the support carry as
-                    // displayed. Reattaching a firing grip will acquire it anew.
                     const auto carriedProxy = grab_frame_math::generatedProxyFromObjectWorld(presentedBody,
                         _grabFrame.proxyAuthorityBodyHandSpace);
                     auto physical = proxyWorld;
@@ -663,15 +626,11 @@ namespace rock
         if (!peer->resolveGrabAuthorityProxyFrame(world, peerProxy, peerSource,
                 GrabAuthorityProxyFramePolicy::PreferQueuedPalmTarget) ||
             !frik_hand_world_authority::filterHeldProxyWorld(peer->_isLeft, peerProxy)) {
-            // A peer palm frame missing for a frame is not release intent: this
-            // hand keeps its own target and the pair resumes when it returns.
             ROCK_LOG_SAMPLE_WARN(Hand, 1000, "Loose two-hand pivot missing peer palm source={}; holding own target",
                 peerSource);
             proxyWorld = correctedProxy(*this, proxyWorld);
             return isInvertiblePositiveScaleTransform(proxyWorld);
         }
-        // A firing seat owns the pivot. For two arbitrary mesh seats, keep
-        // the first grab as the pivot until that hand releases.
         const auto firingSeat = [](const Hand& hand) {
             return hand._grabFrame.syntheticLooseWeaponPrimaryAttach && !hand._grabFrame.authoredLooseWeaponSupportGrip;
         };
@@ -688,11 +647,6 @@ namespace rock
             weapon->weaponData.type == RE::WEAPON_TYPE::kGun;
         const auto primaryProxy = correctedProxy(primary, thisPrimary ? proxyWorld : peerProxy);
         const auto supportProxy = correctedProxy(support, thisPrimary ? peerProxy : proxyWorld);
-        // One driven body is its own common frame, including two seats on a
-        // jointed object's same part. Different rigid bodies use the assembly
-        // root; independent articulated parts keep their existing joint motion.
-        // Gunstock forward is weapon-root +Y, never the selected collision
-        // body's axes. Keep body-to-root registration even for a shared body.
         const auto primaryBodyLocal = sameBody && !gunstockAim
             ? transform_math::makeIdentityTransform<RE::NiTransform>()
             : primary._grabFrame.rootBodyLocal;
@@ -714,18 +668,6 @@ namespace rock
         const auto supportBase = transform_math::localPointToWorld(root, supportLocal);
         const float separation =
             vector_math::distance(transform_math::localPointToWorld(root, primaryLocal), supportBase);
-        /*
-         * The pivot aims the object along the line between the two hands. With
-         * the grip points closer together than the hands can be (two pinches
-         * on one cartridge are about a unit apart, the hands' own tremor is
-         * larger), that line swings with every tremor: the hands fought over
-         * the object, and the hand left holding it kept whatever angle the
-         * fight ended on. Such an object is not aimed: it stays as the first
-         * hand holds it, the second hand holds on to it, and when either lets
-         * go the other holds it the way it grabbed it. The grip points are
-         * fixed on the object, so a pair never changes kind while it lasts.
-         */
-        // A setting change applies to the next pair, never to one in progress.
         const bool pairInProgress = _grabFrame.looseObjectSharedPeerTrace == peer->_grabFrame.traceId;
         const bool withoutPivot = pairInProgress
             ? _grabFrame.looseObjectSharedWithoutPivot
@@ -745,14 +687,10 @@ namespace rock
             RE::NiTransform primaryWand{}, supportWand{};
             if (frik_hand_world_authority::tryGetHandlingWandWorld(primary._isLeft, primaryWand) &&
                 frik_hand_world_authority::tryGetHandlingWandWorld(support._isLeft, supportWand)) {
-                // Acquisition is already eased below. Solve the full stock
-                // endpoint here, exactly as equipped dynamic acquisition does.
                 solved = gunstock_mode::solveVirtualAim(solverInput, primaryWand, supportWand, {}, 1.0f,
                     g_rockConfig.gunstockCentering(), primary._isLeft);
             }
             if (!solved.solved) {
-                // Tracking loss is not release intent. Both constraints hold
-                // the current displayed assembly until a valid baseline returns.
                 RE::NiTransform presentedBody{};
                 if (!readPresentedBody(*this, presentedBody))
                     return false;
@@ -766,8 +704,6 @@ namespace rock
         } else if (!sharedFiringStation && !withoutPivot) {
             solved = solveTwoHandedWeaponTransformFrikPivot(solverInput);
         }
-        // Coincident seats cannot define an aim axis. Both constraints then
-        // share the primary carry target until separation defines that axis.
         if (!sharedFiringStation && !withoutPivot && !solved.solved) {
             ROCK_LOG_SAMPLE_WARN(Hand, 1000,
                 "Loose two-hand pivot degenerate axis: separation={:.4f}; sharing primary target", separation);
@@ -811,9 +747,6 @@ namespace rock
                 primary._looseShared.acquisitionPeer = support._grabFrame.traceId;
                 primary._looseShared.acquisitionFrame = sequence;
                 primary._looseShared.gunstockAim = gunstockAim;
-                // A live mode change/tracking recovery reuses these grips.
-                // Rebase the wrist too; replaying its original free-hand start
-                // would produce a hand snap even though the weapon is eased.
                 Hand& joining = primary._grabFrame.traceId > support._grabFrame.traceId ? primary : support;
                 if (joining._hasGrabVisualHandTransform) {
                     auto wrist = joining._grabVisualHandTransform;
@@ -907,8 +840,6 @@ namespace rock
             _consumerPairSet.count = 0;
         }
         if (consumerTarget) {
-            // Change only the queued proxy target. Frozen body/constraint
-            // relations, finite-force motors and collision stay ROCK-owned.
             const auto& source = _consumerObjectTarget.target;
             RE::NiTransform target;
             for (int row = 0; row < 3; ++row)
@@ -926,9 +857,6 @@ namespace rock
         if (advancingOffset) {
             const bool synchronizeAcquiringWeaponHand =
                 isHoldingLooseWeapon() && !_grabFrame.looseObjectSharedPeerTrace && _looseWeaponReturnStartFrame == 0;
-            // Both endpoints ride the current physical hand frame. The fixed
-            // body-local grip follows a straight segment while rotation uses
-            // the same fraction; no offset is applied around the body origin.
             const float acquisitionDelta = _looseWeaponReturnStartFrame != runtime_state::currentFrame().timing.sequence
                 ? held_object_physics_math::measuredDeltaOrZero(deltaTime)
                 : 0.0f;
@@ -988,22 +916,16 @@ namespace rock
                     _grabOffsetMaximumGripError, _grabOffsetMaximumRotationError);
             }
         }
-        // A lagging held object stays held; only a broken (non-finite) pivot
-        // relation releases it.
         if (!std::isfinite(update.pivotTrackingErrorGameUnits)) {
             ROCK_LOG_WARN(Hand, "{} hand release: held object pivot error is non-finite", handName());
             releaseGrabbedObject(world, GrabReleaseCollisionRestoreMode::Delayed, releaseContext);
             return false;
         }
 
-        // A free loose reference owns the whole model, including branches
-        // outside its selected collision owner (e.g. a bottle's opaque mesh).
-        // Actor/gore and fixed mechanical scopes retain their per-body path.
         const bool presentReferenceRoot = _heldObjectIsLooseWeapon ||
             (_savedObjectState.targetKind == grab_target::Kind::LooseObject &&
                 _heldDriveDecision.mode != held_object_drive_policy::HeldBodySetDriveMode::FixedAttached &&
                 _heldDriveDecision.mode != held_object_drive_policy::HeldBodySetDriveMode::IncompleteNativeScan);
-        // An actor's ragdoll is never presented (publishHeldBodyScope).
         const auto presentation = _savedObjectState.actorBodies
             ? held_scene_presentation::TargetTransportPublication{}
             : held_scene_presentation::publishTargetTransport(_isLeft, world,
@@ -1048,9 +970,6 @@ namespace rock
 
         update.authorityForceScale = held_object_drive_policy::sanitizeMotorAuthorityScale(
             sharedGrabAuthorityForceScale(releaseContext.peerHandStillHolding));
-        // Every measured frame queues its target, however long it was: a slow
-        // frame is real hand motion. The source clock rebases across hitch
-        // intervals and jumps; skipping the frame left the object behind.
         if (held_object_physics_math::measuredDeltaOrZero(deltaTime) > 0.0f) {
             queueProxyGrabAuthorityTarget(update.proxyAuthorityWorld, handWorldTransform, update.proxyAuthoritySource,
                 deltaTime, forceFadeInTime, tauMin, update.pivotTrackingErrorGameUnits, update.grabRotationErrorDegrees,
@@ -1092,9 +1011,6 @@ namespace rock
                 .requiresSettledVisualRelation = _grabFrame.seat.requiresSettledVisualHandRelation,
                 .transferredAuthoredGrip = preserveTransferredHand,
             });
-        // A transferred grip already owns the hand. Its small constraint-seat
-        // correction must carry that hand with the presented weapon, rather than
-        // returning the arm to the controller until acquisition finishes.
         const bool weaponVisual = isHoldingLooseWeapon();
         if (_grabFrame.hasTelemetryCapture &&
             (weaponVisual ||
@@ -1103,14 +1019,7 @@ namespace rock
             bool hasHeldVisualNodeWorld = false;
             bool heldVisualNodeFromPresentedPose = false;
             if (driveUpdate.hasPresentedBodyWorld) {
-                /*
-                 * Pose the hand on the pose the scene writer presents THIS
-                 * frame. heldNode->world still holds the previous frame's
-                 * presented pose here (the writer runs after physics), so
-                 * reading it would put the rendered hand one locomotion step
-                 * behind the held mesh and the skeleton -- the per-hand arm
-                 * stutter measured during stick locomotion.
-                 */
+                // heldNode->world is still last frame's pose here; derive from this frame's presented body to avoid 1-frame hand lag.
                 heldVisualNodeWorld =
                     deriveNodeWorldFromBodyWorld(driveUpdate.presentedBodyWorld, _grabFrame.authority.bodyLocal);
                 hasHeldVisualNodeWorld = true;
@@ -1127,24 +1036,11 @@ namespace rock
             }
 
             if (hasHeldVisualNodeWorld) {
-                /*
-                 * ROCK visual hand update:
-                 *     adjustedHand = heldObjectWorld * inverse(frozenObjectHandSpace)
-                 *
-                 * This is intentionally visual-only. The active dynamic grab
-                 * drive remains the only object motor authority, so the rendered
-                 * hand can settle to the object without feeding wrist/object
-                 * rotation back into the grab relation.
-                 */
                 RE::NiTransform targetVisualHandWorld = hand_visual_lerp_math::buildHeldObjectRelativeHandWorld(
                     heldVisualNodeWorld, _grabFrame.rawHandSpace);
                 targetVisualHandWorld.scale = handWorldTransform.scale;
 
                 RE::NiTransform nextVisualHandWorld = targetVisualHandWorld;
-                // A body (an actor's limb, a corpse, a severed part) never comes
-                // to the hand, so the drawn hand goes to it: it glides onto the
-                // held point in every phase instead of jumping, however short
-                // the way.
                 const bool bodyGlide = (_grabFrame.handReach || _savedObjectState.actorBodies) &&
                     g_rockConfig.rockGrabHandLerpEnabled;
                 const bool smoothVisualHand = !preserveTransferredHand &&
@@ -1196,9 +1092,6 @@ namespace rock
                     visualHandLerpAlpha = hand_visual_lerp_math::timedBlendAlpha(_grabVisualHandLerp.elapsedSeconds,
                         _grabVisualHandLerp.durationSeconds);
                     if (weaponVisual && _looseShared.handBlendAlpha >= 0.0f) {
-                        // Initial wrist acquisition and paired joining use the
-                        // weapon's exact eased progress, including its last frame.
-                        // Visual-only support retains its independent wrist blend.
                         visualHandLerpAlpha = _looseShared.handBlendAlpha;
                         nextVisualHandWorld = hand_visual_lerp_math::interpolateTransform(
                             _grabVisualHandLerp.startTransform, targetVisualHandWorld, visualHandLerpAlpha);
@@ -1286,13 +1179,7 @@ namespace rock
         const auto& activePivotBBodyLocalGame = driveUpdate.activePivotBBodyLocalGame;
         const bool heldBodyColliding = driveUpdate.heldBodyColliding;
 
-        /*
-         * Swept arc only. FRIK publishes joint values before the root-flattened
-         * scene reflects them. Surface-local corrections built in that same
-         * update would use the previous finger skeleton and can lock a closed or
-         * displaced pose. Finish the local-transform layer once, on the next
-         * TouchHeld update, after the solved joint pose is the live skeleton source.
-         */
+        // Swept arc only: defer local transforms one frame until FRIK's skeleton reflects the published joint pose.
         if (_grabFingers.sweptArc && _grabFingers.localTransformFinalizePending && _grabFingers.posePublished &&
             _grabFingers.pose.solved && _grabAcquisitionPhase == grab_three_phase::AcquisitionPhase::TouchHeld) {
             const auto finalFingerPose =
@@ -1347,13 +1234,6 @@ namespace rock
             _grabConverge.previousGripErrorGameUnits = gripErrorGameUnits;
             const bool reachedTouchRange = convergenceDecision.reachedTouchRange;
             const bool convergenceTimedOutInsidePocket = convergenceDecision.timedOutInsidePocket;
-            /*
-             * The object always ends in the palm. One that has not arrived by
-             * the convergence timeout (wedged, or snagged in transit) is moved
-             * onto its hand target; the touch test promotes it on a later frame,
-             * never while it is away from the hand. If something knocks it out
-             * again, the move repeats once per timeout interval.
-             */
             const float convergeTimeout = g_rockConfig.rockGrabConvergeMaxTimeSeconds;
             if (hasGrabBody && !reachedTouchRange && !convergenceTimedOutInsidePocket && convergeTimeout > 0.0f &&
                 _grabStartTime - _grabTransitPlacementElapsedSeconds >= convergeTimeout) {
@@ -1401,11 +1281,6 @@ namespace rock
                 const char* promotionReason = _grabFrame.syntheticLooseWeaponPrimaryAttach
                     ? "looseWeaponPrimaryAttachSettled"
                     : (reachedTouchRange ? "threePhaseTouchReachedFrozenRelation" : "threePhaseTimeoutInsidePocket");
-                /*
-                 * The seat was chosen once at capture against the pose the
-                 * object rests in, so arrival never re-picks it: it only lets
-                 * the visual hand lock onto that frozen relation.
-                 */
                 if (_grabFrame.syntheticLooseWeaponPrimaryAttach || _grabFrame.seat.requiresSettledVisualHandRelation) {
                     _grabFrame.seat.hasSettledVisualHandRelation = true;
                 }
@@ -1458,7 +1333,6 @@ namespace rock
                                 _grabFingers.hasLocalTransforms, 0.0f, /*publishLocalTransforms=*/false, true);
                             _grabFingers.localTransformFinalizePending = _grabFingers.pose.solved;
                         } else {
-                            // Solved at commit: TouchHeld snaps the acquisition blend to the full pose.
                             applyRockGrabHandPose(_isLeft, _grabFingers.pose, _grabFingers.jointPose,
                                 _grabFingers.hasJointPose, _grabFingers.localTransforms, _grabFingers.localTransformMask,
                                 _grabFingers.hasLocalTransforms, 0.0f, true);
@@ -1588,9 +1462,7 @@ namespace rock
     {
         if (!isHolding() || !world)
             return;
-        // A transfer may refresh the assembly after its owning hand already
-        // ran earlier in the bilateral input pass. Never tick timers or consume
-        // presentation history twice; a new grab resets this frame identity.
+        // Skip duplicate tick when a transfer refreshes an assembly already updated this frame.
         const auto frame = runtime_state::currentFrame().frameIndex;
         if (frame != 0 && _heldObjectUpdateFrame == frame)
             return;
@@ -1608,12 +1480,6 @@ namespace rock
             recordHeldControllerMotionSample(handWorldTransform, runtime_state::currentFrame().timing);
         (void)handMotion;
 
-        /*
-         * ROCK freezes the visible object/node relation in generated/proxy
-         * authority space, then composes it with the rigid-body local transform
-         * for the driven body target. BODY remains object-space authority and
-         * MOTION remains COM/weight/diagnostic data only.
-         */
         HeldDriveUpdate driveUpdate{};
         if (!updateHeldDrive(world, handWorldTransform, deltaTime, forceFadeInTime, tauMin, releaseContext, driveUpdate,
                 peerHand, peerHandWorld)) {

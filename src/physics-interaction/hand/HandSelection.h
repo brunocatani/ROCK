@@ -1,9 +1,5 @@
 #pragma once
 
-/*
- * Hand selection helpers are grouped here so selection query, highlight, state, close-finger, and VATS highlight policy stay together.
- */
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -15,12 +11,8 @@
 #include "physics-interaction/hand/HandInteractionStateMachine.h"
 #include "physics-interaction/native/query/SelectionFilterInfo.h"
 
-// ---- Selection query policy ----
-
 namespace rock::selection_query_policy
 {
-    // Worn skin has no useful rigid visual-node origin. Keep the query's
-    // contact in its hit body's frame so cached cone checks follow that point.
     struct BodyLocalSelectionAnchor
     {
         RE::NiPoint3 localPoint{};
@@ -87,11 +79,10 @@ namespace rock::selection_query_policy
         bool valid = false;
     };
 
-    // Grabbing.GrabDirection: which way a hand reaches and aims, for close and far grabs alike.
     enum class GrabDirection : int
     {
-        PalmDown = 1,  // out of the palm (HIGGS style)
-        Fingers = 2,   // along the fingers (Half-Life: Alyx style)
+        PalmDown = 1,
+        Fingers = 2,
     };
     inline constexpr int kDefaultGrabDirection = static_cast<int>(GrabDirection::PalmDown);
 
@@ -101,7 +92,6 @@ namespace rock::selection_query_policy
             direction == static_cast<int>(GrabDirection::Fingers);
     }
 
-    // Degrees from the palm toward the fingers.
     [[nodiscard]] inline int selectionAimAngleDegrees(int direction) noexcept
     {
         return direction == static_cast<int>(GrabDirection::Fingers) ? 90 : kDefaultSelectionAimAngleDegrees;
@@ -152,11 +142,6 @@ namespace rock::selection_query_policy
             normalizedSquaredSelectionDistance(input.lateralDistance, input.lateralScale) * lateralWeight;
         result.alongComponent = normalizedSquaredSelectionDistance(input.alongDistance, input.alongScale) * alongWeight;
 
-        /*
-         * Normal evidence is intentionally a small tie breaker. It prefers
-         * front-facing surface evidence when several bodies are tightly packed,
-         * but it cannot override clear palm/ray alignment.
-         */
         if (input.hasHitNormal && std::isfinite(input.normalDotDirection)) {
             const float clampedDot = std::clamp(input.normalDotDirection, -1.0f, 1.0f);
             result.surfaceComponent = (clampedDot + 1.0f) * 0.04f;
@@ -229,11 +214,6 @@ namespace rock::selection_query_policy
 
     inline bool shouldGateFarCandidateWithHmdCone(bool isFarSelection, bool promotesToCloseSelection)
     {
-        /*
-         * ROCK's far sphere cast is also a recovery path for hand-reachable
-         * objects that the narrow close cast missed. Those promoted hits are
-         * close intent and must not be rejected by the far-only HMD view gate.
-         */
         return isFarSelection && !promotesToCloseSelection;
     }
 
@@ -267,11 +247,6 @@ namespace rock::selection_query_policy
         return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
     }
 
-    /*
-     * Far selection remains hand-ray driven so intentional side-pointing still
-     * works. The HMD cone is a second intent gate: a far candidate must also be
-     * in front of the headset before it can highlight, cache, or start a pull.
-     */
     template <class Vector>
     inline bool isPointInsideFarHmdCone(bool gateEnabled, bool hasHmdFrame, const Vector& hmdPositionWorld,
         const Vector& hmdForwardWorld, const Vector& hitPointWorld, float minDot, float* outDot = nullptr)
@@ -349,8 +324,6 @@ namespace rock
     };
 }
 
-// ---- Selection highlight policy ----
-
 namespace RE
 {
     class NiAVObject;
@@ -359,13 +332,6 @@ namespace RE
 
 namespace rock::selection_highlight_policy
 {
-    /*
-     * ROCK selection highlights whole grab targets, so it follows FO4VR's
-     * pointed-object rollover path rather than the crafting/menu segment path.
-     * Ghidra verifies the VR rollover caller enables VatsEffectControl with
-     * (imageSpace=false, objectRolloverState=true), constructs a VatsEffectTarget
-     * from object 3D, and adds it without applying segment-color data.
-     */
     constexpr bool kVatsHighlightEnableImageSpaceEffect = false;
     constexpr bool kVatsHighlightUseObjectRolloverState = true;
     constexpr int kVatsHighlightRefreshIntervalFrames = 10;
@@ -410,8 +376,6 @@ namespace rock::selection_highlight_policy
     }
 }
 
-// ---- Selection state policy ----
-
 namespace rock::selection_state_policy
 {
 
@@ -424,12 +388,6 @@ namespace rock::selection_state_policy
 
 namespace rock
 {
-    /*
-     * ROCK treats the other hand's held dynamic object as a valid close-grab
-     * candidate while still keeping pulls and locked selections exclusive. This
-     * distinction is explicit because a single "other hand ref" block prevents
-     * the second hand from ever reaching the shared dynamic-grab path.
-     */
     struct OtherHandSelectionContext
     {
         RE::TESObjectREFR* exclusiveRef = nullptr;
@@ -447,16 +405,8 @@ namespace rock
     };
 }
 
-// ---- Selected close finger policy ----
-
 namespace rock::selected_close_finger_policy
 {
-    /*
-     * ROCK only pre-curls fingers around a close-selected object when the hand
-     * is moving slowly enough. Keeping this as a policy helper prevents config
-     * parsing, selection state, and FRIK hand-pose publishing from drifting
-     * apart.
-     */
     inline bool shouldApplyPreCurl(bool enabled, bool isSelectedClose, bool selectionValid,
         float handSpeedMetersPerSecond, float maxHandSpeedMetersPerSecond)
     {
@@ -482,8 +432,6 @@ namespace rock::selected_close_finger_policy
         return (std::max)(0.0f, distanceGameUnits) / gameUnitsPerMeter / deltaTimeSeconds;
     }
 }
-
-// ---- Vats selection highlight ----
 
 namespace RE
 {
@@ -513,8 +461,6 @@ namespace rock
         bool play(RE::TESObjectREFR* refr, RE::NiAVObject* targetNode, bool enabled, const char* handName,
             const char* targetSourceName, bool stash = false, bool world = false);
         bool refreshStash(RE::TESObjectREFR* refr, RE::NiAVObject* node, float intensity);
-        // Storage highlights: the configured color, at the shared world
-        // intensity (a stash candidate's green still wins the shared color).
         bool refreshWorld(RE::TESObjectREFR* refr, RE::NiAVObject* node, float intensity);
         static bool stashAvailable() noexcept;
         bool refresh(RE::TESObjectREFR* refr, RE::NiAVObject* targetNode, bool enabled, const char* handName,

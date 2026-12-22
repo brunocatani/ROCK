@@ -1,16 +1,9 @@
-// Applies a solved grab finger pose to the hand: the standard pose, the swept-arc
-// pose, and the pose shown while the object is still being acquired.
 #pragma once
 
 #include "physics-interaction/hand/HandGrabInternal.h"
 
 namespace rock::hand_grab_internal
 {
-    /*
-         * Publishes a mesh finger pose as FRIK joint values. Mesh poses carry no
-         * per-bone local transforms, so any exact-local pose still held under
-         * this tag (a saved offset) is cleared first.
-         */
     inline void applyRockGrabHandPose(bool isLeft, const grab_finger_pose_runtime::SolvedGrabFingerPose& fingerPose,
         std::array<float, 15>& currentJointPose, bool& hasCurrentJointPose,
         std::array<RE::NiTransform, 15>& currentLocalTransforms, std::uint16_t& currentLocalTransformMask,
@@ -64,11 +57,6 @@ namespace rock::hand_grab_internal
         (void)frik_visual_authority::setHandPoseCustom("ROCK_Grab", hand, closedPose, 100);
     }
 
-    /*
-         * FingerPoses.LooseGrabFingerPoseMode = 1: the pre-capsule publication for a swept-arc
-         * mesh pose (contact splay, then the surface-aim local-transform layer when
-         * publishLocalTransforms is set), unchanged.
-         */
     inline void applySweptArcGrabHandPose(bool isLeft, const grab_finger_pose_runtime::SolvedGrabFingerPose& fingerPose,
         std::array<float, 15>& currentJointPose, bool& hasCurrentJointPose,
         std::array<RE::NiTransform, 15>& currentLocalTransforms, std::uint16_t& currentLocalTransformMask,

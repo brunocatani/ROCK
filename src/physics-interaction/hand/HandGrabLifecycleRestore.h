@@ -1,5 +1,3 @@
-// Restores what a grab or pull changed on its object's bodies (motion type,
-// collision) when the grab ends or its preparation is abandoned.
 #pragma once
 
 #include "physics-interaction/hand/HandGrabInternal.h"
@@ -39,8 +37,7 @@ namespace rock::hand_grab_internal
         return refr->Get3D();
     }
 
-    // Walk down from the live 3D root without dereferencing candidate so a
-    // captured ownerKey from an unloaded or rebuilt scene graph cannot UAF.
+    // Walk from liveRoot without dereferencing candidate to avoid UAF on unloaded scenes.
     inline bool isNodeInLiveSubtree(RE::NiAVObject* liveRoot, const RE::NiAVObject* candidate)
     {
         if (!liveRoot || !candidate) {
@@ -120,14 +117,6 @@ namespace rock::hand_grab_internal
     inline bool restoreIncompleteActivePrepRoot(RE::NiAVObject* rootNode, std::uint16_t originalMotionPropsId,
         const char* handName, const char* context)
     {
-        /*
-             * Late-discovered bodies have already been touched by recursive
-             * active prep, but their original per-body state was not captured.
-             * Individual restore would manufacture state. When a scan is known
-             * incomplete, restore the object root with the selected body's
-             * original motion preset so the whole Fallout-owned system returns
-             * to one coherent motion mode.
-             */
         if (!rootNode) {
             return false;
         }

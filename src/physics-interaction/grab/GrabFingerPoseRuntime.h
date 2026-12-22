@@ -23,11 +23,6 @@
 
 namespace rock::grab_finger_pose_runtime
 {
-    /*
-     * ROCK solves grasped fingers from the held object's triangle geometry and
-     * lets FRIK own the rendered skeleton. Probe bases, open vectors, and palm
-     * curl normals come directly from the live root flattened finger bones.
-     */
     constexpr std::size_t kMaxFingerPoseCandidateTriangles = 2048;
 
     inline constexpr std::size_t kFingerSweepDebugProbeCount = 3;
@@ -161,15 +156,6 @@ namespace rock::grab_finger_pose_runtime
         std::array<std::uint8_t, 5> surfaceAimTargetObjectLocalValid{};
         std::array<std::uint8_t, 5> surfaceAimNormalObjectLocalValid{};
         std::array<grab_finger_pose_math::FingerCurlValue::HitKind, 5> hitKind{};
-        /*
-         * Signed in-plane rotation (about the unsigned palm curl normal, baked
-         * normal-sign already applied) from the arc zero to the contact row
-         * each finger selected. Valid only for swept front contacts on
-         * the palm-plane arc (thumb: Wrap lane only - alternate lanes solve in
-         * a different plane). Diagnostics-only: the target-space solve can
-         * report the exact calibrated contact row without re-reading rendered
-         * finger geometry.
-         */
         std::array<float, 5> contactArcRotationRadians{};
         std::array<std::uint8_t, 5> contactArcRotationValid{};
         std::uint8_t contactValidMask = 0;
@@ -238,15 +224,6 @@ namespace rock::grab_finger_pose_runtime
         }
     }
 
-    /*
-     * Weapon parts are not eligible for the regular whole-object pinch-size
-     * test: a small slide or control often belongs to a much larger weapon.
-     * This local witness instead requires the selected weapon surface to cross
-     * the live pad-to-pad segment near the captured grip point, plus at least
-     * one direct endpoint contact from the calibrated sweep. It can therefore
-     * authorize one coherent opposition pose without treating an arbitrary
-     * four-of-five contact mask as complete evidence.
-     */
     [[nodiscard]] inline OppositionPocketEvidence findLocalOppositionPocketEvidence(
         const std::vector<TriangleData>& worldTriangles,
         const root_flattened_finger_skeleton_runtime::Snapshot& snapshot, const RE::NiPoint3& gripPointWorld,
@@ -311,8 +288,6 @@ namespace rock::grab_finger_pose_runtime
                 } else if (probeRadius > 0.0f &&
                     grab_finger_pose_math::probeCapsuleTriangleIntersection(thumbPad, direction, mathTriangle, gap,
                         probeRadius, travel, &surfacePoint)) {
-                    // The bounded capsule admits near-tangent mesh contact,
-                    // while the grip-distance gate below keeps it local.
                 } else {
                     continue;
                 }
@@ -355,19 +330,8 @@ namespace rock::grab_finger_pose_runtime
         return best;
     }
 
-    /*
-     * The arc zero reference reconstructed from the COMMANDED hand model:
-     * chain bone origins of hFRIK's authored fully-open pose in hand-bone
-     * space - the identical zero definition the offline bake uses
-     * (normalize(distal_open_origin - base_origin)). Rendered finger bones
-     * anchor the regular target-space solve: ROCK's own surface-aim local
-     * transforms bend the rendered chain, so measuring the arc zero from
-     * rendered geometry makes the result depend on the pose currently being
-     * replaced. The authored-open direction is immutable and exactly matches
-     * the calibration bake's reference.
-     */
     [[nodiscard]] inline std::array<RE::NiPoint3, 5> computeCommandedOpenDirectionsHandLocal(
-        const RE::NiTransform* openLocalTransforms /* 15 finger bones, finger-major */)
+        const RE::NiTransform* openLocalTransforms)
     {
         std::array<RE::NiPoint3, 5> result{};
         if (!openLocalTransforms) {
@@ -380,7 +344,6 @@ namespace rock::grab_finger_pose_runtime
             const RE::NiPoint3 span = bone3.translate - bone1.translate;
             const float lengthSquared = span.x * span.x + span.y * span.y + span.z * span.z;
             if (!std::isfinite(lengthSquared) || lengthSquared <= 0.000001f) {
-                // Zero vector = "invalid" downstream; callers gate on magnitude.
                 continue;
             }
             const float inverseLength = 1.0f / std::sqrt(lengthSquared);
@@ -460,14 +423,6 @@ namespace rock::grab_finger_pose_runtime
         std::uint32_t triangleTests = 0;
     };
 
-    /*
-     * Immutable, object-local BVH for the bounded finger-pose triangle set.
-     * A regular grab builds it once at commit, then every swept-arc sphere
-     * probe queries the exact same triangles without linearly revisiting all
-     * 2048 candidates. Nodes and triangles own no engine pointers, and query
-     * uses a fixed stack so the runtime sweep performs no heap allocation.
-     */
-
     class FingerPoseTriangleSpatialIndex
     {
     public:
@@ -495,8 +450,6 @@ namespace rock::grab_finger_pose_runtime
                 return false;
             }
 
-            // Keep the original float centroid arithmetic, split axes and tie
-            // order so indexed queries reproduce the direct sweep byte-for-byte.
             std::vector<TriangleBuildData> prepared;
             prepared.reserve(_triangles.size());
             for (const auto& triangle : _triangles) {
@@ -523,10 +476,6 @@ namespace rock::grab_finger_pose_runtime
 
         using CandidateMask = std::bitset<kMaxFingerPoseCandidateTriangles>;
 
-        // The caller's world triangles must be this index's same finite, bounded
-        // local triangle sequence transformed by objectWorldTransform. Transform
-        // node bounds forward, rather than assuming an exactly orthonormal inverse.
-        // Candidate bits preserve source order, including the pad solver's last tie.
         CandidateMask collectWorldBoundsCandidates(const RE::NiTransform& objectWorldTransform,
             const RE::NiPoint3& minimum, const RE::NiPoint3& maximum,
             FingerPoseSpatialQueryStats* stats = nullptr) const;

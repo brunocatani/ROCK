@@ -1,11 +1,3 @@
-// Shared internals of the hand grab implementation (HandGrab*.cpp,
-// HandHeldObject.cpp, HandGrabDebug.cpp): vector and transform helpers in the
-// grab code's conventions, grab evidence frames, held-body activation, flag
-// leases, mass and velocity, grab motor tuning, active-grab lifecycle restore
-// and grab finger pose application, all inline in rock::hand_grab_internal;
-// then the definitions of Hand's nested grab-stage records (Hand.h declares
-// them), which pass data between the grab stages in different files.
-// Include only from those files.
 #pragma once
 
 #include "api/ProviderRuntimeServices.h"
@@ -103,14 +95,6 @@ namespace rock::hand_grab_internal
         };
     }
 
-    /*
-     * The drawn hand's glide onto a held body (Hand::updateHeldVisualPresentation).
-     * The grab's own distance floor (GrabHandLerpMinDistance) is for objects
-     * that come to the hand: under it they need no glide. A body stays where
-     * it is and the hand goes to it, a few units at most, which that floor
-     * turned into a jump; here the glide starts at a quarter unit, or at the
-     * turn a visual return starts at.
-     */
     inline hand_visual_lerp_math::VisualReturnConfig bodyGlideConfig()
     {
         return {
@@ -182,12 +166,6 @@ namespace rock::hand_grab_internal
 
     inline float sharedGrabAuthorityForceScale(bool peerHandStillHolding)
     {
-        /*
-             * Two ROCK proxy constraints on one loose object must share the
-             * finite force budget instead of each hand receiving a full HIGGS-
-             * style mass-capped motor. The selected grip points remain
-             * independent; only the total per-object authority is budgeted.
-             */
         return peerHandStillHolding ? 0.5f : 1.0f;
     }
 
@@ -228,7 +206,6 @@ namespace rock::hand_grab_internal
         return grab_motion_controller::effectiveMotorMass(mass, true, g_rockConfig.rockGrabEffectiveMotorMassFloor);
     }
 
-    // Stricter than transform_math::isInvertibleTransform: a negative (mirrored) scale is refused too.
     inline bool isInvertiblePositiveScaleTransform(const RE::NiTransform& value)
     {
         return transform_math::isInvertibleTransform(value) && value.scale > 0.0f;
@@ -255,11 +232,7 @@ namespace rock::hand_grab_internal
         if (!weapon) {
             return false;
         }
-        /*
-             * WEAPON_TYPE is stored as a single enum value in FO4VR. Keep this
-             * as direct equality instead of EnumSet::any so guns cannot alias
-             * thrown types through bit-style tests.
-             */
+        // Direct equality: WEAPON_TYPE is a single enum in FO4VR, not a bitmask.
         return weapon->weaponData.type == RE::WEAPON_TYPE::kGrenade ||
             weapon->weaponData.type == RE::WEAPON_TYPE::kMine;
     }
@@ -291,14 +264,9 @@ namespace rock::hand_grab_internal
         if (!selectedBody || !selectedBody->accepted)
             return false;
 
-        // Preserve the established selected-body authority for multipart refs.
         if (bodySet.acceptedCount() > 1)
             return true;
 
-        // Single-body modular weapons can place the handguard/magazine beside
-        // the receiver's collision branch. A seeded body is valid evidence
-        // even when its native system cannot be enumerated (benignScanSkips),
-        // but the seed alone must not stand in for verified reference ownership.
         if (selection.targetKind != grab_target::Kind::LooseObject || !looseWeaponFormFromRef(selection.refr) ||
             selection.refr->Get3D() != bodySet.rootNode || bodySet.records.size() != 1 ||
             !selectedBody->refResolutionKnown || selectedBody->resolvedRef != selection.refr ||
@@ -369,8 +337,6 @@ namespace rock::hand_grab_internal
         return normalizeOrZero(transform_math::localVectorToWorld(fallbackWorld, frame.gripEvidence.gripNormalLocal));
     }
 
-    // The nodes one grab capture has refreshed, each once, and whether every
-    // refreshed world transform was finite.
     struct GrabCaptureTransformRefreshResult
     {
         std::array<RE::NiAVObject*, 6> nodes{};
@@ -398,8 +364,7 @@ namespace rock::hand_grab_internal
 
         result.nodes[result.count++] = node;
 
-        // Ragdoll world transforms are the engine's current physics/skin
-        // output. Acquisition must sample that pose without recalculating it.
+        // Do not call UpdateTransforms on ragdolls; acquisition must sample the live physics/skin pose.
         if (refreshScene) {
             RE::NiUpdateData update{};
             node->UpdateTransforms(update);
@@ -421,7 +386,6 @@ namespace rock::hand_grab_internal
         return transform_math::composeTransforms(bodyWorld, transform_math::invertTransform(bodyLocalTransform));
     }
 
-    // Replaces outLocalTriangles' contents, reusing its capacity.
     inline void cacheTrianglesInLocalSpace(const std::vector<TriangleData>& worldTriangles,
         const RE::NiTransform& nodeWorld, std::vector<GrabLocalTriangle>& outLocalTriangles)
     {
@@ -440,12 +404,6 @@ namespace rock::hand_grab_internal
     inline bool tryGetGrabAuthorityBodyWorldTransform(RE::hknpWorld* world, RE::hknpBodyId bodyId,
         RE::NiTransform& outTransform)
     {
-        /*
-             * Dynamic grab object-side state is measured from the hknp BODY slot.
-             * The hand side is ROCK's hidden no-contact proxy. The held object's
-             * contact pivot and visual node relation stay in BODY space; MOTION is
-             * COM/weight/diagnostic data only and never grip authority.
-             */
         outTransform = transform_math::makeIdentityTransform<RE::NiTransform>();
         return tryGetBodyArrayWorldTransform(world, bodyId, outTransform);
     }
@@ -494,7 +452,6 @@ namespace rock::hand_grab_internal
 
 namespace rock
 {
-    // Every grab implementation file uses these helpers unqualified.
     using namespace hand_grab_internal;
 
     struct Hand::ValidatedGrabSelection
@@ -507,12 +464,7 @@ namespace rock
         std::string objectName{ "(unnamed)" };
         bool joiningPeerHeldObject = false;
         bool grabbedFromPullCatch = false;
-        // A close grab no finger probe touches: the object comes to the hand
-        // and seats like a pull that has just arrived (grabSelectedObject).
         bool reachArrival = false;
-        // A close grab no finger probe touches, of an actor's limb, a corpse
-        // or a severed part (never another object): the grab takes the mesh point
-        // nearest the palm within close reach and the hold closes the gap.
         bool handReach = false;
         bool looseWeaponGrab = false;
         bool handPocketOnlyGrab = false;
@@ -640,7 +592,6 @@ namespace rock
 
     struct Hand::GrabSeatCaptureInput
     {
-        // The raw hand frame the commit freezes rawHandSpace against.
         const RE::NiTransform* handWorldTransform = nullptr;
         const GrabProxyPreparation* proxy = nullptr;
         const GrabMeshCaptureSetup* meshCapture = nullptr;
@@ -725,11 +676,6 @@ namespace rock
         RE::NiTransform desiredObjectWorld{};
         RE::NiTransform desiredBodyWorld{};
         RE::NiTransform solvedBodyWorld{};
-        /*
-         * BODY-frame pose the scene writer presents for the held node this
-         * frame (current target composed with the previous solved residual).
-         * Valid only when the target transport accepted this frame's sample.
-         */
         RE::NiTransform presentedBodyWorld{};
         RE::NiPoint3 activePivotBBodyLocalGame{};
         RE::NiPoint3 desiredTargetPointWorld{};

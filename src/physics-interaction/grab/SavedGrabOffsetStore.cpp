@@ -30,8 +30,6 @@ namespace rock::saved_grab_offset
             return rock::resources::getPathInDocuments(kSavedGrabOffsetsRelativePath);
         }
 
-        // Plugin names become file-name components; keep letters, digits,
-        // dots, dashes, underscores and spaces, replace the rest.
         std::string sanitizeForFileName(std::string_view text)
         {
             std::string out;
@@ -50,12 +48,6 @@ namespace rock::saved_grab_offset
             std::string content;
         };
 
-        /*
-         * Process-lifetime store instance (Meyer's singleton: lazy-init on
-         * first use, no static-initialization-order dependency). Its
-         * destructor drains the write queue and joins the writer thread at
-         * static teardown.
-         */
         class Store
         {
         public:
@@ -63,8 +55,6 @@ namespace rock::saved_grab_offset
 
             ~Store() { shutdown(); }
 
-            // "<plugin>_<id>" plus "_<variant>" when the base form has
-            // differently shaped models; shared by offsets and captures.
             static std::string objectFileStem(const FormRef& object)
             {
                 char idText[16]{};
@@ -159,18 +149,13 @@ namespace rock::saved_grab_offset
                 std::lock_guard lock(_mutex);
                 const auto it = _cache.find(path);
                 if (it == _cache.end()) {
-                    return false; // no saved offset for this object; normal, empty error
+                    return false;
                 }
                 out = it->second;
                 return true;
             }
 
-            /*
-             * Ground-truth captures live in a SUBDIRECTORY, never beside the
-             * offsets: preload() parses every *.json in the offset directory
-             * as an offset file, and directory_iterator does not recurse, so
-             * a sibling capture would be counted as unreadable on every boot.
-             */
+            // Captures live in a subdirectory so non-recursive preload() does not parse them as offsets.
             std::string capturePathForObject(const FormRef& object, const std::string& hand) const
             {
                 const std::string handSuffix = hand.empty() ? std::string("hand") : sanitizeForFileName(hand);
@@ -182,8 +167,6 @@ namespace rock::saved_grab_offset
                 if (capture.object.empty()) {
                     return;
                 }
-                // Captures are write-only records; nothing caches or reads
-                // them back, so this only rides the existing writer thread.
                 enqueue(PendingWrite{ capturePathForObject(capture.object, capture.hand),
                     saved_grab_capture::serialize(capture) });
             }
@@ -196,8 +179,6 @@ namespace rock::saved_grab_offset
                 PendingWrite write{ filePathForObject(file.object), serialize(file) };
                 {
                     std::lock_guard lock(_mutex);
-                    // Cache first, so the very next grab of this object
-                    // (even before the writer thread finishes) sees it.
                     _cache[write.path] = file;
                 }
                 enqueue(std::move(write));
@@ -208,8 +189,6 @@ namespace rock::saved_grab_offset
             {
                 {
                     std::lock_guard lock(_mutex);
-                    // Latest-wins per file: replace a still-pending write of
-                    // the same path instead of queueing behind it.
                     bool replaced = false;
                     for (auto& pending : _queue) {
                         if (pending.path == write.path) {
