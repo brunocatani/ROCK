@@ -1,9 +1,3 @@
-// Enforces the VR game INI settings ROCK depends on (kickback, recoil, cone of
-// fire, left-handed mode; table below). install() detours the native
-// setting-change notifier, so a write from the INI reader, the settings menu or
-// Papyrus is corrected before any observer sees it. update() runs every frame:
-// it follows the recoil emergency switch and re-applies values written without
-// a notification.
 #include "rock_support/GameIniOverrides.h"
 
 #include "RockConfig.h"
@@ -25,20 +19,13 @@ namespace rock::game_ini_overrides
         {
             const char* name;
             const bool recoilSetting;
-            const bool required; // Enforced value; recoil settings follow emergency suppression instead.
+            const bool required;
             std::atomic<bool> desired{ true };
-            // Non-owning, statically registered engine SettingT objects. Published
-            // once before installing the hook; never retain a collection iterator.
             RE::Setting* setting = nullptr;
             std::atomic<bool> rejected{ false };
-            bool rejectionLogged = false; // Main thread only.
+            bool rejectionLogged = false;
         };
 
-        // Main-thread configuration publishes the desired value atomically for
-        // the native notifier. It never reads mutable configuration off-thread.
-        // Native left-handed mode is unsupported: equipment index 1, the
-        // offhand wand chain and ROCK's physical controller binding must all be
-        // the physical left hand (akimbo, recoil, FRIK hand authority).
         constinit std::array<Override, 4> s_overrides{ {
             { "bUseKickback:VR", true, true },
             { "bUseRecoil:VR", true, true },
@@ -59,8 +46,6 @@ namespace rock::game_ini_overrides
 
         void onSettingChanged(RE::Setting* setting)
         {
-            // Runs synchronously on the native writer's thread, before observers.
-            // No allocation, logging, collection lookup, or cross-thread engine call.
             for (auto& entry : s_overrides) {
                 if (entry.setting != setting) {
                     continue;
@@ -77,19 +62,13 @@ namespace rock::game_ini_overrides
 
         bool installNotifier()
         {
-            // FO4VR 1.2.72: native INI reader 0x1D13230 (+0x3A6), settings
-            // menu 0xBD9880 (handedness tail at +0xD6), and Papyrus SetINIBool
-            // 0x14D70B0 (+0x99) / SetINIInt 0x14D7330 (+0x99) all notify here
-            // after writing Setting+8. Enforce the required values before
-            // observer dispatch; other settings retain their native behavior.
+            // FO4VR 1.2.72 0x1D11C30: native Setting change notifier (INI reader, settings menu, Papyrus SetINI*).
             constexpr std::uintptr_t kNotifyRva = 0x1D11C30;
             constexpr std::array<std::uint8_t, 10> kPrefix{ 0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC,
                 0x20 };
             const auto target = REL::Module::get().base() + kNotifyRva;
             const auto entry = RPS::Runtime::HookChain::resolveEntry(target, kPrefix);
             if (entry.foreign()) {
-                // Another plugin's jump replaces the prologue: its detour is the
-                // original, and a 5-byte branch replaces only that jump.
                 if (F4SE::GetTrampoline().free_size() < 14) {
                     ROCK_LOG_ERROR(Init, "VR INI override notifier has insufficient trampoline space to chain");
                     return false;
@@ -105,11 +84,9 @@ namespace rock::game_ini_overrides
                 return false;
             }
 
-            // Relocate only MOV [RSP+10],RBX; PUSH RDI (two instructions, six
-            // bytes). The later RIP-relative access stays at its original address.
-            // The existing >=14-byte entry helper cannot relocate that access.
+            // Steal only MOV [RSP+10],RBX; PUSH RDI (6 bytes); the next instruction is RIP-relative.
             constexpr std::size_t kStolenBytes = 6;
-            constexpr std::size_t kTrampolineBytes = 28; // prologue + absolute return jump + hook pointer
+            constexpr std::size_t kTrampolineBytes = 28;
             auto& trampoline = F4SE::GetTrampoline();
             if (trampoline.free_size() < kTrampolineBytes) {
                 ROCK_LOG_ERROR(Init, "VR INI override notifier has insufficient trampoline space");

@@ -1,9 +1,5 @@
-// Private Weapon service operations. Included after shared owner/lifecycle helpers.
-
     api::Hand primaryHand()
     {
-        // ROCK's firing role is the only primary/offhand authority. Native
-        // Fallout/FRIK handedness never changes ROCK controller identity.
         const bool primaryIsLeft =
             s_equippedWeaponFiringHandIsLeft.load(std::memory_order_acquire);
         return primaryIsLeft ? api::Hand::Left : api::Hand::Right;
@@ -126,7 +122,6 @@
         if (!pi || !pi->isInitialized()) {
             return api::Status::NotReady;
         }
-        // Slot 1 without a presented weapon has nothing to describe.
         if (weaponSlot == 1) {
             return pi->queryProviderSlotOneWeaponGrip(outGrip) ?
                 api::Status::Ok :
@@ -142,7 +137,6 @@
         const api::weapon::HandlingRequest& request)
     {
         using Feature = api::weapon::HandlingFeature;
-        // Detach, handoff and grip-zone equip act on the firing-grip owner.
         constexpr std::uint32_t ownershipDependentFeatures =
             static_cast<std::uint32_t>(Feature::PrimaryDetach) |
             static_cast<std::uint32_t>(Feature::AmbidextrousHandoff) |

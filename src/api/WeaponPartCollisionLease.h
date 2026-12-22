@@ -17,7 +17,6 @@ namespace rock::weapon_part_collision
         return false;
     }
 
-    // Value state owned exclusively by the provider frame thread.
     struct Lease
     {
         api::OwnerToken owner{};

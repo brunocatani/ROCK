@@ -90,8 +90,7 @@ namespace rock::native_interaction_service
             return frame;
         }
 
-        // Keep SEH outside the RAII scope, so quiescence and callback context
-        // unwind normally when an extension faults in native code.
+        // Keep SEH outside RAII scopes so unwind runs normally on fault.
         bool invokeProtected(void (*operation)(void*), void* context)
         {
 #if defined(_MSC_VER)
@@ -150,8 +149,6 @@ namespace rock::native_interaction_service
                 state().refreshLayers(state().retireContext, world);
         }
 
-        // Publishes the bodies every extension lets pass static bodies. The
-        // filter rebuilds the caches of those that changed; a null world clears.
         void combineStaticPass(RE::hknpWorld* world)
         {
             std::array<std::uint32_t, ni::kMaxStaticContactPassBodies> bodies{};
@@ -164,8 +161,6 @@ namespace rock::native_interaction_service
             native_player_collision::publishStaticPass(world, std::span(bodies).first(count));
         }
 
-        // The slot's proxy must be retired before its driver goes when the
-        // driver controls it or owns a contact exclusion on it.
         bool needsWeaponRetire(std::uint32_t slot)
         {
             const auto& weapon = state().weapons[slot];
@@ -246,8 +241,6 @@ namespace rock::native_interaction_service
             return guarded(owner, [&] {
                 if (auto s = access(owner, true, true); s != Status::Ok)
                     return s;
-                // Only optional obstacle pairs are delegated. Native
-                // actor/controller and generated self-collision policy stays core.
                 if (mask & ~collision_layer_policy::kOptionalObstacleLayers)
                     return Status::InvalidArgument;
                 extension(owner)->obstacleLayers = mask;
@@ -704,7 +697,6 @@ namespace rock::native_interaction_service
         frame.bhkWorld = reinterpret_cast<std::uintptr_t>(bhk);
         if (slot->callbacks.weaponRetire)
             invoke(*slot, frame, [&] { slot->callbacks.weaponRetire(&frame, index, slot->callbacks.context); });
-        // The parent retires its tool body immediately after this returns.
         releaseWeaponResources(slot->owner, index, world);
         service.weapons[index].command = {};
         service.weapons[index].body = ni::kInvalidBody;
@@ -714,8 +706,6 @@ namespace rock::native_interaction_service
         std::uint32_t layer, const RE::NiPoint3& point, const RE::NiPoint3& normal, std::uint32_t pointCount,
         float separationGame)
     {
-        // Only layers some extension opted into; the rest of the hand's
-        // contacts (world, clutter, its own weapon) never leave ROCK.
         if (layer >= 64 || !(state().obstacleLayers.load(std::memory_order_acquire) & (std::uint64_t{ 1 } << layer)))
             return;
         auto lease = state().gate.tryEnterCallback();

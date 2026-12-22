@@ -20,15 +20,9 @@ namespace rock::steamvr_binding
     {
         namespace policy = steamvr_binding_policy;
 
-        // Folder beside ROCK's settings that holds the installed templates.
         constexpr std::string_view kFolder = "SteamVR";
 
-        /*
-         * True when the interface's first virtual function lives in SteamVR's client runtime.
-         * OpenComposite serves the OpenVR interfaces from its own openvr_api.dll, also when its
-         * OpenXR runtime is SteamVR's (which loads vrclient_x64.dll as well), so this is what
-         * tells that the settings ROCK would write are SteamVR's.
-         */
+        // Check vtable module: OpenComposite serves OpenVR from its own DLL even when SteamVR's OpenXR runtime loads vrclient_x64.dll.
         [[nodiscard]] bool servedBySteamVr(const void* object) noexcept
         {
             const auto client = GetModuleHandleW(L"vrclient_x64.dll");
@@ -41,7 +35,6 @@ namespace rock::steamvr_binding
                 owner == client;
         }
 
-        // The first controller SteamVR reports a type for, right hand first.
         [[nodiscard]] std::string controllerType(vr::IVRSystem& system)
         {
             for (const auto role : { vr::TrackedControllerRole_RightHand, vr::TrackedControllerRole_LeftHand }) {
@@ -84,7 +77,6 @@ namespace rock::steamvr_binding
             return { reinterpret_cast<const char*>(text.data()), text.size() };
         }
 
-        // Writes content to path unless the file already holds exactly that.
         [[nodiscard]] bool writeTemplate(const std::filesystem::path& path, std::string_view content, std::string& error)
         {
             {
@@ -110,13 +102,7 @@ namespace rock::steamvr_binding
             return true;
         }
 
-        /*
-         * Once per game start: rewrites an installed template that differs from the one in this
-         * ROCK.dll, so a ROCK update reaches players who already use ROCK's binding. Checked by
-         * file, not by SteamVR's report: while ROCK's binding is active SteamVR reports the
-         * simulated controller type (oculus_touch, bench: Index with the template), so the
-         * inspection never sees the knuckles setting then.
-         */
+        // Check file content, not SteamVR's reported type: an active ROCK binding reports simulated oculus_touch.
         void refreshInstalledTemplates()
         {
             static bool done = false;
@@ -134,7 +120,6 @@ namespace rock::steamvr_binding
             }
         }
 
-        // Logs an inspection when it differs from the last one logged.
         void report(const Inspection& inspection, std::string_view note)
         {
             static std::string last;
@@ -173,7 +158,6 @@ namespace rock::steamvr_binding
                 report({}, "SteamVR did not name this game's app key; nothing to set");
                 return state;
             }
-            // Fallout 4 VR's setting for one controller ROCK has a binding for.
             const auto inspectType = [&](std::string_view type) {
                 Inspection result{};
                 result.controller = policy::controllerFor(type);

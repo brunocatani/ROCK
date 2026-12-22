@@ -23,8 +23,6 @@ namespace rock::weapon_part_runtime
 
 namespace rock::provider::runtime
 {
-    // The public Core snapshot of one internal publication; getSnapshot and
-    // frame callbacks deliver the same values.
     inline api::core::Snapshot toCoreSnapshot(const Publication& snapshot) noexcept
     {
         api::core::Snapshot result{};
@@ -55,8 +53,6 @@ namespace rock::provider::runtime
     api::Status getHeldPlacementState(api::grab::HeldPlacementState& output);
     api::Status submitHeldPlacementIntent(api::OwnerToken owner, const api::grab::HeldPlacementIntent& request);
     api::Status clearHeldPlacementIntent(api::OwnerToken owner);
-    // Collision ejection clearance and object rest (EjectionContactsService.cpp,
-    // ObjectRestService.cpp); game thread, caller already authorized.
     api::Status requestEjectionClearance(api::OwnerToken owner,
         const api::collision::EjectionClearanceRequest& request);
     api::Status cancelEjectionClearance(api::OwnerToken owner, std::uint32_t referenceFormId);
@@ -78,22 +74,16 @@ namespace rock::provider::runtime
     api::Status requestInventoryDraw(std::uint64_t owner, const api::weapon::EquipRequest& request,
         std::uint64_t& command);
     api::Status setInventoryDrawPose(std::uint64_t owner, std::uint64_t command, const api::Transform& weaponWorld);
-    std::uint64_t currentGameFrameIndex(); // Atomic game clock, including pre-publication lifecycle events.
+    std::uint64_t currentGameFrameIndex();
     const char* getModVersion();
     bool isProviderReady();
-    // Copies the latest publication; false before the first one.
     bool copyPublication(Publication& outPublication);
     std::uint32_t copyBodyContacts(api::collision::BodyContact* outContacts, std::uint32_t capacity);
-    // The hand holding the weapon's firing role, and the other hand.
     api::Hand primaryHand();
     api::Hand offhandHand();
-    // Weapon slot 0. The publication's state, then the live reads (game thread).
-    // Slot 0 unless weaponSlot names slot 1.
     api::Status copyPublishedWeaponState(api::weapon::WeaponState& outState, std::uint32_t weaponSlot = 0);
-    // The key of the publication's weapon before and after its colliders exist.
     std::uint64_t weaponInteractionKey(std::uint32_t weaponSlot = 0);
     bool queryWeaponHandling(provider_state_policy::WeaponHandling& outHandling);
-    // Grip and emitters are read for either slot; the caller has checked it.
     api::Status getWeaponGrip(api::weapon::Grip& outGrip, std::uint32_t weaponSlot);
     api::Status getWeaponClassification(api::weapon::Classification& outClassification, std::uint32_t weaponSlot);
     api::Status setAutomaticReloadBlocked(std::uint64_t ownerToken, bool blocked);
@@ -170,7 +160,6 @@ namespace rock::provider::runtime
         std::uint32_t permissions);
     rock::api::Sample sample();
     void revoke(std::uint64_t owner);
-    // Grab: interaction commands, hand state and reservations.
     api::Status requestForceGrab(std::uint64_t ownerToken, const api::grab::ForceGrabRequest& request,
         std::uint64_t& outCommandId);
     api::Status requestForceRelease(std::uint64_t ownerToken, const api::grab::ForceReleaseRequest& request,
@@ -186,7 +175,6 @@ namespace rock::provider::runtime
     api::Status getInteractionCommandResult(std::uint64_t ownerToken, std::uint64_t commandId,
         api::grab::InteractionCommandResult& outResult);
     api::Status cancelInteractionCommand(std::uint64_t ownerToken, std::uint64_t commandId);
-    // The hand's state at the last publication.
     api::Status getHandInteractionState(std::uint64_t ownerToken, api::Hand hand,
         api::grab::HandInteractionState& outState);
     api::Status getHandTargetDetails(std::uint64_t ownerToken, api::Hand hand,
@@ -199,13 +187,10 @@ namespace rock::provider::runtime
         api::grab::ReferenceInteraction& outInteraction);
     api::Status queryPowerArmorTarget(std::uint64_t ownerToken, const api::grab::ReferenceQuery& query,
         api::grab::PowerArmorTarget& outTarget);
-    void refreshSources(); // Once per WeaponParts batch before key conversion.
-    // Weapon slot 0's parts. Records carry opaque source keys; targets and
-    // drives arrive with their keys already resolved to live nodes.
+    void refreshSources();
     bool queryWeaponContact(const api::weaponparts::ContactQuery& query, api::weaponparts::ContactResult& outResult);
     std::uint32_t copyWeaponEvidenceDetails(api::weaponparts::EvidenceDetail* outDetails, std::uint32_t capacity,
         std::uint32_t weaponSlot);
-    // Weapon slot 1's sources and bone drives, by key.
     api::Status copySecondarySources(std::uint64_t generation, api::weaponparts::Source* outSources,
         std::uint32_t capacity, std::uint32_t& outCount);
     api::Status querySecondarySourcePose(std::uint64_t generation, std::uint64_t key, WeaponSourcePose& outPose);
@@ -223,7 +208,6 @@ namespace rock::provider::runtime
         std::uint32_t& outCount);
     api::Status copyWeaponPartDriveResults(std::uint64_t ownerToken, api::weaponparts::DriveResult* outResults,
         std::uint32_t capacity, std::uint32_t& outCount);
-    // The grip each hand held at the last publication.
     bool copyPartGripState(api::Hand hand, api::weaponparts::GripState& outState);
     std::uintptr_t resolveSourceKey(std::uint64_t generation, std::uint64_t key);
     std::uint64_t sourceKey(std::uint64_t generation, std::uintptr_t node);

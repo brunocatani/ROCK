@@ -31,15 +31,11 @@ namespace rock::weapon_part_points
         std::array<float, 3> world{};
         std::size_t part{ ~std::size_t{ 0 } };
         bool validWorld{};
-        // Its own source is an AttachOnly target of its group, so the hand can hold
-        // the point itself with no collider there, as before the colliders exist.
         bool seatsOnSource{};
         float surfaceDistanceSquared{ std::numeric_limits<float>::infinity() };
         std::uint64_t surfaceKey{ ~std::uint64_t{ 0 } };
     };
 
-    // A point seats on the nearest collider surface of its group's parts;
-    // ties go to the lowest body key, independent of offer order.
     inline void offerPart(Candidate& c, std::size_t part, float distance, std::uint64_t key) noexcept
     {
         if (!std::isfinite(distance) || distance < 0)
@@ -57,8 +53,6 @@ namespace rock::weapon_part_points
         float distanceSquared{};
     };
 
-    // The palm, finger and pinky probes all reach a point; the closest probe
-    // counts, within both the point's radius and the hand-probe radius.
     inline Selection nearest(std::span<const Candidate> points, api::Hand hand, const std::array<float, 3>& probe,
         float probeRadius, std::span<const std::array<float, 3>> fingerProbes = {},
         std::span<const std::array<float, 3>> pinkyProbes = {}) noexcept
@@ -104,8 +98,6 @@ namespace rock::weapon_part_points
         return result;
     }
 
-    // Protected by the provider's existing weapon-part mutex; snapshots are
-    // copied for the owner frame and never contain retained engine pointers.
     class Registry
     {
     public:

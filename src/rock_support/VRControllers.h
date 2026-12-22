@@ -1,5 +1,3 @@
-// Per-frame OpenVR controller state for ROCK's own button edges, holds,
-// haptics and controller velocity, with Primary/Offhand mapped to Right/Left.
 #pragma once
 
 #include <array>
@@ -18,8 +16,6 @@ namespace rock::vr_input
         Left,
     };
 
-    // Owned by ROCK's game-thread frame loop. No method is safe to call from a
-    // worker thread while update() is running.
     class VRControllersManager
     {
     public:

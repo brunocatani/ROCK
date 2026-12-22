@@ -1,7 +1,3 @@
-// Private Collision service operations. Included after shared owner/lifecycle helpers.
-// They fill provider API major-2 Collision records directly; the endpoint has
-// already authorized the owner and validated the caller's records.
-
     std::uint32_t copyBodyContacts(
         api::collision::BodyContact* outContacts,
         const std::uint32_t capacity)
@@ -97,7 +93,6 @@
             return api::Status::NotReady;
         }
 
-        // Each owner gets a bounded number of casts per game frame.
         const auto frameIndex = currentGameFrameIndex();
         {
             std::scoped_lock lock(s_consumerMutex);
@@ -151,7 +146,6 @@
             return api::Status::NotReady;
         }
 
-        // Each owner gets a bounded number of queries per game frame.
         const auto frameIndex = currentGameFrameIndex();
         {
             std::scoped_lock lock(s_consumerMutex);

@@ -1,10 +1,3 @@
-// ROCK's settings files on RPS Framework's settings store (RPS::Settings):
-// ROCK.toml and ROCK_Developer.toml, declared by the catalog
-// (SettingMetadata.h) joined with the compiled defaults the loader declares
-// (RockConfigLoad.cpp), the one-time migration of the INI files of earlier
-// versions (LegacyIniMigrationTable.inl), the keys a later version renamed
-// (kRenamedKeys in RockSettings.cpp) and the conversion of [Bindings] from
-// ROCK's old string form (kConversions).
 #pragma once
 
 #include "config/SettingMetadata.h"
@@ -31,8 +24,6 @@ namespace rock::config
     using RPS::Settings::Transform;
     using RPS::Settings::ValueType;
 
-    // A compiled default as the loader declares it: TOML table path, key,
-    // canonical value text and type.
     struct SettingDefault
     {
         std::string table;
@@ -49,7 +40,6 @@ namespace rock::config
         return group == Group::Developer ? RPS::Settings::Group::Developer : RPS::Settings::Group::Player;
     }
 
-    // Throws when the catalog and the loader disagree in either direction.
     [[nodiscard]] std::unique_ptr<Store> makeStore(const std::filesystem::path& directory,
         std::span<const SettingDefault> defaults);
 }

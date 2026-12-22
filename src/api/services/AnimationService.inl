@@ -1,15 +1,3 @@
-// Private Animation service operations. Included after shared owner/lifecycle helpers.
-
-    /*
-     * Selective Bethesda animation authority. ROCK preserves the authored
-     * relationship between both arms, hands and weapon, then rigidly anchors
-     * both skeleton trees to the visible first-person weapon/controller world
-     * frame while retaining the weapon's authored motion since lease
-     * acquisition. Arms covers only the two collarbone-to-hand chains; Hands
-     * adds the hand roots and finger/thumb descendants; Weapon covers only
-     * Weapon and WeaponLeft. The character root, COM, torso, head and legs
-     * remain owned by the live VR body.
-     */
     api::Status setNativeAnimationAuthority(
         std::uint64_t ownerToken,
         const ::rock::api::animation::NativeAnimationAuthorityRequest& request)
@@ -109,8 +97,6 @@
             }
         }
         outState.activeFlags = s_nativeAnimationAuthorityFlags.load(std::memory_order_acquire);
-        // Only slot 0's presentation can be under authority until the runtime
-        // keeps per-slot weapon state.
         outState.weaponSlotMask =
             (outState.activeFlags & static_cast<std::uint32_t>(::rock::api::animation::NativeAnimationAuthorityFlag::Weapon)) ? 1u : 0u;
         outState.statusFlags = hasRuntimeProvider ?
@@ -214,7 +200,6 @@
         bool published = true;
         if ((request.flags & fingerFlag) != 0) {
             frik_visual_authority::FingerLocalTransformOverride fingerLocals{};
-            // Validated above: only the 15 finger-joint bits can be set.
             fingerLocals.enabledMask = static_cast<std::uint16_t>(request.fingerLocalTransformMask);
             for (std::size_t index = 0; index < 15; ++index) {
                 const auto bit = 1u << index;

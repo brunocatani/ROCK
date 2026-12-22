@@ -63,7 +63,6 @@ namespace rock::setup_wizard
             return info ? std::string(info->displayName) : std::string("controllers");
         }
 
-        // The actions on A and X, which SteamVR's default binding takes from Index controllers and wands.
         [[nodiscard]] std::string actionsOnAandX(const fb::Bindings& bindings)
         {
             std::vector<const char*> names;
@@ -80,7 +79,6 @@ namespace rock::setup_wizard
             return text;
         }
 
-        // The window-local x of the content region's right edge, for right-aligned footer buttons.
         [[nodiscard]] float contentRight() noexcept
         {
             const auto* window = ImGui::GetCurrentWindow();
@@ -98,13 +96,10 @@ namespace rock::setup_wizard
         struct Session
         {
             Page page{ Page::Controllers };
-            // Index into `topics`.
             std::size_t topic{ 0 };
-            // The wp::kPages that have an option the store knows, in order.
             std::vector<std::size_t> topics;
             std::optional<Headset> chosen;
             SessionStart start;
-            // The last page.
             wp::Finish finish{ wp::Finish::Save };
             wp::ControllerPlan plan;
             FinishResult result;
@@ -117,7 +112,6 @@ namespace rock::setup_wizard
                 session.start.offeringBinding);
         }
 
-        // Whether an option shows now: always, or while another option has the value it needs.
         [[nodiscard]] bool shown(const std::vector<OptionState>& options, const OptionState& state)
         {
             const auto& when = state.option->shownWhen;
@@ -143,8 +137,6 @@ namespace rock::setup_wizard
     namespace
     {
         using Guarded = WizardPanel::Guarded;
-
-        // ---- drawing -----------------------------------------------------------------------
 
         struct Draw
         {
@@ -207,7 +199,6 @@ namespace rock::setup_wizard
                 ImGui::PushStyleColor(ImGuiCol_Text, rpsui::imgui_host::color(theme.onAccent));
             }
 
-            // A footer button; the accent one is the page's main action.
             [[nodiscard]] bool button(const char* label, bool accent = false, bool enabled = true, float width = 0.0f) const
             {
                 const float height = theme.targetHeight * 1.15f;
@@ -219,7 +210,6 @@ namespace rock::setup_wizard
                 return pressed && enabled;
             }
 
-            // A large choice: label, detail, the selection shown by the accent edge.
             [[nodiscard]] bool card(const char* id, const std::string_view label, const std::string_view detail,
                 bool selected, std::string_view badge = {}) const
             {
@@ -260,7 +250,6 @@ namespace rock::setup_wizard
                 return clicked;
             }
 
-            // One option: its title, a button per choice, and what the chosen one does.
             void option(OptionState& state) const
             {
                 const auto& option = *state.option;
@@ -336,14 +325,12 @@ namespace rock::setup_wizard
             ImGui::PopStyleColor();
             ImGui::SameLine(contentRight() - closeWidth);
             if (ImGui::Button("Close##header", { closeWidth, 0.0f })) {
-                // Closing before the end is a finish too: ROCK still installs the binding it would.
                 if (session.page == Page::Finished) d.g.closeRequested = true;
                 else d.g.finishRequested = wp::Finish::Close;
             }
             d.gap();
         }
 
-        // What the chosen controllers get, in words.
         void drawControllerOutcome(const Draw& d, Headset headset)
         {
             const auto& start = d.session.start;
@@ -542,8 +529,6 @@ namespace rock::setup_wizard
         }
     }
 
-    // ---- settings ------------------------------------------------------------------------------
-
     void collectSettings(const config::Setting& setting, void* opaque) noexcept
     {
         auto& start = *static_cast<SessionStart*>(opaque);
@@ -560,15 +545,11 @@ namespace rock::setup_wizard
                 start.options.push_back(std::move(state));
             }
         } catch (...) {
-            // An allocation failure leaves the option out; the wizard skips it.
         }
     }
 
-    // ---- host side -----------------------------------------------------------------------------
-
     void WizardPanel::begin(SessionStart start)
     {
-        // Page order, whatever order the store visits in.
         std::ranges::stable_sort(start.options,
             [](const OptionState& a, const OptionState& b) { return a.option < b.option; });
         std::scoped_lock lock(_mutex);
@@ -641,8 +622,6 @@ namespace rock::setup_wizard
         return "";
     }
 
-    // ---- RPS UI callbacks ----------------------------------------------------------------------
-
     void RPSUI_CALL WizardPanel::setupCallback(const fw::PanelSetup* setup, void* userData) noexcept
     {
         if (!setup || setup->size < sizeof(*setup) || !userData) return;
@@ -678,7 +657,6 @@ namespace rock::setup_wizard
         if (frame.contextGeneration != g.contextGeneration || !isOpen()) return;
         RPSUI_IMGUI_BIND(frame.imgui);
         for (std::size_t i = 0; i < g.fonts.size(); ++i) g.fonts[i] = static_cast<ImFont*>(frame.fonts[i]);
-        // A grip tap on the panel is Back.
         if (frame.backPressed) goBack(g.session);
 
         const auto& theme = *frame.theme;

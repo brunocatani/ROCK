@@ -27,8 +27,6 @@ namespace rock::loose_item_model
 {
     namespace
     {
-        // The presented model's root, so a second attach of the same tree and the
-        // frame thread's checks recognize it.
         constexpr const char* kModelNodeName = "ROCK_LooseItemModel";
         constexpr std::size_t kMaxTreeNodes = 1024;
         constexpr std::size_t kMaxPresented = 256;
@@ -44,12 +42,11 @@ namespace rock::loose_item_model
         {
             std::uint32_t reference{};
             std::uint32_t base{};
-            std::uintptr_t root{}; // Comparison only; never dereferenced.
+            std::uintptr_t root{}; // Identity only; never dereference.
             std::uint32_t modelFormId{};
         };
 
-        // Never destroyed: the process may exit with entries registered, and
-        // nothing here owns engine objects. present() runs on loading threads.
+        // Intentional leak: process exit may occur with active registrations.
         std::mutex& mutex = *new std::mutex;
         std::unordered_map<std::uint32_t, Entry>& entries = *new std::unordered_map<std::uint32_t, Entry>;
         std::array<Presented, kMaxPresented>& presented = *new std::array<Presented, kMaxPresented>{};
@@ -57,9 +54,7 @@ namespace rock::loose_item_model
 
         using Clone = RE::NiObject* (*)(RE::NiObject*, RE::NiCloningProcess*);
 
-        // FO4VR 1.2.72: 141D0DEE0 is the BSModelDB demand (byte-checked in
-        // LooseMolotovVisual.cpp and used by weapon OMOD templates), 141C13FF0
-        // CreateClone + ProcessClone (raw witnesses in LooseMolotovVisual.cpp).
+        // FO4VR 1.2.72: 0x1D0DEE0 BSModelDB demand, 0x1C13FF0 NiObject CreateClone + ProcessClone.
         bool nativeCallsAvailable()
         {
             static const bool valid =
@@ -89,7 +84,6 @@ namespace rock::loose_item_model
             return "Data/Meshes/" + std::string(value);
         }
 
-        // The object mod's own model path, or empty.
         std::string modelPathOf(const RE::TESForm* form)
         {
             const auto* mod = form ? form->As<RE::BGSMod::Attachment::Mod>() : nullptr;
@@ -99,7 +93,6 @@ namespace rock::loose_item_model
             return model && *model ? std::string(model) : std::string{};
         }
 
-        // Every node of a detached tree, bounded; empty when the tree is larger.
         std::vector<RE::NiAVObject*> collect(RE::NiAVObject* root)
         {
             std::vector<RE::NiAVObject*> nodes{ root };
@@ -114,9 +107,6 @@ namespace rock::loose_item_model
             return nodes;
         }
 
-        // Centre of the model's geometry in its root's frame, from the shapes'
-        // bounds stored in the NIF; the tree is not in a scene yet, so world
-        // bounds do not exist.
         bool geometryCentre(RE::NiAVObject* root, RE::NiPoint3& centre)
         {
             RE::NiPoint3 lo{ FLT_MAX, FLT_MAX, FLT_MAX }, hi{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
@@ -125,7 +115,6 @@ namespace rock::loose_item_model
                 auto* geometry = object->IsGeometry();
                 if (!geometry || (geometry->flags.flags & 1))
                     continue;
-                // The shape's frame relative to the model root.
                 RE::NiTransform toRoot = geometry->local;
                 for (auto* parent = geometry->parent; parent && parent != root; parent = parent->parent)
                     toRoot = transform_math::composeTransforms(parent->local, toRoot);
@@ -154,7 +143,7 @@ namespace rock::loose_item_model
                     reinterpret_cast<std::uint64_t>(&flags)) != 0 ||
                 !loaded)
                 return {};
-            // The demand's output already holds a reference for the caller.
+            // BSModelDB demand already returns an owning ref.
             source.reset(reinterpret_cast<RE::NiNode*>(loaded));
             RE::NiCloningProcess cloning{};
             cloning.copyType = RE::NiCloningProcess::CopyType::kCopyExact;
@@ -180,12 +169,9 @@ namespace rock::loose_item_model
                     slot = value;
                     return;
                 }
-            // Full: the oldest entry gives way; it stays presented but loses its
-            // generated collision until its next model load.
             presented[nextPresented++ % presented.size()] = value;
         }
 
-        // The part model the tree at root was given, or 0 when it is not known.
         std::uint32_t presentedModel(std::uintptr_t root, std::uint32_t base)
         {
             std::scoped_lock lock(mutex);
@@ -203,9 +189,6 @@ namespace rock::loose_item_model
                     slot = {};
         }
 
-        // Shows the registered model on root, or takes a stale part model off it.
-        // live: root is in the scene, so the new part's world transforms are
-        // updated here.
         void show(RE::TESObjectREFR* reference, RE::NiNode* root, bool live)
         {
             auto* base = reference->GetObjectReference();
@@ -258,12 +241,9 @@ namespace rock::loose_item_model
                     !part ? "model did not load" : "no geometry");
                 return;
             }
-            // The reference keeps its own collision bodies; the part's own
-            // collision would add bodies that move apart from them.
             for (auto* node : nodes)
                 node->collisionObject.reset();
-            // The reference's own geometry stays in the tree, hidden: native
-            // code that looks it up by name still finds it.
+            // Keep native geometry hidden rather than detached so native name lookups still find it.
             for (const auto& child : root->children)
                 if (child)
                     equipped_weapon_visual_state::setLocallyVisible(child.get(), false);
@@ -280,7 +260,6 @@ namespace rock::loose_item_model
                 reference->GetFormID(), base->GetFormID(), modelFormId, path, nodes.size());
         }
 
-        // Frame thread, under the mutex: the entry still describes the live 3D.
         bool current(const Presented& slot)
         {
             if (!slot.reference || !entries.contains(slot.base))

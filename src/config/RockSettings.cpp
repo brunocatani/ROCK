@@ -26,11 +26,7 @@ namespace rock::config
 #include "config/LegacyIniMigrationTable.inl"
         };
 
-        // Keys ROCK.toml held before a later version renamed them. Frozen like
-        // the INI table: a row leaves only with its option. The firing-hand
-        // offsets and the developer [x, y, z] options became transforms, for
-        // Mods Config's transform editor. The two scope rotations have no row:
-        // their [pitch, yaw, roll] order is not rot's, so they start again at zero.
+        // Scope rotations omitted: old [pitch, yaw, roll] order differs from transform rot.
         constexpr RPS::Settings::RenamedKey kRenamedKeys[] = {
             { "FiringHand.Left", "AimOffsetGameUnits", "FiringHand.Left", "AimOffset",
                 RPS::Settings::RenameKind::Float3ToTransformPosition },
@@ -56,7 +52,6 @@ namespace rock::config
                 RPS::Settings::RenameKind::Float3ToTransformPosition },
         };
 
-        // The hold times ROCK.toml held before each binding carried its own duration.
         struct RetiredTime
         {
             std::string_view table;
@@ -71,9 +66,6 @@ namespace rock::config
         constexpr RetiredTime kRetiredPauseHold{ "ControllerInput", "PipboyPauseHoldSeconds", 0.35f, 0.15f, 2.0f };
         constexpr std::array kRetiredTimes{ kRetiredHold, kRetiredDoubleTap, kRetiredScopeHold, kRetiredPauseHold };
 
-        /**
-         * A retired hold time in its old range, or its old default when the source has none.
-         */
         float retiredSeconds(const ConversionSource& source, const RetiredTime& time)
         {
             const auto value = source.value(time.table, time.key, ValueType::Float);
@@ -83,11 +75,6 @@ namespace rock::config
             return std::clamp(parsed, time.minimum, time.maximum);
         }
 
-        /**
-         * One binding's conversion to its CommonFramework table: from the old string form, and with the retired hold
-         * times as its duration. A file holding neither, or already holding the table without an old string, is left
-         * as it is. What the table cannot say is logged and becomes the default.
-         */
         template <fb::Function F>
         std::optional<std::string> convertBinding(const ConversionSource& source)
         {
@@ -118,7 +105,6 @@ namespace rock::config
                 &convertBinding<static_cast<fb::Function>(Index)> }... };
         }
 
-        // Each binding's conversion from the old string form and the retired hold times. Frozen like the INI table.
         constexpr auto kConversions = bindingConversions(std::make_index_sequence<fb::kFunctionCount>{});
 
         constexpr std::string_view kPlayerHeader =

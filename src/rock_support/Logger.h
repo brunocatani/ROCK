@@ -1,7 +1,3 @@
-// ROCK's logger: ROCK.log through spdlog, the logger:: functions used across the
-// plugin (each records its call site), level and pattern control, and
-// allocation-free sampling for diagnostics that would otherwise log every frame.
-// Category macros (ROCK_LOG_*) are in physics-interaction/PhysicsLog.h.
 #pragma once
 
 #include <algorithm>
@@ -46,13 +42,6 @@ namespace rock::logger::internal
     inline constexpr std::string_view kRawLoggerName{ "RAW" };
     inline constexpr std::string_view kDefaultPattern{ "%Y-%m-%d %H:%M:%S.%e [%l] %v" };
     inline constexpr auto kFlushOnLevel = spdlog::level::err;
-    /*
-     * ROCK.log is block buffered: at the default policy a line only reaches
-     * disk once the 4 KB stdio block fills, so the tail of every log ends
-     * mid-line and a freeze or a hard kill loses whatever ROCK wrote last.
-     * The developer key flushes each line instead, which costs a write per
-     * line and is why it stays off for players.
-     */
     inline bool flushImmediate = false;
     inline constexpr std::size_t kSampleThrottleSlotCount = 512;
 
@@ -67,8 +56,6 @@ namespace rock::logger::internal
         std::atomic<std::int64_t> nextAllowedMs{ 0 };
     };
 
-    // Fixed storage keeps sampled logging allocation-free before formatting.
-    // Hash collisions conservatively suppress a diagnostic until its slot expires.
     inline std::array<SampleThrottleSlot, kSampleThrottleSlotCount> sampleThrottleSlots;
 
     [[nodiscard]] constexpr int clampLogLevel(const int value) noexcept
@@ -215,10 +202,6 @@ namespace rock::logger
         return internal::loggerInstance && internal::loggerInstance->should_log(spdlog::level::critical);
     }
 
-    // Sampled messages are admitted before their arguments are evaluated:
-    // ROCK_LOG_SAMPLE_* calls admitSample() with the format literal (the
-    // throttle key) and only evaluates and formats arguments for an admitted
-    // sample. Admission claims the throttle slot, so emitSample() must follow.
     [[nodiscard]] inline bool admitSample(const spdlog::level::level_enum level, const std::string_view format,
         const int intervalMs)
     {

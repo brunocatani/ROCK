@@ -4,9 +4,7 @@
 
 namespace rock::attached_scene_lookup
 {
-    // Query only attached scene children. BSFlattenedBoneTree's native name
-    // lookup (VR 1C21260 -> 1C20D30) can create an empty NiNode from a bone
-    // table entry; that proxy is not the consumer's visible display mesh.
+    // BSFlattenedBoneTree native name lookup (VR 1C21260 -> 1C20D30) can fabricate an empty proxy NiNode; walk attached children directly.
     template <class Node, class Predicate, class Children>
     Node* find(Node* root, Predicate matches, Children children)
     {

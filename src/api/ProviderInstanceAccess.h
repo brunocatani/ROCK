@@ -10,10 +10,6 @@ namespace rock
 
 namespace rock::provider
 {
-    // The game thread owns the instance. API readers borrow it only for one
-    // bounded call; publishing nullptr drains those readers before deletion.
-    // Read admission never waits for the writer; teardown returns unavailable.
-    // No consumer callback or nested borrow may run while a Read is held.
     class ProviderInstanceAccess
     {
     public:
@@ -41,6 +37,6 @@ namespace rock::provider
 
     private:
         mutable std::shared_mutex _mutex;
-        PhysicsInteraction* _instance{ nullptr }; // Owned by ROCKMain.
+        PhysicsInteraction* _instance{ nullptr };
     };
 }

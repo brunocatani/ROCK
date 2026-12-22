@@ -19,7 +19,6 @@ namespace rock::api::discovery
             permissions };
     }
 
-    // Discovery and owner binding share the same installed contracts.
     std::span<const RegisteredInterface> registeredInterfaces() noexcept;
 
     inline const RegisteredInterface* findRegistration(std::span<const RegisteredInterface> entries, InterfaceId id,

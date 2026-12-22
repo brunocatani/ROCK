@@ -2,8 +2,6 @@
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 
-// Collision ejection clearance: validates the reference and primary weapon,
-// then hands the lease to PhysicsInteraction. Authorization is the caller's.
 namespace rock::provider::runtime
 {
     api::Status requestEjectionClearance(api::OwnerToken owner, const api::collision::EjectionClearanceRequest& request)

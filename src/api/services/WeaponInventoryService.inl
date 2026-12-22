@@ -41,9 +41,6 @@
         auto* pi = access.get();
         return pi && pi->isInitialized() ? pi->setProviderWarmInventoryWeapons(owner, items, count) : api::Status::NotReady;
     }
-    // The pose ROCK seats a firearm at in that hand (EquippedWeaponFrame,
-    // FiringGrip): consumers presenting a weapon before ROCK reveals the
-    // real one aim it here instead of guessing a grip.
     api::Status getFiringAimWorld(api::Hand hand, api::Transform& output) {
         const auto access = s_physicsInteraction.borrow();
         auto* pi = access.get();

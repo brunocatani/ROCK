@@ -1,13 +1,4 @@
-// Generated from ROCK's v0.92.2 and last pre-TOML settings catalogs and
-// example INIs. Frozen: these are the INI keys ROCK ever shipped, so the
-// table is never regenerated from the TOML catalog; a test checks every
-// target still exists. Old defaults use the old INI text. A row follows its
-// option when the option is renamed (only its target changes) and leaves
-// with it when it is removed: an old INI value for a removed option is dropped.
-// A ConversionInput row carries a retired hold time to the [Bindings] conversions,
-// which fold it into a binding's duration (kConversions in RockSettings.cpp).
-// The scope pitch, yaw and roll rows left when their options became rotation
-// transforms: a Float3Component row fills only a transform's pos.
+// Frozen historical INI keys from pre-TOML ROCK versions; do not regenerate from the TOML catalog.
 
 { "bBipodMode", "WeaponHandling", "BipodMode", LegacyKind::Value, 0, "true", "true" },
 { "bDebugDrawAuthoredGripActivationZones", "DebugOverlay", "DebugDrawAuthoredGripActivationZones", LegacyKind::Value, 0, "false", "false" },

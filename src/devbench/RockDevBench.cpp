@@ -31,37 +31,21 @@ namespace rock::devbench
     {
         using json = nlohmann::json;
 
-        // Bumped whenever a generic action changes its arguments or the shape of its answer; health reports it.
         constexpr int kToolContract = 1;
 
         constexpr auto kToolName = "rock";
 
-        // devbench's own stall watchdog is 5000ms; answering well before it keeps "ROCK did not answer" apart from
-        // "devbench is stalled".
         constexpr auto kGameThreadTimeout = std::chrono::milliseconds(2000);
 
-        // FrameBegin ran this recently, so a queued action runs at the next one. Later than this, FRIK's frame has
-        // stopped (main menu, loading) and the action goes to devbench's main-thread queue instead.
         constexpr auto kFrameStaleAfter = std::chrono::milliseconds(250);
 
-        /**
-         * Serializes an answer for the host. Invalid UTF-8 is replaced rather than thrown, so one stray byte in a
-         * setting's text can't turn an answer into a failure.
-         */
         std::string dump(const json& value) { return value.dump(-1, ' ', false, json::error_handler_t::replace); }
 
-        /**
-         * A failed call. It carries no data keys, so a caller can't read a zero out of it and take it for a value.
-         */
         std::string errorJson(const std::string& message)
         {
             return dump(json{ { "ok", false }, { "error", message } });
         }
 
-        /**
-         * A scalar argument as text: a string as it is, a number or boolean in its JSON form, so set takes value=1.5
-         * as well as value="1.5". Empty when the argument is absent or null.
-         */
         std::string argString(const json& args, const char* name)
         {
             const auto it = args.find(name);
@@ -102,10 +86,6 @@ namespace rock::devbench
                 .count();
         }
 
-        /**
-         * The TOML table and key a config, set or clear call names. Both are required: ROCK has many tables and no
-         * main one to default to.
-         */
         std::pair<std::string, std::string> sectionAndKey(const json& args, const char* action)
         {
             auto section = argString(args, "section");
@@ -120,11 +100,8 @@ namespace rock::devbench
 
         enum class RunOn
         {
-            // Queued for the game thread; the caller waits up to kGameThreadTimeout.
             GameThread,
-            // Answered on devbench's listener thread: reads only atomics and data guarded for any thread.
             Listener,
-            // Queued for ROCK's next FrameEnd, after the frame's interaction work, with PhysicsInteraction in reach.
             FrameEnd,
         };
 
@@ -142,13 +119,8 @@ namespace rock::devbench
         DevBenchAPI::IDevBenchInterface001* s_interface = nullptr;
         unsigned int s_hostBuild = 0;
 
-        // The steady-clock milliseconds of the last FrameBegin, 0 before the first.
         std::atomic<std::int64_t> s_lastFrameBeginMs{ 0 };
 
-        /**
-         * A game-thread action waiting for its frame. The promise is shared, never on the waiting thread's stack:
-         * on timeout that thread returns while the command is still queued.
-         */
         struct Command
         {
             std::function<std::string()> fn;
@@ -159,10 +131,6 @@ namespace rock::devbench
         std::vector<Command> s_commands;
         std::atomic<bool> s_hasCommands{ false };
 
-        /**
-         * One frame of state, published on the frame thread and read on the listener thread. Immutable once
-         * published; a reader keeps the one it loaded alive for as long as it needs it.
-         */
         struct Snapshot
         {
             std::uint64_t frame = 0;
@@ -171,16 +139,10 @@ namespace rock::devbench
         };
 
         std::atomic<std::shared_ptr<const Snapshot>> s_snapshot;
-        // Frame thread only.
         std::uint64_t s_publishedFrames = 0;
 
         std::string formIdText(std::uint32_t formId) { return std::format("{:08X}", formId); }
 
-        /**
-         * The liveness block: frame counts the snapshots published since the tool armed, not the engine's frames;
-         * publishedAtMs is on steady_clock, which every DLL in the process shares, so snapshots of different mods
-         * line up.
-         */
         json livenessJson(const Snapshot& snapshot)
         {
             using std::chrono::duration_cast;
@@ -238,10 +200,6 @@ namespace rock::devbench
             return out;
         }
 
-        /**
-         * The latest snapshot. A call right after the tool armed finds none yet, so it waits for the next FrameEnd's
-         * rather than failing; polled, as it happens once per session.
-         */
         std::shared_ptr<const Snapshot> waitForSnapshot()
         {
             auto snapshot = s_snapshot.load();
@@ -260,9 +218,6 @@ namespace rock::devbench
 
         json readState(const json&) { return stateJson(*waitForSnapshot()); }
 
-        /**
-         * A session override devbench set or dropped: the key's first value, or null when cleared.
-         */
         void emitOverride(const std::string& section, const std::string& key, const json& value)
         {
             emit("config.override", [&] {
@@ -283,10 +238,6 @@ namespace rock::devbench
             } catch (const std::future_error&) {}
         }
 
-        /**
-         * devbench's main-thread queue callback: runs the command and frees it. It must not throw, and execute()
-         * catches everything.
-         */
         void executeQueued(void* context)
         {
             const std::unique_ptr<Command> command(static_cast<Command*>(context));
@@ -296,12 +247,8 @@ namespace rock::devbench
         std::mutex s_frameEndLock;
         std::vector<Command> s_frameEndCommands;
         std::atomic<bool> s_hasFrameEndCommands{ false };
-        // Frame thread only: the PhysicsInteraction of the FrameEnd running the queued FrameEnd actions, or null.
         PhysicsInteraction* s_frameEndInteraction = nullptr;
 
-        /**
-         * FrameEnd action: one hand or both in detail, or null while no PhysicsInteraction exists.
-         */
         json describeHands(const json& args)
         {
             auto side = argString(args, "hand");
@@ -320,10 +267,6 @@ namespace rock::devbench
             return out;
         }
 
-        /**
-         * The names of the OpenVR buttons set in a mask: system, menu, grip, a, stick (axis 0), trigger (axis 1),
-         * axis2-axis4, otherwise button<id>.
-         */
         json buttonNames(std::uint64_t mask)
         {
             json names = json::array();
@@ -346,9 +289,6 @@ namespace rock::devbench
             return names;
         }
 
-        /**
-         * Why ROCK changed what the game saw, by testbench_telemetry::BlankReason bit.
-         */
         json blankReasonNames(std::uint32_t reasons)
         {
             using namespace testbench_telemetry;
@@ -392,10 +332,6 @@ namespace rock::devbench
             return names;
         }
 
-        /**
-         * Game thread: what ROCK does to the controller input now, per physical hand. The game-facing edit is the
-         * last controller read's, so it covers the input of about the last frame.
-         */
         json readInput(const json&)
         {
             using button_layout_policy::Slot;
@@ -456,9 +392,6 @@ namespace rock::devbench
             };
         }
 
-        /**
-         * FrameEnd action: the equipped weapons in detail, or null while no PhysicsInteraction exists.
-         */
         json describeWeapons(const json&)
         {
             auto* interaction = s_frameEndInteraction;
@@ -467,9 +400,6 @@ namespace rock::devbench
             return interaction_observers::describeWeaponsForDevBench(*interaction);
         }
 
-        /**
-         * FrameEnd action: the first weapon's model as drawn, or null while no PhysicsInteraction exists.
-         */
         json describeWeaponModel(const json&)
         {
             auto* interaction = s_frameEndInteraction;
@@ -485,7 +415,6 @@ namespace rock::devbench
             json names = json::array();
             for (const auto& action : actions())
                 names.push_back(action.name);
-            // health never waits for a snapshot.
             const auto snapshot = s_snapshot.load();
             return {
                 { "hasSnapshot", snapshot != nullptr },
@@ -497,14 +426,10 @@ namespace rock::devbench
                 { "devbench", s_hostBuild },
                 { "armed", s_armed.load(std::memory_order_relaxed) },
                 { "actions", names },
-                // Generic actions of F4VR-CommonFramework mods that ROCK's tool does not have.
                 { "unsupported", json::array({ "snapshot" }) },
             };
         }
 
-        /**
-         * Game thread: the option as the next apply reads it, with the file's value beneath it.
-         */
         json readConfig(const json& args)
         {
             const auto [section, key] = sectionAndKey(args, "config");
@@ -521,9 +446,6 @@ namespace rock::devbench
             };
         }
 
-        /**
-         * Game thread, before this frame's settings apply: the value lays over the file's from this frame on.
-         */
         json setConfig(const json& args)
         {
             const auto [section, key] = sectionAndKey(args, "set");
@@ -540,7 +462,6 @@ namespace rock::devbench
                         value));
             }
             const auto setting = g_rockConfig.settingValue(section, key);
-            // A new value of a key devbench already overrides is no event, as with F4VR-CommonFramework's tools.
             if (!hadOwn && setting)
                 emitOverride(section, key, setting->value);
             return {
@@ -552,9 +473,6 @@ namespace rock::devbench
             };
         }
 
-        /**
-         * Game thread: drops only devbench's own values; Mods Config's live preview stays.
-         */
         json clearConfig(const json& args)
         {
             if (argBool(args, "all")) {
@@ -588,9 +506,6 @@ namespace rock::devbench
             return { { "overrides", overrides } };
         }
 
-        /**
-         * The window as a table: scopes by total time, then counters and values.
-         */
         std::string perfText(const performance_profiler::DevBenchWindow& window)
         {
             auto scopes = window.scopes;
@@ -620,10 +535,6 @@ namespace rock::devbench
             return text;
         }
 
-        /**
-         * Listener thread: the profiler's accumulators are atomics, so reading never waits for or stalls a frame.
-         * ROCK's scopes do not nest, so the tree format answers flat.
-         */
         json readPerf(const json& args)
         {
             const bool reset = argBool(args, "reset");
@@ -785,10 +696,6 @@ namespace rock::devbench
             return table;
         }
 
-        /**
-         * What devbench lists for the tool: a description that names ROCK's features and every action, and one flat
-         * input schema holding every action's arguments.
-         */
         std::string buildDescriptor()
         {
             std::string text =
@@ -822,9 +729,6 @@ namespace rock::devbench
             });
         }
 
-        /**
-         * Runs an action's handler and turns what it returns or throws into the answer.
-         */
         std::string runHandler(const Action& action, const json& args)
         {
             try {
@@ -837,11 +741,7 @@ namespace rock::devbench
             }
         }
 
-        /**
-         * Listener thread: hands the command to the game thread and waits for its answer. ROCK's FrameBegin runs it
-         * while FRIK's frame runs; otherwise devbench's main-thread queue does. F4SE's task queue is never used: on
-         * Fallout 4 VR it runs tasks on worker threads.
-         */
+        // Do not use F4SE's task queue: on FO4VR it runs on worker threads.
         std::string runOnGameThread(std::function<std::string()> fn)
         {
             auto promise = std::make_shared<std::promise<std::string>>();
@@ -857,7 +757,6 @@ namespace rock::devbench
                 auto queued = std::make_unique<Command>(std::move(command));
                 if (!mainThread->RunOnMainThread(&executeQueued, queued.get()))
                     return errorJson("ROCK's frame is not running, and devbench did not queue the action");
-                // The queue owns it now; executeQueued frees it.
                 (void)queued.release();
             } else {
                 return errorJson("ROCK's frame is not running, and this devbench has no main-thread queue");
@@ -872,10 +771,6 @@ namespace rock::devbench
             return future.get();
         }
 
-        /**
-         * Listener thread: hands the command to ROCK's next FrameEnd and waits for its answer. Without FRIK's frame
-         * there is no FrameEnd to run it, and no hands to describe.
-         */
         std::string runAtFrameEnd(std::function<std::string()> fn)
         {
             const auto lastFrame = s_lastFrameBeginMs.load(std::memory_order_acquire);
@@ -929,9 +824,6 @@ namespace rock::devbench
             return runOnGameThread([action = *action, args] { return runHandler(action, args); });
         }
 
-        /**
-         * What devbench calls, on its listener thread. Nothing may be thrown back across the C ABI.
-         */
         void toolHandler(void*, const char* argsJson, void* sink, DevBenchAPI::WriteFn write)
         {
             std::string result;
@@ -945,10 +837,6 @@ namespace rock::devbench
             write(sink, result.c_str());
         }
 
-        /**
-         * Something can read what costs per-frame work, so switch it on for the rest of the session: the profiler
-         * collects what the perf action reads.
-         */
         void arm()
         {
             if (!s_armed.exchange(true, std::memory_order_relaxed))
@@ -956,10 +844,6 @@ namespace rock::devbench
         }
     }
 
-    /**
-     * Registers the "rock" tool when devbench is installed, and arms it. Game thread, once the game has loaded;
-     * devbench sets itself up at kPostLoad, so it answers by then whatever the load order.
-     */
     void registerTool()
     {
         if (s_registered.load(std::memory_order_acquire))
@@ -969,8 +853,6 @@ namespace rock::devbench
             logger::info("ROCK: devbench is not installed; the '{}' devbench tool is not registered.", kToolName);
             return;
         }
-        // Only the slots every devbench has are used (GetBuildNumber, RegisterTool, EmitEvent); a later slot must be
-        // gated on this build number.
         s_hostBuild = s_interface->GetBuildNumber();
         const auto descriptor = buildDescriptor();
         if (!s_interface->RegisterTool(kToolName, descriptor.c_str(), &toolHandler, nullptr)) {
@@ -981,10 +863,6 @@ namespace rock::devbench
         arm();
     }
 
-    /**
-     * FrameBegin, before the settings apply: notes that ROCK's frame runs, then runs the actions queued since the
-     * last one. One relaxed load while devbench is absent or nothing is queued.
-     */
     void onFrameBegin()
     {
         if (!s_registered.load(std::memory_order_relaxed))
@@ -1002,11 +880,6 @@ namespace rock::devbench
             execute(command);
     }
 
-    /**
-     * FrameEnd, every frame while armed: publishes the frame's state and emits the changes since the last one (the
-     * interaction created or destroyed, a hand grabbing or releasing, a weapon equipped or unequipped, the files
-     * reloaded). Unequipped means the weapon left its equipment index, as when dropped.
-     */
     void publishState(RockState&& state)
     {
         if (!isArmed())
@@ -1047,7 +920,6 @@ namespace rock::devbench
                 const auto& old = before.weapons[slot];
                 if (weapon.formId == old.formId)
                     continue;
-                // A switch from one weapon to another is both events, so every equip pairs with an unequip.
                 if (old.formId) {
                     emit("weapon.unequipped", [&] {
                         return json{ { "slot", slot }, { "formId", formIdText(old.formId) }, { "name", old.name } };
@@ -1064,10 +936,6 @@ namespace rock::devbench
         s_snapshot.store(std::move(snapshot));
     }
 
-    /**
-     * FrameEnd, after the state snapshot: runs the FrameEnd actions queued since the last one with this frame's
-     * PhysicsInteraction (null before FRIK's skeleton is ready). One relaxed load while nothing is queued.
-     */
     void onFrameEnd(PhysicsInteraction* interaction)
     {
         if (!s_hasFrameEndCommands.load(std::memory_order_acquire))
@@ -1090,9 +958,6 @@ namespace rock::devbench
     {
         bool canEmit() noexcept { return s_registered.load(std::memory_order_acquire); }
 
-        /**
-         * Any thread: devbench's EmitEvent only queues the event and never delivers on the caller's thread.
-         */
         void emit(std::string_view topic, const nlohmann::json& payload)
         {
             if (topic.empty() || !canEmit())

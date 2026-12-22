@@ -24,34 +24,22 @@ namespace rock::mods_config_client
         using ::mods_config::api::Saved;
         using ::mods_config::api::Value;
 
-        // The modName of ROCK's config spec.
         constexpr const char* kModName = "ROCK";
-        // The function the page's Setup Wizard button runs.
         constexpr const char* kOpenSetupWizard = "openSetupWizard";
         constexpr const char* kToggleTestbenchCapture = "toggleTestbenchCapture";
 
-        // The spec ids of the rows ROCK shows in the world while the ray is on them.
         constexpr const char* kGripZoneMarkerSizeId = "gripZoneMarkerSize";
         constexpr const char* kFiringGripReachId = "firingGripReach";
 
-        // Game thread: the menu is minimized for the wizard and comes back when the wizard is gone.
         bool g_restorePending = false;
-        // Game thread: the row the ray is on, read at FrameBegin.
         PointedPreview g_pointedPreview = PointedPreview::None;
 
-        /**
-         * The Developer page's Testbench Capture: starts a capture, or stops the running one, on the next frame.
-         */
         FunctionResult toggleTestbenchCapture(const Params&)
         {
             testbench_telemetry::requestCaptureToggle();
             return { .done = true };
         }
 
-        /**
-         * Opens the setup wizard (or takes the one already up) and minimizes the menu for it. Fails only without
-         * RPS UI Framework, which draws the wizard.
-         */
         FunctionResult openSetupWizard(const Params&)
         {
             if (!setup_wizard::isActive() && !setup_wizard::requestOpen())
@@ -62,10 +50,6 @@ namespace rock::mods_config_client
             return { .done = true };
         }
 
-        /**
-         * A value of the menu as the text ROCK's settings store reads; the store normalizes it, and a transform or a
-         * binding comes as the text of its TOML table already.
-         */
         std::string valueText(const Value& value)
         {
             return std::visit(
@@ -81,10 +65,6 @@ namespace rock::mods_config_client
                 value);
         }
 
-        /**
-         * A live setting's preview, or its Discard back to the file's value, kept by RockConfig for the next
-         * FrameBegin. The setting's TOML path is its tables, then its key.
-         */
         void onChange(const Change& change)
         {
             if (change.filePath.empty() || change.path.size() < 2)
@@ -102,25 +82,15 @@ namespace rock::mods_config_client
                 (void)g_rockConfig.setPreviewValue(PreviewOwner::ModsConfig, table, key, valueText(change.value));
         }
 
-        /**
-         * A Save wrote the files: the previews end, and the files are read at the next FrameBegin instead of after
-         * the watcher's debounce, so the saved values follow the previews without a frame of the old ones.
-         */
         void onSaved(const Saved&)
         {
             g_rockConfig.clearPreviewValues(PreviewOwner::ModsConfig);
             g_rockConfig.requestImmediateReload();
         }
 
-        /**
-         * Mods Config's F4SE message after a Save, sent to each plugin of the spec's `f4sePluginRequirements`. ROCK
-         * learns of Saves through `onSaved`, so it ignores the message; without a listener F4SE logs a failed dispatch.
-         */
+        // Empty listener prevents F4SE failed-dispatch log; Saves arrive via onSaved.
         void onModsConfigMessage(F4SE::MessagingInterface::Message*) {}
 
-        /**
-         * The menu closing ends every preview, should a Discard not have come for one.
-         */
         void onMenuEvent(MenuEventType event, std::string_view)
         {
             if (event == MenuEventType::MenuClosed)
@@ -149,11 +119,6 @@ namespace rock::mods_config_client
         }
     }
 
-    /**
-     * Every frame: tells the input remap whether the menu is open and shown (not minimized), when its pointer takes
-     * the primary trigger; reads which previewed row the ray is on; and restores the menu once the setup wizard it
-     * stepped aside for is gone.
-     */
     void update() noexcept
     {
         auto& client = ModsConfigFO4Client::get();

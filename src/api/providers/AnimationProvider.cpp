@@ -69,9 +69,7 @@ namespace rock::api::animation
         Status ROCK_CALL registerAnimationPhaseCallback(OwnerToken owner, const PhaseCallbackRegistration* registration,
             std::uint64_t* outCallbackToken) noexcept
         {
-            // Validate the record before touching the token: a binary built against
-            // the earlier (callback, userData, token) form lands here with a function
-            // pointer as the record and its userData as the token pointer.
+            // Validate record before touching outCallbackToken: legacy (callback, userData, token) callers pass a function pointer here.
             if (const auto s = checkInput(registration); s != Status::Ok)
                 return s;
             if (!outCallbackToken)

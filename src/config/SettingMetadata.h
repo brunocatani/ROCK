@@ -9,14 +9,12 @@
 
 namespace rock::config
 {
-    // The file that holds an option: ROCK.toml for players, ROCK_Developer.toml for developer overrides.
     enum class Group : std::uint8_t
     {
         Player,
         Developer,
     };
 
-    // A number's range, or each part's of a transform.
     struct SettingRange
     {
         double minimum = 0.0;
@@ -25,10 +23,7 @@ namespace rock::config
 
     struct SettingRanges
     {
-        // What the loader clamps the option to (the readClamped* helpers).
         std::optional<SettingRange> clamp{};
-        // What a slider on Mods Config's Developer page covers, for an option the loader limits in another way or
-        // not at all, or whose clamp is too wide to slide over. Never past what the loader accepts.
         std::optional<SettingRange> slider{};
     };
 
@@ -46,9 +41,6 @@ namespace rock::config
         SettingRanges ranges{};
     };
 
-    // TOML tables, file order, category headings and help for the settings files. Setting types and
-    // defaults are declared by the compiled loader. A choice's help lists "N = label" pairs, then a
-    // "label: line" explaining each.
     inline constexpr SettingMetadata kSettingMetadata[] = {
         { "Grabbing", "GrabDirection", "01. Grabbing",
             "Grab Direction\n1 = Palm Down (HIGGS Style). 2 = Fingers (Alyx Style).\nPalm Down (HIGGS Style): your "

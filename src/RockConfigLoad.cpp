@@ -19,10 +19,6 @@
 
 namespace rock::config
 {
-    // Reads loader values by TOML table and key. Over a defaults list, each
-    // read declares the value passed in as the compiled default, with the
-    // type of the read, and returns it. Over loaded values, a read returns the
-    // loaded value, or the value passed in when the file does not set it.
     class SettingReader
     {
     public:
@@ -80,9 +76,6 @@ namespace rock::config
             return value ? *value : std::string(current);
         }
 
-        /**
-         * A Table option's text, declared with the default given. The caller reads the table's keys.
-         */
         [[nodiscard]] std::string tableValue(const char* table, const char* key, std::string_view current)
         {
             if (_defaults) {
@@ -93,10 +86,6 @@ namespace rock::config
             return value ? *value : std::string(current);
         }
 
-        /**
-         * The position of a Transform option, declared as a position-only transform. A loaded transform without pos
-         * means no move.
-         */
         [[nodiscard]] RE::NiPoint3 transformPosition(const char* table, const char* key, const RE::NiPoint3& current)
         {
             if (_defaults) {
@@ -113,10 +102,6 @@ namespace rock::config
             return current;
         }
 
-        /**
-         * The rotation of a Transform option as stored, [heading, roll, attitude] in degrees (about X, Y, Z),
-         * declared as a rotation-only transform. A loaded transform without rot means no rotation.
-         */
         [[nodiscard]] RE::NiPoint3 transformRotation(const char* table, const char* key, const RE::NiPoint3& current)
         {
             if (_defaults) {
@@ -198,10 +183,6 @@ namespace
     constexpr int kDefaultHighlightIntensityMode = 2;
     constexpr const char* kDefaultHighlightColor = "blue";
 
-    /**
-     * A value clamped to the option's clamp in the settings catalog. An option read as clamped without one is a
-     * programming error, found as the compiled defaults are declared at startup.
-     */
     float clampToCatalog(const char* table, const char* key, float value)
     {
         for (const auto& metadata : rock::config::kSettingMetadata) {
@@ -214,9 +195,6 @@ namespace
         throw std::runtime_error(std::format("{} has no clamp in the settings catalog", rock::config::settingPath(table, key)));
     }
 
-    /**
-     * A number clamped to its catalog clamp; one that is not finite reads as the fallback.
-     */
     float readClampedFloat(SettingReader& ini, const char* table, const char* key, float currentValue, float fallback)
     {
         float value = static_cast<float>(ini.number(table, key, currentValue));
@@ -227,9 +205,6 @@ namespace
         return clampToCatalog(table, key, value);
     }
 
-    /**
-     * The position of a Transform option, each component clamped on its own to the catalog clamp.
-     */
     RE::NiPoint3 readClampedPosition(SettingReader& ini, const char* table, const char* key, const RE::NiPoint3& current)
     {
         const auto value = ini.transformPosition(table, key, current);
@@ -237,10 +212,6 @@ namespace
             clampToCatalog(table, key, value.z));
     }
 
-    /**
-     * The rotation of a Transform option as stored ([heading, roll, attitude] in degrees), each angle clamped on its
-     * own to the catalog clamp.
-     */
     RE::NiPoint3 readClampedRotation(SettingReader& ini, const char* table, const char* key, const RE::NiPoint3& current)
     {
         const auto value = ini.transformRotation(table, key, current);
@@ -270,7 +241,6 @@ namespace
         return rock::selection_query_policy::kDefaultGrabDirection;
     }
 
-    // Keys of the ControllerInput.Left and ControllerInput.Right tables.
     struct ButtonLayoutKey
     {
         const char* key;
@@ -315,10 +285,6 @@ namespace
         return layout;
     }
 
-    /**
-     * Reads each function's binding table. A table ROCK cannot read gives the function's default binding, and a
-     * duration out of its range is clamped; both are logged.
-     */
     void readFunctionBindings(SettingReader& ini, rock::function_binding_policy::Bindings& bindings,
         std::array<float, rock::function_binding_policy::kFunctionCount>& seconds)
     {
@@ -362,7 +328,6 @@ namespace
         return kDefaultHighlightColor;
     }
 
-    // FiringHand.DefaultHand = right | left; returns true for left.
     bool readDefaultHandLeft(SettingReader& ini, const char* table, const char* key, const bool currentLeft)
     {
         std::string configuredValue = ini.text(table, key, currentLeft ? "left" : "right");
@@ -671,7 +636,6 @@ namespace rock
             rockNativeScopeFiringGripOffsetXGameUnits = firingGripOffset.x;
             rockNativeScopeFiringGripOffsetYGameUnits = firingGripOffset.y;
             rockNativeScopeFiringGripOffsetZGameUnits = firingGripOffset.z;
-            // rot turns about X, Y, Z: ROCK's pitch, roll and yaw.
             const auto firingGripRotation = readClampedRotation(ini, "ScopePlacement",
                 "NativeScopeFiringGripFallbackRotation",
                 RE::NiPoint3(rockNativeScopeFiringGripPitchDegrees, rockNativeScopeFiringGripRollDegrees,
@@ -1067,7 +1031,6 @@ namespace rock
             ROCK_LOG_WARN(Config, "Invalid GrabAcquisition.GrabPocketRadiusGameUnits={} -- using 9.0", rockGrabPocketRadiusGameUnits);
             rockGrabPocketRadiusGameUnits = 9.0f;
         }
-        // Seat depth stop: 0 disables the correction entirely.
         rockGrabSeatDepthMaxGameUnits = static_cast<float>(
             ini.number("GrabAcquisition", "GrabSeatDepthMaxGameUnits", rockGrabSeatDepthMaxGameUnits));
         if (!std::isfinite(rockGrabSeatDepthMaxGameUnits) || rockGrabSeatDepthMaxGameUnits < 0.0f ||
@@ -1126,7 +1089,6 @@ namespace rock
                 0.0333f);
             rockGrabConvergeStableSeconds = 0.0333f;
         }
-        // Bounds are the historical 1..12-frame tuning range at 90 Hz.
         rockGrabConvergeStableSeconds = std::clamp(rockGrabConvergeStableSeconds, 0.0111f, 12.0f / 90.0f);
         rockGrabConvergeMaxSeparatingSpeedGameUnitsPerSecond = static_cast<float>(ini.number("GrabAcquisition", "GrabConvergeMaxSeparatingSpeedGameUnitsPerSecond", rockGrabConvergeMaxSeparatingSpeedGameUnitsPerSecond));
         if (!std::isfinite(rockGrabConvergeMaxSeparatingSpeedGameUnitsPerSecond) ||

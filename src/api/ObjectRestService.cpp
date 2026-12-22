@@ -2,8 +2,6 @@
 #include "api/ProviderRuntimeServices.h"
 #include "physics-interaction/core/PhysicsInteraction.h"
 
-// Collision object rest: validates the MISC reference, then hands the watch to
-// PhysicsInteraction. Authorization is the caller's.
 namespace rock::provider::runtime
 {
     api::Status watchObjectRest(api::OwnerToken owner, const api::collision::ObjectRestRequest& request,

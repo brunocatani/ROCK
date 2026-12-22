@@ -1,5 +1,3 @@
-// FO4VR runtime accessors (see Fo4VrRuntime.h). Node lookups are cached per
-// game frame; beginNodeLookupFrame() starts a new frame.
 #include "rock_support/Fo4VrRuntime.h"
 
 #include "rock_support/Fo4VrActorStatePolicy.h"
@@ -14,7 +12,6 @@ namespace rock::fo4vr
 {
     namespace
     {
-        // Advanced once per game frame by beginNodeLookupFrame().
         std::atomic<std::uint64_t> s_nodeLookupFrame{ 1 };
 
         [[nodiscard]] bool hasKeyword(const RE::BGSKeywordForm* keywordForm, const std::uint32_t keywordFormId) noexcept
@@ -87,9 +84,7 @@ namespace rock::fo4vr
             return nullptr;
         }
 
-        // The native array is sorted by equipment index. With only a left
-        // firearm present element zero is index one, not the primary Weapon
-        // attachment. Never drive the primary model using the left item's data.
+        // equippedItems is sorted by equipIndex, not indexed by it.
         RE::EquippedItem* equippedItem = nullptr;
         for (auto& entry : middleHigh->equippedItems) {
             if (entry.equipIndex.index == index) {
@@ -107,9 +102,7 @@ namespace rock::fo4vr
         const auto* weapon = static_cast<const RE::TESObjectWEAP*>(object);
         const auto weaponType = weapon->weaponData.type.get();
         if (weaponType == RE::WEAPON_TYPE::kGrenade || weaponType == RE::WEAPON_TYPE::kMine) {
-            // FO4VR keeps the selected throwable in equippedItems[0] when no
-            // hand weapon is equipped. It is inventory selection state, not a
-            // weapon presentation/occupancy identity for ROCK's hand systems.
+            // FO4VR puts the selected grenade/mine in equippedItems[0] when no hand weapon is equipped.
             return nullptr;
         }
 
@@ -129,11 +122,6 @@ namespace rock::fo4vr
         if (!skeleton)
             return nullptr;
 
-        /*
-         * The "Weapon" bone lives as long as its skeleton, and a skeleton swap
-         * (power armor) changes firstPerson3D. Search the tree once per frame
-         * and thread instead of on each of the many per-frame callers.
-         */
         struct Cache
         {
             std::uint64_t frame{ 0 };
@@ -272,7 +260,6 @@ namespace rock::fo4vr
 
     namespace
     {
-        // Atomic because input and recoil hooks can ask off the frame thread.
         RE::Setting* cachedIniSetting(std::atomic<RE::Setting*>& cache, const char* name) noexcept
         {
             auto* setting = cache.load(std::memory_order_acquire);

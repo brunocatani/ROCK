@@ -1,7 +1,3 @@
-// Private Hands service operations. Included after shared owner/lifecycle helpers.
-// They fill provider API major-2 Hands records directly; the endpoint has
-// already validated and cleared each output record.
-
     inline bool finiteHandsTransform(const api::Transform& value) noexcept
     {
         for (const float component : value.rotate) {
@@ -15,11 +11,6 @@
 
     api::Status getHandFrame(const api::Hand hand, api::hands::HandFrame& outFrame)
     {
-        /*
-         * Hand frames expose ROCK's hand authority as a value snapshot instead
-         * of a NiNode lookup: the root-flattened transform ROCK drives each
-         * frame, without promising a live scene node for it.
-         */
         if (hand != api::Hand::Right && hand != api::Hand::Left) {
             return api::Status::InvalidArgument;
         }
@@ -74,8 +65,6 @@
             return api::Status::NotReady;
         }
 
-        // The presentation keeps its own frame and generations; the control
-        // publication frozen with that capture supplies the state sequence.
         using Flag = api::hands::HandFrameFlag;
         outFrame.hand = hand;
         outFrame.flags = static_cast<std::uint32_t>(Flag::Valid) |

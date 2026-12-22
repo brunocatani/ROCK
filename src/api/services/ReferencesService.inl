@@ -1,5 +1,3 @@
-// Private References service operations. Included after shared owner/lifecycle helpers.
-
     api::Status queryReferenceInteraction(std::uint64_t ownerToken,
         const api::grab::ReferenceQuery& query, api::grab::ReferenceInteraction& out)
     {

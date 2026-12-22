@@ -33,8 +33,6 @@ namespace rock::api::weaponparts
             return Status::Ok;
         }
 
-        // Resolves a request's source selector to the live node of its weapon
-        // generation: a name to its unique source, a key to its node.
         template <class Request>
         Status resolveSource(Request& request)
         {
@@ -406,8 +404,6 @@ namespace rock::api::weaponparts
             return readSample(owner, kInterfaceId, outSample);
         }
 
-        // The models are put on the reference in the 3D attach hook the loose item
-        // states install.
         Status ROCK_CALL setLooseItemModels(OwnerToken owner, const LooseItemModel* models,
             std::uint32_t count) noexcept
         {

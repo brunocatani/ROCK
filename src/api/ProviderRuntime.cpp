@@ -90,9 +90,6 @@ namespace rock::provider::runtime
         static_cast<std::uint32_t>(WeaponClassificationSource::WeaponData));
     static_assert(static_cast<std::uint32_t>(api::weapon::ClassificationSource::EquipSlot) ==
         static_cast<std::uint32_t>(WeaponClassificationSource::EquipSlot));
-    // Public part-kind / action-role values are a wire contract for
-    // external consumers; pin every enumerator to the internal
-    // classification enums so a reorder breaks this build, not a consumer.
     static_assert(static_cast<std::uint32_t>(api::weaponparts::PartKind::Receiver) ==
         static_cast<std::uint32_t>(WeaponPartKind::Receiver));
     static_assert(static_cast<std::uint32_t>(api::weaponparts::PartKind::Barrel) ==
@@ -199,7 +196,7 @@ namespace rock::provider::runtime
     std::atomic<std::uint32_t> s_currentWorldGeneration{ 0 };
     std::atomic<std::uint32_t> s_currentSkeletonGeneration{ 0 };
     std::atomic<std::uint32_t> s_currentProviderGeneration{ 0 };
-    // Published together with the frame snapshot; indexed [right, left].
+    // [0] right, [1] left
     std::array<api::weaponparts::GripState, 2> s_lastPartGripStates{};
     std::array<provider::HandInteractionPublication, 2> s_lastHandInteractionStates{};
     api::weapon::WeaponState s_lastEquippedWeaponState{};
@@ -224,8 +221,6 @@ namespace rock::provider::runtime
     std::mutex s_offhandReservationMutex;
     OffhandReservationSlot s_offhandReservationSlot{};
 
-    // ROCK's runtime firing hand (left-hand fire); published each frame by
-    // PhysicsInteraction so primary/offhand resolution tracks who fires.
     std::atomic<bool> s_equippedWeaponFiringHandIsLeft{ false };
 
     constexpr std::uint64_t kRockIssuedOwnerTokenNamespace = 0xA000'0000'0000'0000ull;
@@ -292,10 +287,8 @@ namespace rock::provider::runtime
         static_cast<std::uint32_t>(api::weaponparts::TargetFlag::MatchSourceKey) |
         static_cast<std::uint32_t>(api::weaponparts::TargetFlag::MatchSourceName);
     constexpr std::uint32_t kProviderInvalidBodyId = 0x7FFF'FFFFu;
-    // One bit per finger local transform; a hand visual request carries 15.
     constexpr std::uint16_t kAllFingerLocalTransforms = 0x7FFFu;
 
-    // Interface IDs are 1-based; Storage is the highest.
     constexpr std::uint32_t kInterfaceSlotCount = static_cast<std::uint32_t>(rock::api::InterfaceId::Storage);
 
     struct ConsumerSlot
@@ -422,8 +415,6 @@ namespace rock::provider::runtime
     std::mutex s_equippedWeaponHandlingAuthorityMutex;
     EquippedWeaponHandlingAuthoritySlot s_equippedWeaponHandlingAuthority{};
 
-    // Owner asking that an empty slot-1 weapon dry-fire instead of reloading.
-    // API writers and the frame owner's reader share only this atomic.
     std::atomic<std::uint64_t> s_automaticReloadBlockOwner{ 0 };
 
     void clearAutomaticReloadBlockForOwner(std::uint64_t ownerToken) noexcept
@@ -431,8 +422,6 @@ namespace rock::provider::runtime
         s_automaticReloadBlockOwner.compare_exchange_strong(ownerToken, 0, std::memory_order_acq_rel);
     }
 
-    // What each slot's chamber holds, by the owner that tracks it. A lease and
-    // not a state: the marker must go away by itself when its owner stops.
     struct ChamberMarkerLease
     {
         std::uint64_t ownerToken{ 0 };
@@ -451,9 +440,6 @@ namespace rock::provider::runtime
         }
     }
 
-    // What an owner of a slot's ammunition shows on its ammo counter. A lease
-    // like the chamber marker, so the counter returns to ROCK's values by
-    // itself when the owner stops.
     struct CounterPresentationLease
     {
         std::uint64_t ownerToken{ 0 };
@@ -635,7 +621,6 @@ namespace rock::provider::runtime
         return target;
     }
 
-    // Transform is a provider or public API transform: rotate[9], translate[3], scale.
     template <class Transform>
     [[nodiscard]] bool finiteProviderTransform(const Transform& transform)
     {
@@ -926,8 +911,6 @@ namespace rock::provider::runtime
     bool hasValidWeaponPartMatcher(std::uint32_t flags, std::uint32_t bodyId, std::uintptr_t sourceRoot,
         const char* sourceName)
     {
-        // NonExclusive is a semantics flag, not a matcher: at least one match
-        // flag must still be present for the target to select anything.
         if ((flags & ~kImplementedWeaponPartTargetFlags) != 0 || (flags & kWeaponPartTargetMatcherFlags) == 0) {
             return false;
         }
@@ -1273,12 +1256,6 @@ namespace rock::provider::runtime
             }
         }
 
-        /*
-         * Queued results are live command state, not disposable polling
-         * history. The bounded queue cannot produce more live commands than
-         * this result table can hold, so rotate only through empty/terminal
-         * slots and never make an in-flight command disappear from polling.
-         */
         for (std::size_t offset = 0; offset < s_interactionResults.size(); ++offset) {
             const std::size_t index = (s_nextInteractionResultSlot + offset) % s_interactionResults.size();
             auto& slot = s_interactionResults[index];
@@ -1339,10 +1316,6 @@ namespace rock::provider::runtime
         s_forceGrabReservations.clearOwner(ownerToken);
     }
 
-    // Shared owner teardown for unregisterOwner() and callback-fault revocation.
-    // Caller must hold no provider mutexes and must have already cleared/revoked
-    // the consumer slot (so off-thread frame-only services drop stale leases on
-    // their next authorize() check even when invoked off the frame thread).
     void clearOwnerOwnedSubsystems(const std::uint64_t ownerToken,
         const api::grab::InteractionFailure interactionFailure,
         const ::rock::api::input::SuppressionInvalidationReason suppressionReason, const bool clearCoreLockedAlready)
@@ -1395,17 +1368,12 @@ namespace rock::provider::runtime
         (void)clearHandVisualAuthorityForOwner(ownerToken, api::Hand::None, true);
         clearNativeAnimationRuntimePublicationForOwner(ownerToken);
         saved_grab_offset::clearDefaultGrabPosesForOwner(ownerToken);
-        // Frame-owner-only services: clear immediately on the frame thread; off
-        // the frame thread, their next frame tick drops leases via authorize().
         if (s_frameThreadOwner.allows(static_cast<std::uint32_t>(GetCurrentThreadId()))) {
             native_secondary_actions::clearPartDrives(ownerToken);
             (void)weapon_part_collision::clear(ownerToken);
             (void)authored_interaction::clear(ownerToken, api::Hand::Left);
             (void)authored_interaction::clear(ownerToken, api::Hand::Right);
         }
-        // Completed PA commands have already left the queue and scope registry.
-        // Retire their hand attachments too, preserving the consumer's event
-        // access and any manually attached peer hand.
         {
             const auto access = s_physicsInteraction.borrow();
             if (auto* pi = access.get()) {
@@ -1551,8 +1519,6 @@ namespace rock::provider::runtime
             ? validateGenerationGuards(query.worldGeneration, query.skeletonGeneration, query.providerGeneration)
             : api::Status::NotReady;
         if (result != api::Status::Ok) {
-            // Animation-owner thread only. Preserve the query contract and log
-            // the actual rejecting authority, including during frame resets.
             static std::uint64_t lastReportedFrame = 0;
             static bool reported = false;
             const auto frame = currentGameFrameIndex();
@@ -1597,7 +1563,6 @@ namespace rock::provider::runtime
         if (!validOffhandReservationRequest(request)) {
             return api::Status::InvalidArgument;
         }
-        // One weapon today: only the primary weapon's offhand can be reserved.
         if (request.hand != offhandHand()) {
             return api::Status::HandUnavailable;
         }
@@ -1714,7 +1679,6 @@ namespace rock::provider::runtime
         current.targetSequence =
             sameHandTarget(current, previous) ? previous.targetSequence : advanceSequence(previous.targetSequence);
         if (!(current.flags & static_cast<std::uint32_t>(api::grab::HandInteractionFlag::Valid))) {
-            // Loss of observation is not a measured release.
             current.gripSequence = previous.gripSequence;
             current.releaseSequence = previous.releaseSequence;
             return;
@@ -1838,9 +1802,6 @@ namespace rock::provider
         pi.fillProviderFrameSnapshot(snapshot);
         pi.refreshProviderWeaponSources();
 
-        // These atomics are the allocation-free generation authority used by
-        // lease validation during this frame. Publishing them before pruning
-        // makes a generation transition revoke stale state in the same frame.
         s_currentWorldGeneration.store(snapshot.worldGeneration, std::memory_order_release);
         s_currentSkeletonGeneration.store(snapshot.skeletonGeneration, std::memory_order_release);
         s_currentProviderGeneration.store(snapshot.providerGeneration, std::memory_order_release);
@@ -1872,8 +1833,6 @@ namespace rock::provider
             snapshot.handReservation = currentHandReservationLocked(snapshot.offhandHand);
         }
 
-        // Source keys resolve while this frame owns the live catalog; task
-        // readers copy the published values without touching scene nodes.
         std::array<api::weaponparts::GripState, 2> partGripStates{};
         pi.fillProviderWeaponPartGripStates(partGripStates);
 
@@ -1969,8 +1928,6 @@ namespace rock::provider
             s_lastSlotOneWeaponState = slotOneWeaponState;
         }
 
-        // Revalidate against this publication before consumers run. The earlier
-        // game-clock expiry check only has the previous weapon snapshot.
         physical_reload_input::beginFrame(snapshot.frameIndex);
         support_trigger_input::beginFrame(snapshot.frameIndex);
 
@@ -2039,8 +1996,7 @@ namespace rock::provider
     {
         performance_profiler::ScopedTimer profilerTimer(performance_profiler::Scope::ProviderAnimationDispatch);
         if (!onAnimationOwnerThread()) {
-            // Graph hooks may fire before the first FRIK frame. They must not
-            // select the thread that later authorizes every gameplay endpoint.
+            // Graph hooks can fire before FRIK's first FrameBegin; do not let them claim the frame owner thread.
             if (s_frameThreadOwner.owner() != 0)
                 reportFrameThreadMismatch(static_cast<std::uint32_t>(phase));
             return;
@@ -2064,11 +2020,6 @@ namespace rock::provider
         api::animation::AnimationPhaseContext context{};
         context.phase = phase;
         context.frameIndex = phaseFrameIndex;
-        /*
-         * Truthful timing publication: the central game clock already
-         * sanitized the delta, so an unmeasurable frame publishes zero
-         * elapsed time instead of a fabricated nominal-rate value.
-         */
         context.deltaSeconds = timing.valid ? timing.deltaSeconds : 0.0f;
 
         const auto& runtime = runtime_state::currentFrame();
@@ -2143,7 +2094,6 @@ namespace rock::provider
     {
         {
             std::scoped_lock lock(s_snapshotMutex);
-            // Preserve lifecycle/terminal history, invalidate all live reads.
             s_lastSnapshot.providerReady = 0;
             s_lastSnapshot.lifecycleFlags &= ~(static_cast<std::uint32_t>(api::core::LifecycleFlag::ProviderReady) |
                 static_cast<std::uint32_t>(api::core::LifecycleFlag::GeneratedBodiesValid) |
@@ -2258,9 +2208,6 @@ namespace rock::provider
         }
 
         std::scoped_lock lock(s_interactionCommandMutex);
-        // The reservation is the durable ownership record. Result slots are a
-        // bounded polling history and may legitimately wrap while a deferred
-        // physics commit is still alive.
         return s_forceGrabReservations.matches(ownerToken, commandId);
     }
 
@@ -2281,11 +2228,6 @@ namespace rock::provider
     void clearInteractionCommandsForProviderLoss(api::grab::InteractionFailure failure)
     {
         std::scoped_lock lock(s_interactionCommandMutex);
-        /*
-         * Results remain Queued after dequeue while PhysicsInteraction owns the
-         * deferred commit. Cancel those as well as slots still in the bounded
-         * queue so consumers never observe an immortal command.
-         */
         for (auto& slot : s_interactionResults) {
             if (slot.active && slot.result.state == api::grab::InteractionCommandState::Queued) {
                 auto terminal = slot.result;
@@ -2461,8 +2403,6 @@ namespace rock::provider
             .actionRole = static_cast<WeaponActionRole>(query.actionRole),
         };
         outResolution = weapon_part_runtime::resolveTarget(std::span(runtimeTargets).first(targetCount), contact);
-        // Non-exclusive targets can match without raising whitelistActive, so
-        // a resolution is meaningful whenever either signal is set.
         return outResolution.whitelistActive || outResolution.matched;
     }
 
@@ -2582,9 +2522,6 @@ namespace rock::provider::runtime
             if (status != Status::Ok)
                 return status;
         }
-        // Until FRIK's first FrameBegin fixes the owner thread, consumers may
-        // register (and unregister) their frame and animation-phase callbacks
-        // from startup; no callback runs before that thread exists.
         const bool startupCallbackRegistration =
             (id == static_cast<std::uint32_t>(rock::api::InterfaceId::Core) && (permission == 0 || permission == 4)) ||
             (id == static_cast<std::uint32_t>(rock::api::InterfaceId::Animation) && permission == 4);

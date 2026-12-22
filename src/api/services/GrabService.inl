@@ -1,4 +1,3 @@
-// Held placement operations are coordinated by the frame owner.
     api::Status getHeldObjectPose(api::OwnerToken owner,api::Hand hand,api::grab::HeldObjectPose& output) {
         const auto access=s_physicsInteraction.borrow();const auto* pi=access.get();
         return pi?pi->getHeldObjectPose(owner,hand,output):api::Status::NotReady;
@@ -37,8 +36,6 @@
         return api::Status::Ok;
     }
 
-// Private Grab service operations. Included after shared owner/lifecycle helpers.
-
     api::Status requestForceGrab(
         std::uint64_t ownerToken,
         const api::grab::ForceGrabRequest& request,
@@ -67,8 +64,6 @@
             !isFiniteVector3(request.preferredGrabPointGame)) {
             return api::Status::InvalidArgument;
         }
-        // With Immersive Grenades off a grenade is the game's own equip and
-        // throw, so ROCK hands none out and the caller equips it.
         if (fromInventory && !g_rockConfig.rockImmersiveGrenades &&
             loose_grenade_runtime::isThrowableWeapon(
                 RE::TESForm::GetFormByID<RE::TESObjectWEAP>(request.targetFormId))) {
@@ -117,7 +112,6 @@
         return api::Status::RequestNotFound;
     }
 
-    // Force release and thrown drop share one request shape and its checks.
     template <class Request>
     api::Status validateReleaseRequest(const Request& request, std::uint32_t implementedFlags,
         std::uint32_t requireMatchingTarget, std::uint32_t useVelocity)

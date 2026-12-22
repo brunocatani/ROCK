@@ -1,5 +1,3 @@
-// Private Input service operations. Included after shared owner/lifecycle helpers.
-
     api::Status getPlacementClickState(api::input::PlacementClickState& output)
     {
         const auto access=s_physicsInteraction.borrow();
@@ -127,7 +125,6 @@
             return false;
         }
 
-        // Level state only by design: ROCK consumes its press/release edge queues internally each frame, so exposing them would race consumers.
         const auto raw = rock::input_remap_runtime::peekRawButtonState(hand == api::Hand::Left, static_cast<int>(buttonId));
         outState.available = raw.available ? 1u : 0u;
         outState.held = raw.held ? 1u : 0u;
@@ -261,6 +258,6 @@
         } catch (...) {
             static std::atomic_bool logged{ false };
             if (!logged.exchange(true)) logger::error("Native input context query failed; consumer input denied");
-            return 0; // Unavailable: consumers must not claim input on a failed query.
+            return 0;
         }
     }

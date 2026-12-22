@@ -4,8 +4,6 @@ namespace rock::provider::borrowed_callback
 {
     inline thread_local bool active = false;
 
-    // Synchronous borrowed-data visitors must not re-enter ROCK or mutate the
-    // registrations/storage whose data they are currently observing.
     class Scope
     {
         bool _previous{ active };

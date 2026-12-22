@@ -1,5 +1,3 @@
-// Private Touch service operations. Included after shared owner/lifecycle helpers.
-
     api::Status setTouchGrabTargetsForScope(
         const std::uint64_t ownerToken,
         const std::uint64_t scopeToken,

@@ -35,7 +35,6 @@ namespace rock::api::weapon
                 return s;
             outState->weaponSlot = slot;
             return invoke(owner, kInterfaceId, 1, true, [&] {
-                // Every slot publishes its state; slot 1's hands are in the record.
                 if (const auto s = p::runtime::copyPublishedWeaponState(*outState, slot); s != Status::Ok)
                     return s;
                 outState->weaponSlot = slot;
@@ -48,7 +47,6 @@ namespace rock::api::weapon
             });
         }
 
-        // The single-weapon reads: run, then name the slot the record describes.
         template <class Record, class Read>
         Status readSlot(OwnerToken owner, std::uint32_t slot, Record* outRecord, Read&& read) noexcept
         {
@@ -66,7 +64,6 @@ namespace rock::api::weapon
             });
         }
 
-        // Grip and emitters describe every equipped weapon, slot 1 included.
         Status ROCK_CALL getGrip(OwnerToken owner, std::uint32_t slot, Grip* outGrip) noexcept
         {
             if (const auto s = checkOutput(outGrip); s != Status::Ok)

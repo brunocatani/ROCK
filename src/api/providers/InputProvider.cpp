@@ -160,7 +160,6 @@ namespace rock::api::input
             *outReferenceFormId = 0;
             if (!validHand(hand))
                 return Status::InvalidArgument;
-            // ROCK holds bLeftHandedMode:VR off: the right wand is always primary.
             return invoke(owner, kInterfaceId, 1, true, [&] {
                 *outReferenceFormId = ::rock::input_remap_runtime::wandPickRefFormId(hand == Hand::Right);
                 return Status::Ok;

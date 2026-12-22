@@ -14,15 +14,7 @@ namespace rock::setup_wizard::auto_open_gate
 {
     namespace
     {
-        /*
-         * BSInputEnableManager's "is this user event enabled" check in Fallout4VR.exe 1.2.72.
-         * Raw disassembly: Papyrus Game.IsMovementControlsEnabled (0x1414467C0) calls it with
-         * the manager from 0x145932260 (address library ID 781703) and flag 1 (movement), and
-         * the native registered as IsLookingControlsEnabled (0x141446780) with flag 2. It takes
-         * the manager's lock at +0x110 and returns true when the force-enable flags at +0x120
-         * hold any requested bit or the cached enabled flags at +0x118 hold all of them. The
-         * prefix below runs through both reads; any other bytes disable the gate.
-         */
+        // FO4VR 1.2.72 0x1BACD80: BSInputEnableManager::IsUserEventEnabled (lock +0x110, enabled +0x118, force-enable +0x120; 1=movement, 2=looking).
         constexpr std::uintptr_t kFunc_IsUserEventEnabled = 0x1BACD80;
         constexpr std::array<std::uint8_t, 62> kExpectedPrefix{ 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10,
             0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x10, 0x01, 0x00, 0x00, 0x8B, 0xFA, 0x48, 0x8B, 0xF1, 0x48, 0x8B,

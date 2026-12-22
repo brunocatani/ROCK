@@ -5,10 +5,6 @@
 
 namespace rock::provider
 {
-    // A part target or drive as its owner sent it, plus the live source node
-    // its source key or name resolved to on the weapon generation. The node is
-    // ROCK-private and never crosses the ABI; TargetFlag::MatchSourceKey
-    // matches against it.
     struct PartTarget : api::weaponparts::Target
     {
         std::uintptr_t sourceRoot{ 0 };
@@ -19,8 +15,6 @@ namespace rock::provider
         std::uintptr_t sourceRoot{ 0 };
     };
 
-    // A part as ROCK's grip code sees it, resolved against the active targets.
-    // Owns a copy of the source name so it can outlive the evidence snapshot.
     struct PartQuery
     {
         std::uint64_t weaponGenerationKey{ 0 };

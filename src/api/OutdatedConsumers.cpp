@@ -16,12 +16,10 @@ namespace rock::api::discovery
         enum class Mismatch
         {
             None,
-            ConsumerOlder,  // built for an older ROCK API
-            ConsumerNewer,  // needs a newer ROCK than this one
+            ConsumerOlder,
+            ConsumerNewer,
         };
 
-        // Consumers request the exact major, minor and table size their headers
-        // declare (ROCK/Client.h), so every version refusal is a real mismatch.
         Mismatch classify(Status status, InterfaceId id, std::uint32_t requestedMajor) noexcept
         {
             switch (status) {
@@ -31,9 +29,6 @@ namespace rock::api::discovery
                         return requestedMajor < entry.descriptor.major ? Mismatch::ConsumerOlder : Mismatch::ConsumerNewer;
                 return Mismatch::None;
             case Status::UnknownInterface:
-                // A retired interface (References, Diagnostics, Configuration at
-                // any major; the old storage family at major 1), or an interface
-                // from a later ROCK.
                 if (id == InterfaceId::References || id == InterfaceId::Diagnostics || id == InterfaceId::Configuration)
                     return Mismatch::ConsumerOlder;
                 return requestedMajor < core::kMajor ? Mismatch::ConsumerOlder : Mismatch::ConsumerNewer;

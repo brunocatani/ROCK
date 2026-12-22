@@ -1,5 +1,3 @@
-// Private Core service operations. Included after shared owner/lifecycle helpers.
-
     const char* getModVersion()
     {
         return Version::NAME.data();
@@ -79,8 +77,6 @@
             if (!slot) {
                 return api::Status::OwnerNotRegistered;
             }
-            // Registration can run concurrently. Retire the Grab event callback
-            // and weapon overrides before this owner slot becomes reusable.
             grab_callbacks::clear(ownerToken);
             clearAutomaticReloadBlockForOwner(ownerToken);
             clearChamberMarkersForOwner(ownerToken);

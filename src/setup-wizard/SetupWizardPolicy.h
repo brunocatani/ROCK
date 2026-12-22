@@ -8,17 +8,6 @@
 
 #include "setup-wizard/SteamVrBindingPolicy.h"
 
-/*
- * The ROCK setup wizard's content and decisions, free of the game and of drawing:
- * its topic pages, the options each page offers in the player's words, and what
- * finishing the wizard does with the player's controllers.
- *
- * The wizard asks only what a player should decide on the first start. Every
- * other setting, and every button binding, stays in ROCK.toml and Mods Config's page.
- * Each option names a ROCK.toml setting; its choices are values that setting takes,
- * one of them its default (tests/SetupWizardTests.cpp checks both against the
- * catalog and the shipped example file).
- */
 namespace rock::setup_wizard_policy
 {
     namespace sv = steamvr_binding_policy;
@@ -46,7 +35,6 @@ namespace rock::setup_wizard_policy
 
     inline constexpr std::size_t kMaxChoices = 5;
 
-    // The option shows only while another option (`key`) is at `value`.
     struct ShownWhen
     {
         std::string_view key;
@@ -78,7 +66,6 @@ namespace rock::setup_wizard_policy
     };
 
     inline constexpr std::array kOptions{
-        // ---- Grabbing ----
         Option{ 0, "Grabbing", "GrabDirection", "Which way your hand grabs",
             { {
                 { "1", "Palm down (HIGGS style)",
@@ -109,7 +96,6 @@ namespace rock::setup_wizard_policy
             } },
             { "HighlightEnabled", "true" } },
 
-        // ---- Holding weapons ----
         Option{ 1, "FiringHand", "DefaultHand", "Your shooting hand",
             { {
                 { "right", "Right hand",
@@ -148,7 +134,6 @@ namespace rock::setup_wizard_policy
                 { "3", "It drops", "The weapon drops where it is, leaving with your hand's motion." },
             } } },
 
-        // ---- Aiming and shooting ----
         Option{ 2, "WeaponHandling", "WeaponFilteringPreset", "Steadying your aim",
             { {
                 { "0", "Off", "Weapons and held objects follow every movement of your controllers, shake included." },
@@ -183,7 +168,6 @@ namespace rock::setup_wizard_policy
                 { "3", "Vanilla", "The game's counter on the back of your hand, always shown." },
             } } },
 
-        // ---- Grenades and healing ----
         Option{ 3, "Grenades", "ImmersiveGrenades", "Grenades",
             { {
                 { "true", "Throw by hand",
@@ -196,7 +180,6 @@ namespace rock::setup_wizard_policy
                 { "false", "Like any item", "You grab them like any object and use them by bringing them to your mouth." },
             } } },
 
-        // ---- Stick click and menus ----
         Option{ 4, "WeaponHandling", "BipodMode", "Bipod",
             { {
                 { "true", "On", "Click the right stick while your weapon touches a surface to rest it there. "
@@ -210,25 +193,17 @@ namespace rock::setup_wizard_policy
             } } },
     };
 
-    // ---- finishing -----------------------------------------------------------------------------
-
     enum class Finish : std::uint8_t
     {
-        // Saves the player's choices.
         Save,
-        // Every option at ROCK's recommendation (its default), saved at once.
         Recommended,
-        // Closes without saving the options.
         Close,
     };
 
     enum class BindingAction : std::uint8_t
     {
         None,
-        // Install ROCK's SteamVR binding for `controller`.
         Install,
-        // The player chose controllers that need no binding over detected ones ROCK offers one
-        // for: stop offering it ([ControllerInput] OfferSteamVRBinding = false).
         StopOffering,
     };
 
@@ -238,11 +213,6 @@ namespace rock::setup_wizard_policy
         std::optional<sv::Controller> controller{};
     };
 
-    /*
-     * What finishing does with the controllers, the same for every Finish: the player's
-     * choice decides; without one, the detected controllers do while ROCK still offers its
-     * binding (OfferSteamVRBinding). ROCK installs only over SteamVR's default binding.
-     */
     [[nodiscard]] constexpr ControllerPlan planControllers(std::optional<sv::Headset> chosen,
         std::optional<sv::Headset> detected, sv::Status index, sv::Status vive, bool offering) noexcept
     {

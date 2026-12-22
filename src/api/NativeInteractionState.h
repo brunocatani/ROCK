@@ -20,8 +20,6 @@ namespace rock::native_interaction_service::detail
 
     struct State
     {
-        // Single game owner mutates registrations/resources while callbacks are
-        // drained. Native step/contact readers hold this gate, never a mutex.
         PhysicsCallbackQuiescenceGate gate;
         PhysicsCallbackQuiescenceGate* rockGate{};
         RetireWeapon retireWeapon{};
@@ -36,22 +34,19 @@ namespace rock::native_interaction_service::detail
         ni::Frame frame{};
         Owner driver{};
 
-        // One per ROCK weapon slot: 0 the primary weapon, 1 the second
-        // equipped (akimbo) weapon. Each slot has its own dynamic proxy.
         struct Weapon
         {
             std::uint32_t body{ ni::kInvalidBody };
             std::uint32_t excludedTarget{ ni::kInvalidBody };
             ni::WeaponCommand command{};
-            std::uint64_t commandFrame{}; // game frame of the accepted command
-            const WeaponCollision* collision{}; // only during this slot's WeaponUpdate
-            RE::NiNode* weaponNode{}; // only during this slot's WeaponUpdate
+            std::uint64_t commandFrame{};
+            const WeaponCollision* collision{};
+            RE::NiNode* weaponNode{};
             std::uint64_t generation{};
         };
 
         std::array<Weapon, api::kMaxWeaponSlots> weapons{};
 
-        // Body and command of every slot; exclusions are released separately.
         void resetWeapons()
         {
             for (auto& weapon : weapons) {
@@ -106,7 +101,7 @@ namespace rock::native_interaction_service::detail
     api::Status hasWeaponContactExclusion(Owner, std::uint32_t, const ni::BodyIdentity*, std::uint32_t*) noexcept;
     api::Status setWeaponContactExclusionLayers(Owner, std::uint32_t, std::uint64_t) noexcept;
     void releaseWeaponResources(Owner, std::uint32_t slot, RE::hknpWorld*);
-    void releaseWeaponResources(Owner, RE::hknpWorld*); // every slot
+    void releaseWeaponResources(Owner, RE::hknpWorld*);
     RE::NiTransform fromApi(const api::Transform&);
     api::Transform toApi(const RE::NiTransform&);
     RE::NiPoint3 fromApi(const api::Point3&);

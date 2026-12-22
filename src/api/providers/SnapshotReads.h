@@ -5,8 +5,6 @@
 #include <ROCK/Weapon.h>
 #include <ROCK/WeaponParts.h>
 
-// Copied publications only. These endpoints authorize observation from tasks
-// without granting access to live scene objects or gameplay mutation.
 namespace rock::api::hands
 {
     Status ROCK_CALL getHandFrame(OwnerToken, Hand, HandFrame*) noexcept;

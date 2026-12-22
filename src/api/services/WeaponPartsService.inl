@@ -1,5 +1,3 @@
-// Private WeaponParts service operations. Included after shared owner/lifecycle helpers.
-
     bool queryWeaponContact(
         const api::weaponparts::ContactQuery& query,
         api::weaponparts::ContactResult& outResult)

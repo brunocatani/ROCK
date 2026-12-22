@@ -20,8 +20,6 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-// FileWatch needs the Windows API; RockConfig.h is where ROCK has always
-// brought it in, so translation units that include it may use MAX_PATH.
 #include <Windows.h>
 
 #ifndef MAX_PATH
@@ -60,23 +58,15 @@ namespace rock
         float rockHavokTimingFixMinPhysicsFrameRate = havok_timing_fix_policy::kDefaultMinPhysicsFrameRate;
         int rockHavokTimingFixMaxSubsteps = havok_timing_fix_policy::kDefaultMaxSubsteps;
 
-        // Function-level controls; raw OpenVR button state remains untouched.
         bool rockSuppressNativeVats = false;
         bool rockOfferSteamVRBinding = true;
         int rockSetupWizardShownEdition = 0;
         int rockFarGrabStyle = static_cast<int>(far_pull_gesture::Mode::Immediate);
-        // Where the quick loot panel appears; see native_quick_loot_panel::Placement.
-        // 1: right hand (game default); 2: closer hand; 3: at the container.
         int rockQuickLootPanelPlacement = 2;
-        // Where the wand activate prompts appear; see native_activate_prompts::Placement.
-        // 1: both hands (game default); 2: closer hand; 3: at the object.
         int rockActivatePromptPlacement = 2;
         float rockGrabInputLeewaySeconds = 0.12f;
         float rockGrabInputForceSeconds = 0.08f;
-        // ControllerInput.Left/Right: physical source of each logical button, per hand (left, right).
         std::array<button_layout_policy::HandLayout, 2> rockButtonLayouts{};
-        // Bindings: the control and gesture of each gameplay function, and each one's time (a hold's hold
-        // time or a double tap's longest gap, 0 for a press or tap; function_binding_text::holdSeconds).
         function_binding_policy::Bindings rockFunctionBindings = function_binding_policy::homeBindings();
         std::array<float, function_binding_policy::kFunctionCount> rockBindingSeconds = function_binding_policy::homeSeconds();
 
@@ -87,39 +77,23 @@ namespace rock
         int rockLogSampleMilliseconds = 2000;
         bool rockLogFlushImmediate = false;
         bool rockWeaponVisibilityTrace = false;
-        /*
-         * Clock-domain note: the remaining *Frames diagnostic settings below
-         * (profiler warmup/report windows, dump/audit/log intervals) are
-         * deliberate PUBLICATION-COUNT SAMPLING — "log every Nth frame" for
-         * video/frame correlation — not gameplay durations. Gameplay behavior
-         * settings are seconds-based.
-         */
         bool rockPerformanceProfilerEnabled = false;
         int rockPerformanceProfilerLogIntervalFrames = 300;
         int rockPerformanceProfilerWarmupFrames = 120;
 
-        // Optional fixed injector grips and body-contact consumption.
         bool rockImmersiveAidEnabled = true;
 
-        // Master switch for every ROCK-owned visual recoil profile and delivery.
         bool rockImmersiveRecoil = true;
-        // Test override, independent of immersive recoil and every hold profile.
         bool rockEmergencyDisableRecoil = false;
         bool rockBipodMode = true;
         bool rockGunstockMode = false;
-        // Where gunstock mode puts the weapon's centerline sideways: a
-        // gunstock_mode::Centering value, sanitized by the loader.
         int rockGunstockCentering = static_cast<int>(gunstock_mode::kDefaultCentering);
         [[nodiscard]] gunstock_mode::Centering gunstockCentering() const noexcept
         {
             return static_cast<gunstock_mode::Centering>(rockGunstockCentering);
         }
-        // FRIK's weapon offsets replace ROCK's grip and scale (opt-in).
         bool rockFrikUserWeaponOffsets = false;
-        // FRIK's built-in offsets count too, not only the player's saved ones (opt-in).
         bool rockFrikBuiltInWeaponOffsets = false;
-        // A FRIK offset gives only the weapon's scale and place in the palm;
-        // the firing hand keeps ROCK's wrist rotation and holding grips (opt-in).
         bool rockFrikOffsetsRockHandPose = false;
         float rockBipodHandsFreeRadiusMeters = 2.0f;
         float rockLaserRecoilPercent = 100.0f;
@@ -134,26 +108,14 @@ namespace rock
         float rockDefaultOneHandRecoilPercent = 300.0f;
         float rockDefaultTwoHandRecoilPercent = 80.0f;
 
-        // ROCK-native Immersive Weapons firing-role boundary. The same
-        // release, part-carry, reattach and haptic contract follows whichever
-        // physical hand currently occupies the firing grip.
         bool rockDetachEitherHand = true;
-        // True: a loose weapon equips when the palm settles at its firing grip; false: trigger equip.
         bool rockAutoEquip = true;
-        // The last release: 1 keep, 2 Toggle Drop, 3 Auto Drop; read it through
-        // equipped_weapon_drop_policy::releaseMode.
         int rockWeaponReleaseMode = 3;
-        // 1: toggle both grips; 2: toggle firing only; 3: hold both grips.
         int rockWeaponGrabMode = 1;
-        // Auto Equip: seconds the palm settles at the firing grip.
         float rockAutoEquipSettleSeconds = 0.15f;
-        // Allow dynamic support grabs beyond authored grips. False preserves
-        // authored-grip preference and the existing missing-pose fallback.
         bool rockGrabAnywhereOnWeapon = false;
         float rockMeleeGripPitchDegrees = 0.0f;
         int rockWeaponFilteringPreset = 3;
-        // Scoped filtering: smoothing time constants while looking through a
-        // scope (0 and 0 = off) and the rotation speed at which they halve.
         float rockScopedFilterRotationSeconds = 0.15f;
         float rockScopedFilterTranslationSeconds = 0.08f;
         float rockScopedFilterReleaseDegreesPerSecond = 45.0f;
@@ -163,17 +125,9 @@ namespace rock
         float rockFiringGripHapticDurationSeconds = 0.10f;
         float rockFiringGripAttachHapticIntensity = 0.85f;
         float rockFiringGripDetachHapticIntensity = 0.30f;
-        // Ammo counter look and placement; see ammo_counters::Style.
-        // 1: Minimal; 2: Immersive; 3: Vanilla.
         int rockAmmoCounterStyle = 2;
 
-        // FiringHand.DefaultHand: the firing hand for equips that carry no physical
-        // hand (favorites, PALM, scripts) and the grenade preference. Physical
-        // Pip-Boy/trigger equips, grip handoffs and shoulder retrieval keep
-        // the acting hand. Several weapons may always be equipped; firing
-        // belongs to whichever hand holds a weapon's firing grip.
         bool rockDefaultHandLeft = false;
-        // Left firing-hand aim correction for the mirrored hold.
         float rockLeftFiringAimYawDegrees = 0.0f;
         float rockLeftFiringAimPitchDegrees = 0.0f;
         float rockLeftFiringAimOffsetXGameUnits = 0.0f;
@@ -184,10 +138,7 @@ namespace rock
         bool rockWeaponCollisionBlocksProjectiles = false;
         bool rockWeaponCollisionBlocksSpells = false;
         float rockWeaponShellCollisionGraceMs = shell_casing_grace::kDefaultMilliseconds;
-        // A/B comparison: original support hulls or bounded gap-preserving compounds.
         bool rockWeaponCollisionPreserveGaps = true;
-        // Elapsed stable-witness window before a generation-driven weapon
-        // visual rebuild commits (historical 8-frame tuning at 90 Hz).
         float rockWeaponCollisionVisualStabilizationSeconds = 0.0889f;
         float rockWeaponCollisionMaxLinearVelocity = 800.0f;
         float rockWeaponCollisionMaxAngularVelocity = 800.0f;
@@ -208,10 +159,6 @@ namespace rock
 
         bool rockEnableImmersiveScopes = true;
 
-        // Used only when generated Scope/Sight geometry is unavailable, or
-        // explicitly forced for an incorrectly accepted optic collider.
-        // Position and rotation are relative to the firing-grip palm seat in
-        // equipped Weapon axes; rotation follows native camera calibration.
         float rockNativeScopeFiringGripOffsetXGameUnits = 0.0f;
         float rockNativeScopeFiringGripOffsetYGameUnits = 0.0f;
         float rockNativeScopeFiringGripOffsetZGameUnits = 10.0f;
@@ -219,10 +166,6 @@ namespace rock
         float rockNativeScopeFiringGripYawDegrees = 0.0f;
         float rockNativeScopeFiringGripRollDegrees = 0.0f;
 
-        // Fine tuning for FO4VR's game-native world_scope.nif overlay. These
-        // offsets are applied in the calibrated model-root frame after ROCK
-        // anchors it to the resolved scope point; they do not move the native
-        // activation camera or alter its entry detection.
         float rockNativeScopeOverlayOffsetXGameUnits = 0.0f;
         float rockNativeScopeOverlayOffsetYGameUnits = 10.0f;
         float rockNativeScopeOverlayOffsetZGameUnits = 0.0f;
@@ -230,11 +173,6 @@ namespace rock
         float rockNativeScopeOverlayYawDegrees = 0.0f;
         float rockNativeScopeOverlayRollDegrees = 0.0f;
 
-        /*
-         * Canonical free-hand world collision: dynamic palm/finger proxy
-         * bodies are solver-clipped by static world surfaces and drive the
-         * rendered hand through one-way visual authority.
-         */
         float rockVanillaMeleeSwingSpeed = 300.0f;
         float rockVanillaGunBashSpeed = 400.0f;
 
@@ -363,16 +301,11 @@ namespace rock
         float rockGrabThrowMaxAngularVelocityRadiansPerSecond = 18.0f;
         float rockGrabReleaseHandCollisionDelaySeconds = 0.8f;
         bool rockShoulderStashEnabled = true;
-        // Equipped weapons remain equipped and use the native sheath/draw
-        // transition. This ROCK-owned shoulder gesture is independent of an
-        // addon's physical detach/drop capability.
         bool rockEquippedWeaponShoulderStashEnabled = true;
         bool rockShoulderStashUseBodyZoneColliders = true;
         bool rockShoulderStashUseHmdBackVolume = true;
         float rockShoulderStashEnterPaddingGameUnits = 5.0f;
         float rockShoulderStashExitPaddingGameUnits = 8.0f;
-        // Elapsed shoulder-stash contact freshness and miss tolerance
-        // (historical 4- and 18-frame tunings at 90 Hz).
         float rockShoulderStashRecentContactSeconds = 0.0444f;
         float rockShoulderStashSustainedContactMissSeconds = 18.0f / 90.0f;
         RE::NiPoint3 rockShoulderStashHmdBackRightOffsetGameUnits = RE::NiPoint3(14.0f, -18.0f, -6.85f);
@@ -402,23 +335,15 @@ namespace rock
         float rockGrabPocketRadiusGameUnits = 9.0f;
         float rockGrabSeatDepthMaxGameUnits = 30.0f;
         float rockGrabSeatDepthFootprintRadiusGameUnits = 10.0f;
-        // Penetration backstop only, and only for plate-shaped objects: a
-        // narrow footprint bounds detectable tilt penetration to r*sin(theta),
-        // which is why the seating radius above cannot double as the safety
-        // check. Irregular shapes keep the seating radius.
         float rockGrabSeatPenetrationBackstopFootprintRadiusGameUnits = 6.0f;
         float rockGrabSeatDepthSkinGameUnits = 0.5f;
-        int rockGrabCloseSeatMode = 0; // 0=current seat, 1=local grasp solve; captured per close grab.
+        int rockGrabCloseSeatMode = 0;
         float rockGrabGripInsetGameUnits = 2.0f;
         float rockGrabConvergeMaxTimeSeconds = 0.35f;
-        // Elapsed stable dwell inside the grab pocket before convergence
-        // promotes (historical 3-frame tuning at 90 Hz).
         float rockGrabConvergeStableSeconds = 0.0333f;
         float rockGrabConvergeMaxSeparatingSpeedGameUnitsPerSecond = 40.0f;
         float rockGrabAcquisitionVisualStartDistanceGameUnits = 28.0f;
         float rockGrabSurfaceBehindPalmToleranceGameUnits = 1.5f;
-        // Elapsed opposition/patch contact freshness (historical 5-frame
-        // tuning at 90 Hz).
         float rockGrabOppositionContactMaxAgeSeconds = 0.0556f;
         bool rockGrabPinchCloseSelectionEnabled = true;
         float rockGrabPinchMaxPocketDistanceGameUnits = 8.0f;
@@ -440,8 +365,8 @@ namespace rock
         float rockGrabHandReturnMaxDistance = 14.0f;
         float rockGrabHandReturnMinAngleDegrees = 5.0f;
         float rockGrabHandReturnMaxAngleDegrees = 90.0f;
-        bool rockWeaponGrabCapsuleProbes = false; // testing: loose-object capsule probes on the next dynamic weapon grip.
-        int rockLooseGrabFingerPoseMode = 0; // 0=capsule sweep, 1=pre-capsule swept arc; next loose-object grab.
+        bool rockWeaponGrabCapsuleProbes = false;
+        int rockLooseGrabFingerPoseMode = 0;
         bool rockGrabMeshJointPoseEnabled = true;
         float rockGrabFingerMinValue = 0.2f;
         float rockGrabFingerPoseSmoothingSpeed = 14.0f;
@@ -465,7 +390,6 @@ namespace rock
         bool rockSelectedCloseFingerCurlEnabled = true;
         float rockSelectedCloseFingerAnimMaxHandSpeed = 0.9f;
         float rockSelectedCloseFingerAnimValue = 0.9f;
-        // Grabbing.GrabDirection, for close and far grabs; see selection_query_policy::GrabDirection.
         int rockGrabDirection = selection_query_policy::kDefaultGrabDirection;
         bool rockPullToObjectCenterEnabled = true;
         bool rockPullLongAxisPresentationEnabled = true;
@@ -515,8 +439,6 @@ namespace rock
         float rockMouthConsumeCommitHapticIntensity = 0.85f;
     };
 
-    // Who set a preview value. Each owner sets and drops only its own, so one
-    // never ends another's.
     enum class PreviewOwner : std::uint8_t
     {
         ModsConfig,
@@ -532,7 +454,6 @@ namespace rock
 
         void reload();
 
-        // Every option the loader reads, with its compiled default and type.
         [[nodiscard]] static std::vector<config::SettingDefault> compiledDefaults();
         [[nodiscard]] static RockConfigValues parseValues(const config::LoadedValues& source);
 
@@ -541,23 +462,16 @@ namespace rock
             return _configRevision.load(std::memory_order_acquire);
         }
 
-        // Advances when a reload of the files changed a value; a preview alone leaves it.
         [[nodiscard]] std::uint64_t configFileRevision() const noexcept
         {
             return _configFileRevision.load(std::memory_order_acquire);
         }
 
-        // Receives each setting of a group, its value as the file's canonical
-        // text; the setting is borrowed for the call.
         using SettingVisitor = void (*)(const config::Setting&, void*) noexcept;
         [[nodiscard]] bool visitSettings(config::Group group, SettingVisitor visitor, void* context) const;
         [[nodiscard]] bool persistSetting(config::Group group, const char* section, const char* key,
             const char* value, std::string& error);
 
-        // Session values laid over the files', each kept by its owner (Mods
-        // Config's live preview, a devbench override) until that owner drops
-        // it, applied at the next processPendingConfigReload. The files are
-        // never written.
         [[nodiscard]] bool setPreviewValue(PreviewOwner owner, std::string_view table, std::string_view key,
             std::string_view value);
         bool discardPreviewValue(PreviewOwner owner, std::string_view table, std::string_view key);
@@ -569,14 +483,11 @@ namespace rock
             std::string table;
             std::string key;
             std::string value;
-            // The last set of the option's values, which the next apply uses.
             bool applies;
         };
 
         [[nodiscard]] std::vector<PreviewValue> previewValues() const;
 
-        // One option as the next apply reads it: the last preview value set,
-        // otherwise the file's (its default when the file lacks it).
         struct SettingValue
         {
             std::string value;
@@ -586,8 +497,6 @@ namespace rock
         };
 
         [[nodiscard]] std::optional<SettingValue> settingValue(std::string_view table, std::string_view key) const;
-        // Reloads the files at the next processPendingConfigReload, without
-        // waiting for the watcher's debounce.
         void requestImmediateReload() noexcept;
 
         void processPendingConfigReload();
@@ -607,9 +516,6 @@ namespace rock
 
         void startFileWatch();
 
-        // Configuration tasks may visit/save concurrently with a runtime reload.
-        // Only load/reload applies live values on the runtime owner. API writes
-        // persist under this lock and request that owner's normal reload.
         mutable std::mutex _storeMutex;
         std::unique_ptr<config::Store> _store;
         std::unique_ptr<filewatch::FileWatch<std::string>> _fileWatch;
@@ -624,10 +530,6 @@ namespace rock
             std::string value;
         };
 
-        // Under _storeMutex: the preview values keyed by settingPath, each
-        // key's in the order their owners set them (the last applies, an owner
-        // has one at most), the preview revision bumped with each change, and
-        // the store and preview revisions the live values were parsed from.
         std::map<std::string, std::vector<PreviewEntry>, std::less<>> _previewValues;
         std::uint64_t _previewRevision = 0;
         std::uint64_t _appliedStoreRevision = 0;

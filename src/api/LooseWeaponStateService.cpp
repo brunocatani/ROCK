@@ -28,26 +28,18 @@ namespace rock::loose_weapon_state
             RE::NiPointer<RE::NiAVObject> model;
             bool retiring{}, pending{ true };
             std::uintptr_t failedModel{};
-            // ROCK's own carried state (see carry): bound to one reference by
-            // its handle, since a dropped reference's form ID is reused.
             bool carried{};
             RE::ObjectRefHandle handle{};
             std::uint64_t sequence{};
         };
 
-        // No consumer holds this token: discovery never issues it.
         constexpr api::OwnerToken kCarriedOwner = ~api::OwnerToken{ 0 };
         std::uint64_t carriedSequence{};
 
-        // Value-only descriptions; native model callbacks never retain engine
-        // pointers or call back into a consumer. Registry mutations are bounded.
-        // Never destroyed: entries hold engine models, which DLL detach must not release.
+        // Intentional leak: entries hold engine models that must not release during DLL detach.
         std::array<Entry, 256>& entries = *new std::array<Entry, 256>{};
         std::mutex mutex;
-        // 1403EDB20: stores a reference's 3D (null releases it). Load3D, the
-        // queued model loader and the virtual Set3D (slot 0x88, 1403ECE40) all
-        // end here, so every model a reference receives passes through it;
-        // the virtual slot alone sees only script and teardown calls.
+        // FO4VR 1.2.72 0x3EDB20: central TESObjectREFR 3D attach/release (Load3D, queued loader, virtual Set3D).
         using Attach3D = void (*)(RE::TESObjectREFR*, RE::NiAVObject*, bool);
         Attach3D original{};
         constexpr std::uintptr_t kAttach3D = 0x3EDB20;
@@ -104,8 +96,6 @@ namespace rock::loose_weapon_state
                 targets[i] = path(root, state.parts[i].path, weapon);
             for (std::uint32_t i = 0; i < state.count; ++i) {
                 if (!targets[i]) {
-                    // A saved attachment ancestor may share its name with accessories.
-                    // Its uniquely resolved descendants identify the exact branch.
                     const std::string_view prefix = state.parts[i].path;
                     RE::NiAVObject* candidate{};
                     bool conflict = false;
@@ -167,9 +157,6 @@ namespace rock::loose_weapon_state
             std::array<Node, 256> nodes{};
             nodes[0] = { root, 0, 0 };
             std::size_t count = 1;
-            // One bounded dump per rejected model (failedModel suppresses repeats).
-            // Actual parents/slots distinguish assembly differences from a lookup
-            // bug without another diagnostic-only build or pointer guessing.
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& item = nodes[i];
                 auto* branch = item.value->IsNode();
@@ -193,8 +180,6 @@ namespace rock::loose_weapon_state
 
         void attach3D(RE::TESObjectREFR* ref, RE::NiAVObject* model, bool queued) noexcept
         {
-            // The native caller owns the model. Apply only to a detached incoming
-            // tree before native publication; never touch shared templates.
             try {
                 if (model && !model->parent) {
                     apply(ref, model);
@@ -222,7 +207,6 @@ namespace rock::loose_weapon_state
             found = std::find_if(entries.begin(), entries.end(), [](const auto& e) { return !e.owner && !e.retiring; });
         if (found == entries.end())
             return api::Status::CapacityFull;
-        // A consumer's state replaces ROCK's carried one for the same item.
         found->carried = false;
         found->handle = {};
         found->owner = owner;
@@ -272,8 +256,6 @@ namespace rock::loose_weapon_state
     {
         std::scoped_lock lock(mutex);
         std::size_t count{};
-        // A native dummy root can precede its attachment assembly. A missing path
-        // is a diagnostic witness, not a permanent rejection of that root pointer.
         for (const auto& e : entries)
             if (e.owner && !e.carried && !e.key.unique && count < output.size())
                 output[count++] = e.key.owner;
@@ -287,7 +269,6 @@ namespace rock::loose_weapon_state
         const contract::ItemKey key{ reference->GetObjectReference()->GetFormID(), reference->GetFormID(), 0 };
         {
             std::scoped_lock lock(mutex);
-            // Dropped weapons that were picked up or deleted since.
             for (auto& e : entries)
                 if (e.carried && !e.handle.get())
                     e = {};
@@ -299,7 +280,6 @@ namespace rock::loose_weapon_state
                 found = std::find_if(entries.begin(), entries.end(),
                     [](const auto& e) { return !e.owner && !e.retiring; });
             if (found == entries.end()) {
-                // Full of consumer and carried states: the oldest carried one gives way.
                 for (auto candidate = entries.begin(); candidate != entries.end(); ++candidate)
                     if (candidate->carried && (found == entries.end() || candidate->sequence < found->sequence))
                         found = candidate;
@@ -319,7 +299,6 @@ namespace rock::loose_weapon_state
         }
         ROCK_LOG_INFO(Weapon, "Dropped weapon carries driven part poses ref={:08X} weapon={:08X} parts={} first='{}'",
             reference->GetFormID(), key.weapon, state.count, state.parts[0].path);
-        // A model that already exists never passes through the attach hook again.
         if (auto* model = reference->Get3D())
             apply(reference, model);
     }
@@ -343,7 +322,6 @@ namespace rock::loose_weapon_state
             std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.owner && e.key == key; });
         if (found == entries.end())
             return false;
-        // Another reference now has the dropped weapon's form ID.
         if (found->carried && found->handle != ref->GetHandle()) {
             *found = {};
             return false;
@@ -393,7 +371,6 @@ namespace rock::loose_weapon_state
         for (std::uint32_t i = 0; i < found->state.count; ++i) {
             auto* node = targets[i];
             const auto& p = found->state.parts[i];
-            // Whole-model placement/visibility belong to the native reference.
             if (node == root || node == model)
                 continue;
             unpackRotation(node->local.rotate.entry, p.local.rotate);

@@ -13,7 +13,6 @@ namespace rock::api::collision
 
         bool validHand(Hand hand) noexcept { return hand == Hand::Right || hand == Hand::Left; }
 
-        // Validates a caller array of public records before any write.
         template <class Record>
         Status checkOutputs(Record* records, std::uint32_t capacity, std::uint32_t maxCapacity,
             std::uint32_t* outCount) noexcept

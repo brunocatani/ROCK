@@ -64,9 +64,6 @@ namespace rock::storage_interaction
             std::uint64_t deadline{};
         };
 
-        // The frame owner owns requests/scene/body lifetime. Native drive,
-        // simulation filtering and manifold callbacks borrow through this gate.
-        // They never resolve consumer pointers or perform structural mutations.
         struct Service
         {
             std::array<Display, totalDisplays> displays;
@@ -75,7 +72,6 @@ namespace rock::storage_interaction
             RE::hknpWorld* world{};
             void* bhk{};
 
-            // Palm and all finger segments; the forearm remains excluded.
             struct HandBody
             {
                 std::uint32_t id{ policy::invalidBody };
@@ -87,8 +83,7 @@ namespace rock::storage_interaction
             std::atomic_bool active{};
         };
 
-        // Never destroyed: displays hold engine references, generated bodies and
-        // preparation coroutines, none of which DLL detach may release.
+        // Intentional leak: displays hold engine refs and Havok bodies that must not release at DLL detach.
         Service& service = *new Service;
 
         api::Status authorize(api::OwnerToken owner, unsigned permissions = 2)
@@ -220,8 +215,6 @@ namespace rock::storage_interaction
 
         bool advancePreparation(Display& value)
         {
-            // One shared slice per frame, with bounded coroutine quanta. Dense
-            // meshes can finish promptly without doing an entire fit at once.
             const auto start = std::chrono::steady_clock::now();
             for (unsigned resumes = 0; resumes < 512; ++resumes) {
                 if (!value.preparation.step())
@@ -243,8 +236,7 @@ namespace rock::storage_interaction
                 (!physics.getRightHand().isHolding() || physics.getRightHand().getHeldRef() != parent) &&
                 (!physics.getLeftHand().isHolding() || physics.getLeftHand().getHeldRef() != parent))
                 return nullptr;
-            // Body holsters attach to the loaded third-person skeleton, as
-            // published by FRIK. Actor Get3D may select its first-person tree.
+            // Player holsters attach to the 3P skeleton (world root); Get3D may return 1P.
             RE::NiAVObject* root =
                 parent == RE::PlayerCharacter::GetSingleton() ? fo4vr::getWorldRootNode() : parent->Get3D();
             const RE::BSFixedString name(value.request.nodeName);
@@ -338,8 +330,6 @@ namespace rock::storage_interaction
         }
         if (!slot)
             return api::Status::CapacityFull;
-        // A changed item or collision mode retires the old body at the next
-        // safe physics update.
         if (slot->owner &&
             (slot->request.item.stackKey != request->item.stackKey ||
                 slot->request.item.instanceKey != request->item.instanceKey ||
@@ -499,9 +489,6 @@ namespace rock::storage_interaction
             result->distanceGame = distance;
             result->acquisitionRadiusGame = radius;
         }
-        // The consumer has requested a pose for this display. Offer cold
-        // saved items to the normal native probe in the owner update, not
-        // by equipping/unparking them and not on the caller's read stack.
         if (!result->valid)
             found->authoredRequestedUntil = frame.frameIndex + 3;
         return api::Status::Ok;
@@ -645,16 +632,11 @@ namespace rock::storage_interaction
                         RE::TESForm::GetFormByID<RE::TESObjectWEAP>(item.baseFormId), node, selected.instance.get());
             }
             if (!collides(entry.request)) {
-                // Authored-pose harvesting above is independent of collision.
-                // Retire any former colliding registration under the existing
-                // mutation gates; skip extraction, shape building and body drive.
                 if (entry.rebuild || entry.body.isValid() || entry.shape || !entry.groups.empty()) {
                     const auto requested = entry.authoredRequestedUntil;
                     retire(entry, service.world);
                     entry.authoredRequestedUntil = requested;
                 }
-                // Retain only the validated scene node so authored-grip queries
-                // need an ancestry check, not another full skeleton search.
                 entry.node.reset(node);
                 continue;
             }
@@ -663,8 +645,6 @@ namespace rock::storage_interaction
                 std::abs(entry.sourceScale - node->world.scale) > .0001f ||
                 entry.physicsScale != physics_scale::gameToHavok()) {
                 retire(entry, service.world);
-                // Bound scene extraction too, including simultaneous consumer
-                // registrations. Retired sources cannot leave stale contacts.
                 if (captured)
                     continue;
                 captured = true;
@@ -722,8 +702,6 @@ namespace rock::storage_interaction
             if (entry.body.isValid()) {
                 auto target = node->world;
                 target.scale = 1;
-                // A consumer reparent is placement, not a physical sweep across
-                // the player. The unchanged local mesh keeps its fitted hull.
                 if (reparented) {
                     if (!placeGeneratedKeyframedBodyImmediately(entry.body, target)) {
                         ROCK_LOG_SAMPLE_WARN(Hand, 1000, "Stored display reparent placement failed; collider retired");
@@ -759,8 +737,6 @@ namespace rock::storage_interaction
             if (entry.body.isValid()) {
                 const auto result =
                     driveGeneratedKeyframedBody(world, entry.body, entry.drive, timing, "stored-display", 0);
-                // Structural changes belong to the frame owner. The callback only
-                // withdraws admission and requests retirement at the next update.
                 if (result.shouldRequestRebuild() || result.skippedStale)
                     entry.rebuild = true;
             }

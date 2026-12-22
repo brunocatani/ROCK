@@ -3,8 +3,7 @@
 
 namespace rock::loose_weapon_state
 {
-    // NiMatrix3 has three padded NiPoint4 rows; the provider uses nine floats.
-    // Copy coefficients, never the native matrix storage or its padding.
+    // NiMatrix3 rows are padded NiPoint4; copy 3x3 scalars explicitly.
     template <class NativeRows>
     constexpr void packRotation(float (&packed)[9], const NativeRows& rows) noexcept
     {

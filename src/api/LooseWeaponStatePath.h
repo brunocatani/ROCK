@@ -4,8 +4,6 @@
 
 namespace rock::loose_weapon_state
 {
-    // Match complete chains. Repeated attachment names are only ambiguous
-    // when more than one complete path reaches a target.
     template <class Node, class Children, class Name>
     Node* completeItemPath(Node* root, std::string_view path, Children children, Name name)
     {
@@ -46,14 +44,9 @@ namespace rock::loose_weapon_state
         return found;
     }
 
-    // A saved equipped path may include the instance wrapper that is itself
-    // the root of the loose tree. Match a whole component, never a prefix.
     constexpr std::string_view relativeItemPath(std::string_view root, std::string_view path,
         std::string_view instance = {}) noexcept
     {
-        // Native loose assemblies use asset-defined root names, replacing
-        // the actor's exact Weapon (base form) wrapper. P-Receiver is the
-        // receiver attachment below that parent, not the parent itself.
         if (!root.empty() && root != "Weapon" && !instance.empty()) {
             const auto first = path.find('/');
             if (path.substr(0, first) == instance) {

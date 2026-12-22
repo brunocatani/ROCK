@@ -38,8 +38,6 @@ namespace rock::native_interaction_service::detail
     {
         RE::hknpWorld* world() { return current ? reinterpret_cast<RE::hknpWorld*>(current->frame.world) : nullptr; }
 
-        // Reads the live identity of a body in the callback's world: the body
-        // slot, its collision object, owner node and owning world must agree.
         bool liveIdentity(std::uint32_t id, ni::BodyIdentity& identity)
         {
             havok_world_lock::ScopedWorldReadLock lock(world());
@@ -75,7 +73,6 @@ namespace rock::native_interaction_service::detail
             return world() && liveIdentity(expected.body, live) && live == expected;
         }
 
-        // Any slot ROCK drives; a slot without a live proxy has no weapon body.
         Status weaponSlot(Owner owner, std::uint32_t slot)
         {
             if (auto s = api::boundary::checkWeaponSlot(slot); s != Status::Ok)

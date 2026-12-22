@@ -184,9 +184,6 @@ namespace rock::provider
             return wildcardMatch;
         }
 
-        // Whether a live target lets this hand latch with a grip already held
-        // (AcquireWhileGripHeld). Asked every frame a grip is held, before any
-        // contact is collected.
         [[nodiscard]] bool hasHeldGripTarget(const api::Hand hand, const std::uint32_t worldGeneration,
             const std::uint32_t skeletonGeneration, const std::uint32_t providerGeneration,
             const std::uint64_t frameIndex)
@@ -279,8 +276,6 @@ namespace rock::provider
                 }
                 if (outStates && copied < maxStates) {
                     outStates[copied] = slot.state;
-                    // Every copied state is live now, so it carries the current collision generation: a state no
-                    // hand has acted on would otherwise read 0, and one written earlier an older generation.
                     outStates[copied].collisionGeneration = collisionGeneration;
                     ++copied;
                 } else if (outStates) {

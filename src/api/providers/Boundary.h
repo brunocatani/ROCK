@@ -5,9 +5,6 @@
 
 namespace rock::api::boundary
 {
-    // A weapon slot is the native equipment index. ROCK publishes slot 0 only
-    // until the runtime keeps per-slot weapon state; slot 1 is valid but
-    // TargetUnavailable.
     inline Status checkWeaponSlot(std::uint32_t slot) noexcept
     {
         return slot < kMaxWeaponSlots ? Status::Ok : Status::InvalidArgument;

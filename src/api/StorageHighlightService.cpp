@@ -26,12 +26,10 @@ namespace rock::storage_highlight
         using native_interaction_service::detail::finite;
         using native_interaction_service::detail::fromApi;
 
-        // A ghost copies at most this many render shapes of the source model.
         constexpr std::size_t kMaxGhostShapes = 32;
         constexpr std::size_t kMaxGhostWalk = 128;
 
-        // FO4VR 1.2.72 NiObject clone entry (CreateClone + ProcessClone), the
-        // call LooseMolotovVisual and the secondary bone bindings verify.
+        // FO4VR 1.2.72 0x1C13FF0: NiObject CreateClone + ProcessClone.
         constexpr std::uintptr_t kCloneRva = 0x1C13FF0;
         constexpr auto kClonePrologue = std::to_array<std::uint8_t>(
             { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20 });
@@ -48,11 +46,10 @@ namespace rock::storage_highlight
             VatsSelectionHighlight highlight;
         };
 
-        // Game thread only. Never destroyed: a slot holds engine references and its
-        // VATS highlight stops through the engine, which DLL detach must not reach.
+        // Intentional leak: slots hold engine refs and VATS highlights that must not run at DLL detach.
         std::array<Slot, contract::kMaxHighlights>& slots = *new std::array<Slot, contract::kMaxHighlights>{};
         float pulseClock{};
-        int cloneVerified{};  // 0 unknown, 1 verified, -1 refused
+        int cloneVerified{};
 
         bool pulsing(const Slot& slot)
         {
@@ -64,7 +61,6 @@ namespace rock::storage_highlight
             return (request.flags & static_cast<std::uint32_t>(contract::HighlightFlag::Ghost)) != 0;
         }
 
-        // One shared glow: it blinks (about 1.2 Hz) while any highlight pulses.
         float intensity()
         {
             const bool blink = std::any_of(slots.begin(), slots.end(), [](const Slot& s) { return s.owner && pulsing(s); });
@@ -107,13 +103,6 @@ namespace rock::storage_highlight
             slot.deadline = slot.retry = 0;
         }
 
-        /*
-         * A visual-only copy of the reference's model: a fresh node holding a
-         * clone of every visible, unskinned render shape, each placed at its
-         * pose relative to the model root. No node of the source (and no
-         * collision object) is cloned, so the copy never enters a physics
-         * world and shares no Havok system with the original.
-         */
         RE::NiPointer<RE::NiNode> buildGhost(RE::NiAVObject* source, std::uint32_t referenceId)
         {
             auto clone = cloneEntry();
@@ -170,9 +159,6 @@ namespace rock::storage_highlight
             return ghost;
         }
 
-        // Keeps the ghost at ghostWorld beneath the node that holds the
-        // reference's model in the scene (its cell's object node), which the
-        // renderer draws. The player's 3D root would carry it with the player.
         bool placeGhost(Slot& slot)
         {
             auto* source = slot.reference->Get3D();

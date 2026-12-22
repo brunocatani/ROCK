@@ -46,15 +46,8 @@ namespace rock
         }
     }
 
-    /**
-     * Applies the store's values with the preview values on top, reading the files first when readFiles is set; a
-     * preview alone reparses the values the last read cached. Returns false when the store is busy (the reload stays
-     * pending) or missing; applies nothing when neither the files nor the preview values changed.
-     */
     bool RockConfig::loadStore(bool createConsumer, bool readFiles)
     {
-        // Do not stall the runtime frame behind an API visitor or file edit.
-        // Keep the existing pending reload until the configuration task finishes.
         std::unique_lock lock(_storeMutex, std::try_to_lock);
         if (!lock.owns_lock()) {
             (readFiles ? _reloadPending : _previewPending).store(true, std::memory_order_release);
@@ -88,7 +81,7 @@ namespace rock
         _appliedPreviewRevision = _previewRevision;
         const auto previewCount = _previewValues.size();
         _configRevision.fetch_add(1, std::memory_order_acq_rel);
-        lock.unlock(); // Subscribers may inspect the newly applied catalog.
+        lock.unlock();
         if (readFiles) {
             ROCK_LOG_INFO(Config, "ROCK configuration applied (revision={}, logLevel={} {}, preview values={})",
                 configRevision(), rockLogLevel, logging_policy::logLevelName(rockLogLevel), previewCount);
@@ -154,11 +147,6 @@ namespace rock
         return true;
     }
 
-    /**
-     * Keeps the owner's preview value of an option of either file, in its canonical text, until that owner drops it.
-     * Of several owners' values of one option the last set applies. False, and logged, for an option the catalog lacks
-     * or a value its type cannot hold.
-     */
     bool RockConfig::setPreviewValue(PreviewOwner owner, std::string_view table, std::string_view key,
         std::string_view value)
     {
@@ -184,9 +172,6 @@ namespace rock
         return false;
     }
 
-    /**
-     * Drops the owner's preview value of an option; false when it had none.
-     */
     bool RockConfig::discardPreviewValue(PreviewOwner owner, std::string_view table, std::string_view key)
     {
         std::scoped_lock lock(_storeMutex);
@@ -204,9 +189,6 @@ namespace rock
         return true;
     }
 
-    /**
-     * Drops every preview value of the owner and returns how many it had.
-     */
     std::size_t RockConfig::clearPreviewValues(PreviewOwner owner)
     {
         std::scoped_lock lock(_storeMutex);
@@ -222,9 +204,6 @@ namespace rock
         return removed;
     }
 
-    /**
-     * Every owner's preview values, by option path. A path is "table.key", and keys never hold a '.'.
-     */
     std::vector<RockConfig::PreviewValue> RockConfig::previewValues() const
     {
         std::scoped_lock lock(_storeMutex);
@@ -239,10 +218,6 @@ namespace rock
         return values;
     }
 
-    /**
-     * The option's value as the next apply reads it, with the file's value beneath; nullopt for an option the
-     * catalog lacks or before the settings load.
-     */
     std::optional<RockConfig::SettingValue> RockConfig::settingValue(std::string_view table, std::string_view key) const
     {
         std::scoped_lock lock(_storeMutex);
@@ -260,14 +235,8 @@ namespace rock
 
     void RockConfig::requestImmediateReload() noexcept { _immediateReload.store(true, std::memory_order_release); }
 
-    /**
-     * Frame-thread apply point for every change of the values: a file reload once the watcher's burst settles (or at
-     * once when requested), which carries the preview values too, otherwise a reparse for changed preview values.
-     */
     void RockConfig::processPendingConfigReload()
     {
-        // The watcher only publishes a change notification. Editor bursts are
-        // coalesced without sleeping in the callback or on the game thread.
         const bool immediate = _immediateReload.exchange(false, std::memory_order_acq_rel);
         const bool filesSettled = _reloadPending.load(std::memory_order_acquire) &&
             eventTicks() - _lastFileEventTicks.load(std::memory_order_acquire) >= 200;
@@ -290,11 +259,8 @@ namespace rock
     {
         if (_fileWatch || !_store)
             return;
-        // Watch the directory so creation, replacement and removal of the
-        // optional developer file are observed even when it did not exist.
         _fileWatch = std::make_unique<filewatch::FileWatch<std::string>>(_store->directory().string(),
             [this](const std::string& name, filewatch::Event) {
-                // Windows file names are case-insensitive.
                 if (_stricmp(name.c_str(), config::kPlayerFileName.data()) != 0 &&
                     _stricmp(name.c_str(), config::kDeveloperFileName.data()) != 0)
                     return;

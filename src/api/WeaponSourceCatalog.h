@@ -3,7 +3,6 @@
 
 namespace rock::provider
 {
-    // Owned by PhysicsInteraction. Node addresses never cross the public boundary.
     struct WeaponSourceRecord
     {
         std::uint32_t bodyId{ 0x7FFFFFFF };

@@ -38,8 +38,6 @@ namespace rock::storage_service
             api::ReferenceKey reference{};
         };
 
-        // Access is confined to the established ROCK frame owner. No plugin
-        // pointer or consumer callback is retained by these services.
         std::array<Claim, contract::kMaxClaims> claims;
         std::array<Contact, 2> contacts;
 
@@ -52,9 +50,7 @@ namespace rock::storage_service
             VatsSelectionHighlight highlight;
         };
 
-        // Game thread only. Never destroyed (with displays below): entries hold engine
-        // references and VATS highlights that stop through the engine, which DLL
-        // detach must not reach.
+        // Intentional leak: entries hold engine refs and VATS highlights that must not run at DLL detach.
         std::array<Feedback, 2>& feedback = *new std::array<Feedback, 2>{};
         float pulseClock{};
 
@@ -535,8 +531,6 @@ namespace rock::storage_service
                     stopDisplay(value);
                     return api::Status::TargetUnavailable;
                 }
-                // The existing held-candidate contract retains its pulse. A
-                // passive display never changes that native-global override.
                 if (std::any_of(feedback.begin(), feedback.end(),
                         [](const auto& entry) { return entry.highlight.isActive(); }) ||
                     !VatsSelectionHighlight::stashAvailable()) {
@@ -696,8 +690,6 @@ namespace rock::storage_service
             (void)bodies.releaseAll(validWorld, "consumer-storage-shutdown", [](auto, const auto&) {});
         else
             bodies.clearTracking();
-        // Committed item pins belong to the save, independently of transient
-        // scene/owner leases. The restoring consumer reclaims exact references.
         for (auto& entry : claims)
             if (!entry.stored)
                 entry = {};

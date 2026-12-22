@@ -1,4 +1,3 @@
-// Test-bench telemetry ring writer (contract and thread model in TestbenchTelemetry.h).
 #include "rock_support/TestbenchTelemetry.h"
 
 #include "physics-interaction/PhysicsLog.h"
@@ -17,16 +16,15 @@ namespace rock::testbench_telemetry
     namespace
     {
         constexpr wchar_t kSectionName[] = L"Local\\RPS_Telemetry_ROCK";
-        constexpr std::uint32_t kMagic = 0x54535052; // "RPST", shared with the bench's input ring
+        constexpr std::uint32_t kMagic = 0x54535052; // "RPST"; bump kSchemaVersion on layout change (rps\mcp\rock_ring.py)
         constexpr std::uint32_t kSchemaVersion = 8;
         constexpr std::uint32_t kRecordSize = 2048;
-        constexpr std::uint32_t kCapacity = 8192; // ~20 s at 90 Hz with a full skeleton; readers poll at 10 Hz
+        constexpr std::uint32_t kCapacity = 8192;
         constexpr std::uint32_t kNameTableRepeatFrames = 300;
         constexpr std::size_t kEventQueueCapacity = 512;
         constexpr std::uint32_t kHeaderProducerAlive = 1u << 0;
         constexpr std::uint32_t kHeaderCaptureRunning = 1u << 1;
 
-        // Mods Config's press sets it; the frame thread applies it and owns s_captureActive.
         std::atomic<bool> s_capturePressPending{ false };
         bool s_captureActive = false;
 
@@ -56,7 +54,7 @@ namespace rock::testbench_telemetry
             std::uint64_t qpcFrequency;
             std::uint64_t producerStartQpc;
             std::uint32_t producerPid;
-            std::uint32_t flags; // bit 0: producer alive, bit 1: wheel capture running
+            std::uint32_t flags;
             std::uint8_t reserved[16];
         };
 
@@ -68,7 +66,7 @@ namespace rock::testbench_telemetry
             std::uint16_t payloadSize;
             std::uint32_t frameIndex;
             std::uint64_t qpc;
-            float gameTimeSeconds; // sum of frame deltas since the section was opened
+            float gameTimeSeconds;
             float deltaSeconds;
         };
 
@@ -96,18 +94,18 @@ namespace rock::testbench_telemetry
 
         struct InputRecord
         {
-            std::uint64_t rawPressed; // latest raw OpenVR state
-            std::uint64_t gamePressed; // latest state handed to the game
-            std::uint64_t rawPressedSeen; // OR of every raw read since the previous frame
-            std::uint64_t gamePressedSeen; // OR of every game-facing read since the previous frame
-            std::uint64_t rawTouched; // latest raw capacitive touch bits
-            std::uint64_t rawTouchedSeen; // OR since the previous frame
-            float rawAxes[10]; // latest raw rAxis[0..4] x, y
+            std::uint64_t rawPressed;
+            std::uint64_t gamePressed;
+            std::uint64_t rawPressedSeen;
+            std::uint64_t gamePressedSeen;
+            std::uint64_t rawTouched;
+            std::uint64_t rawTouchedSeen;
+            float rawAxes[10];
             float rawTrigger;
             float gameTrigger;
-            std::uint32_t blankReasons; // OR since the previous frame
-            std::uint32_t reads; // game-facing reads since the previous frame
-            std::uint32_t bypassedReads; // raw reads by RPS UI since the previous frame
+            std::uint32_t blankReasons;
+            std::uint32_t reads;
+            std::uint32_t bypassedReads;
             std::uint32_t pad;
         };
 
@@ -117,8 +115,8 @@ namespace rock::testbench_telemetry
         {
             std::uint32_t flags;
             std::uint32_t droppedEvents;
-            std::uint32_t failedReads; // controller-state reads OpenVR answered false, since the previous frame
-            std::uint32_t noHandRoleReads; // reads for a device in neither hand role, since the previous frame
+            std::uint32_t failedReads;
+            std::uint32_t noHandRoleReads;
             float hmdPosition[3];
             float hmdForward[3];
             HandRecord hand[2];
@@ -126,17 +124,17 @@ namespace rock::testbench_telemetry
             NodeRecord room;
             float roomScale;
             NodeRecord hmdNode;
-            NodeRecord wand[2]; // left (secondary), right (primary)
+            NodeRecord wand[2];
             float playerPosition[3];
-            float playerHeading; // radians
-            NodeRecord rawPose[3]; // head, left, right in OpenVR tracking space (metres)
-            std::uint8_t heldKind[2]; // HeldKind; left, right
+            float playerHeading;
+            NodeRecord rawPose[3];
+            std::uint8_t heldKind[2];
             std::uint16_t pad;
-            std::uint32_t heldFormId[2]; // left, right
-            NodeRecord heldRoot[2]; // left, right; the held reference's body-driven root
+            std::uint32_t heldFormId[2];
+            NodeRecord heldRoot[2];
             std::uint8_t heldRootValid[2];
             std::uint16_t pad2;
-            NodeRecord heldNode[2]; // left, right; the held reference's scene root at frame end
+            NodeRecord heldNode[2];
             std::uint8_t heldNodeValid[2];
             std::uint16_t pad3;
         };
@@ -146,7 +144,7 @@ namespace rock::testbench_telemetry
         struct EventRecord
         {
             std::uint16_t eventType;
-            std::uint8_t hand; // 0 left, 1 right, 255 n/a
+            std::uint8_t hand;
             std::uint8_t detail;
             std::uint32_t formId;
             std::uint32_t targetFormId;
@@ -158,10 +156,9 @@ namespace rock::testbench_telemetry
         static_assert(sizeof(EventRecord) == 84);
 #pragma pack(pop)
 
-        // Skeleton records: header, then poses (SkeletonPose) or NUL-separated names (SkeletonNames).
         struct SkeletonHeader
         {
-            std::uint32_t topologyRevision; // low 32 bits of ROCK's skeleton topology revision
+            std::uint32_t topologyRevision;
             std::uint16_t firstBone;
             std::uint16_t count;
             std::uint16_t totalBones;
@@ -219,7 +216,6 @@ namespace rock::testbench_telemetry
             std::atomic<std::uint32_t> bypassedReads{ 0 };
         };
 
-        // Queued from any thread; `gate` points at a string literal.
         struct PendingEvent
         {
             EventType type;
@@ -230,7 +226,6 @@ namespace rock::testbench_telemetry
             const char* gate;
         };
 
-        // Producer side, owned by the frame thread.
         struct Ring
         {
             HANDLE mapping = nullptr;
@@ -248,9 +243,9 @@ namespace rock::testbench_telemetry
         std::atomic<std::uint32_t> s_noHandRoleReads{ 0 };
         std::mutex s_eventLock;
         std::array<PendingEvent, kEventQueueCapacity> s_events{};
-        std::size_t s_eventCount = 0; // guarded by s_eventLock
-        std::uint32_t s_droppedEvents = 0; // guarded by s_eventLock
-        Ring s_ring; // frame thread only
+        std::size_t s_eventCount = 0;
+        std::uint32_t s_droppedEvents = 0;
+        Ring s_ring;
 
         std::uint64_t queryCounter() noexcept
         {
@@ -300,7 +295,7 @@ namespace rock::testbench_telemetry
             header->producerStartQpc = queryCounter();
             header->producerPid = GetCurrentProcessId();
             header->flags = kHeaderProducerAlive;
-            // Readers validate the magic last, so a half-written header is never accepted.
+            // Write magic last so readers never accept a half-initialized header.
             std::atomic_ref<std::uint32_t>(header->magic).store(kMagic, std::memory_order_release);
 
             s_ring.mapping = mapping;
@@ -516,7 +511,6 @@ namespace rock::testbench_telemetry
         const auto frameIndex = static_cast<std::uint32_t>(frame.frameIndex);
         s_ring.gameTime += frame.deltaSeconds;
 
-        // Events first, so a reader that sees a frame has already seen everything queued before it.
         std::array<PendingEvent, kEventQueueCapacity> events;
         std::size_t eventCount = 0;
         std::uint32_t dropped = 0;

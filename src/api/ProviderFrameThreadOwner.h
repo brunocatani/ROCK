@@ -8,8 +8,6 @@ namespace rock::provider
     class ProviderFrameThreadOwner
     {
     public:
-        // Called only from FRIK FrameBegin, never from a graph observation or
-        // an API caller. The owner remains fixed for the plugin lifetime.
         bool beginFrame(std::uint32_t thread) noexcept
         {
             if (!thread)

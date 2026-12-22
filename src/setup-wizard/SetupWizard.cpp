@@ -31,11 +31,8 @@ namespace rock::setup_wizard
         namespace fw = rpsui::api::framework;
         using rpsui::api::Result;
 
-        // Game units (about 70 per metre): the panel's default width, its layout at the size Mods
-        // Config FO4 VR shows its menu's at Mods Config's default fScale. It opens where Mods Config's
-        // menu opens, at that size for the player's fScale (RPS UI's getOpeningPose).
         constexpr float kPhysicalWidth = 160.0f;
-        // The five buttons RPS UI can capture: B/Y, grip, A/X, stick click, trigger.
+        // B/Y, grip, A/X, stick click, trigger.
         constexpr std::uint64_t kCaptureButtons = (1ull << 1) | (1ull << 2) | (1ull << 7) | (1ull << 32) | (1ull << 33);
 
         enum class AutoOpen : std::uint8_t
@@ -45,19 +42,11 @@ namespace rock::setup_wizard
             WhenFree,
         };
 
-        // Raise when the wizard gains something every player should see once (a new page, new
-        // controls or options): players whose [SetupWizard] ShownEdition is lower see it again.
         constexpr int kEdition = 2;
-        // How long the game has to stay free before the wizard opens by itself.
         constexpr auto kFreeTime = std::chrono::seconds(10);
         std::atomic<bool> g_newGameStarting{ false };
 
-        /*
-         * The connection fields belong to the frame thread (update, onSessionLoaded).
-         * The panel guards its own state; RPS UI may hold its own locks while it runs
-         * the panel and input callbacks, so no call into RPS UI is made from inside
-         * the panel. The input callback reads `input` and `inputToken` through the atomics.
-         */
+        // Do not call into RPS UI from inside panel callbacks (RPS UI may hold internal locks).
         struct State
         {
             const fw::Api* framework{ nullptr };
@@ -68,15 +57,11 @@ namespace rock::setup_wizard
             bool absentReported{ false };
             std::atomic<const rpsui::api::input::Api*> input{ nullptr };
             std::atomic<std::uint64_t> inputToken{ 0 };
-            // The automatic opening: armed by each game load until the wizard has opened in
-            // this game start; on a new game it first waits for the mirror to close.
             AutoOpen autoOpen{ AutoOpen::Off };
             bool mirrorSeen{ false };
             bool openedThisRun{ false };
-            // The pending open is the automatic one, and the open wizard was opened that way.
             bool autoOpenRequested{ false };
             bool autoOpened{ false };
-            // A game menu interrupted the automatically opened wizard: it comes back with its pages as they were.
             bool resume{ false };
             std::chrono::steady_clock::time_point quietSince{};
             auto_open_gate::Reading lastReading{};
@@ -91,21 +76,16 @@ namespace rock::setup_wizard
 
         std::atomic<bool> g_openRequested{ false };
 
-        // Game thread, every input frame: keeps the controllers captured while open, so the
-        // game and ROCK's gameplay ignore the buttons that work the panel.
         void RPSUI_CALL onInput(const rpsui::api::input::Frame* frame, void*) noexcept
         {
             auto& s = state();
             const auto* input = s.input.load(std::memory_order_acquire);
             if (!frame || !input || !s.wizard.isOpen()) return;
-            // Renewed every callback while open; it lapses by itself three callbacks after the wizard closes.
             rpsui::api::input::Capture capture{};
             capture.buttons[0] = kCaptureButtons;
             capture.buttons[1] = kCaptureButtons;
             (void)input->capture(s.inputToken.load(std::memory_order_acquire), &capture);
         }
-
-        // ---- binding -----------------------------------------------------------------------
 
         bool bind(State& s)
         {
@@ -142,7 +122,6 @@ namespace rock::setup_wizard
             panel.minimumPhysicalWidth = 72.0f;
             panel.maximumPhysicalWidth = kPhysicalWidth * 2.0f;
             panel.sortOrder = 300;
-            // Curved as Mods Config's menu is, so going between them does not change the view.
             panel.flags = static_cast<std::uint32_t>(fw::PanelFlag::ConfigNavigation) |
                 static_cast<std::uint32_t>(fw::PanelFlag::Movable) | static_cast<std::uint32_t>(fw::PanelFlag::Curved);
             panel.imgui = RPSUI_IMGUI_BUILD();
@@ -184,8 +163,6 @@ namespace rock::setup_wizard
             return true;
         }
 
-        // Frame thread, outside the panel: the player's finish. The settings store and SteamVR
-        // are called here, then the result goes back to the panel. False: close the wizard.
         [[nodiscard]] bool finish(State& s, const Requests& requests)
         {
             FinishResult result{};
@@ -198,10 +175,6 @@ namespace rock::setup_wizard
             return s.wizard.finished(*requests.finish, result);
         }
 
-        // Frame thread, while the wizard is closed. Once the game has been free for kFreeTime
-        // (on a new game: after the mirror), opens the wizard when this ROCK brings a newer
-        // edition of it, ROCK has a SteamVR binding to offer, or it is coming back from a game
-        // menu that interrupted it. Logs each change of the gate's reading while armed.
         void autoOpenWhenFree(State& s)
         {
             if (s.autoOpen == AutoOpen::Off) return;
@@ -247,8 +220,6 @@ namespace rock::setup_wizard
             g_openRequested.store(true, std::memory_order_release);
         }
 
-        // Frame thread: the wizard opened by itself. Records the edition shown so it opens
-        // that way once per edition.
         void recordShownEdition()
         {
             if (g_rockConfig.rockSetupWizardShownEdition >= kEdition) return;
@@ -258,7 +229,6 @@ namespace rock::setup_wizard
                 ROCK_LOG_WARN(Config, "Setup wizard could not save SetupWizard.ShownEdition: {}", error);
         }
 
-        // Frame thread.
         void close(State& s, const char* reason)
         {
             if (!s.wizard.isOpen()) return;
@@ -277,10 +247,6 @@ namespace rock::setup_wizard
         return true;
     }
 
-    /**
-     * Open or about to open. A request that update() could not honour (no headset pose, a game menu
-     * holding the controllers, RPS UI gone) is cleared there, so this turns false on that frame.
-     */
     bool isActive() noexcept
     {
         return g_openRequested.load(std::memory_order_acquire) || state().wizard.isOpen();
@@ -298,7 +264,6 @@ namespace rock::setup_wizard
                     const bool automatic = std::exchange(s.autoOpenRequested, false);
                     const bool resume = automatic && std::exchange(s.resume, false);
                     if (s.wizard.isOpen()) {
-                        // Already open.
                     } else if (input_remap_runtime::isMenuInputActive()) {
                         ROCK_LOG_INFO(Config, "Setup wizard not opened: a game menu has the controllers");
                         if (automatic) {
@@ -338,8 +303,6 @@ namespace rock::setup_wizard
             } else if (input_remap_runtime::isMenuInputActive()) {
                 const bool wasAutomatic = s.autoOpened;
                 close(s, "a game menu opened");
-                // A message box or scene menu took over the wizard that opened by itself: it
-                // comes back where the player was once the game is free again.
                 if (wasAutomatic) {
                     s.resume = true;
                     s.autoOpen = AutoOpen::WhenFree;

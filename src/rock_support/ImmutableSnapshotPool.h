@@ -1,5 +1,3 @@
-// Fixed-capacity pool of reusable snapshot buffers handed out as shared_ptr,
-// so a producer can publish frames to a reader thread without allocating.
 #pragma once
 
 #include <array>
@@ -8,9 +6,6 @@
 
 namespace rock::immutable_snapshot
 {
-    // Single-producer pool for immutable snapshots published through shared_ptr.
-    // The pool owns one reference to every allocated buffer. A use_count above
-    // one means a buffer is still published or held by the compositor thread.
     template <class Snapshot, std::size_t Capacity>
     class SnapshotPool
     {

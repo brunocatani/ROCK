@@ -1,7 +1,3 @@
-// Private PlayerController service operations. Included after shared owner/lifecycle helpers.
-// They fill provider API major-2 PlayerController records directly; the
-// endpoint has already validated the caller's records.
-
     api::Status getPlayerControllerState(
         std::uint64_t /*ownerToken*/,
         api::playercontroller::PlayerControllerState& outState)

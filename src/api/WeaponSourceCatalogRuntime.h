@@ -6,8 +6,7 @@
 
 namespace rock::provider
 {
-    // Game-thread catalog. Pins prevent address reuse from inheriting an old key;
-    // removed nodes are released on refresh, and shutdown releases the catalog.
+    // Pins prevent freed-node address reuse from inheriting an old key.
     struct WeaponSourceCatalog
     {
         struct Entry
@@ -18,10 +17,10 @@ namespace rock::provider
 
         static constexpr std::size_t Capacity = 4096;
         inline static std::atomic<std::uint64_t> nextKey{ 1 };
-        std::array<Entry, Capacity> entries{}; // Sorted by node address.
+        std::array<Entry, Capacity> entries{};
         std::uint32_t count{};
         std::uint64_t generation{};
-        RE::NiAVObject* root{}; // Pinned by its catalog entry.
+        RE::NiAVObject* root{};
         bool overflow{};
 
         void clear()

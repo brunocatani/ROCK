@@ -1,5 +1,3 @@
-// Menu open/close tracking: whether a game-stopping menu, the scope menu or the
-// Pip-Boy is open, kept from the UI's MenuOpenCloseEvent stream.
 #pragma once
 
 #include "rock_support/Logger.h"
@@ -11,8 +9,6 @@
 
 namespace rock::fo4vr
 {
-    // ROCK only needs three menu facts. Keeping a fixed state table avoids the
-    // Framework handler's dynamic map and makes repeated open/close events idempotent.
     class GameMenusHandler final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
     {
     public:

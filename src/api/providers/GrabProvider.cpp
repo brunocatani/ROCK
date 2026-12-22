@@ -67,7 +67,6 @@ namespace rock::api::grab
                 [&] { return p::runtime::requestPowerArmorGrab(owner, *request, *outCommandId); });
         }
 
-        // An inventory grab is a force grab that first drops one owned item.
         Status ROCK_CALL requestInventoryGrab(OwnerToken owner, const InventoryGrabRequest* request,
             std::uint64_t* outCommandId) noexcept
         {
@@ -138,8 +137,6 @@ namespace rock::api::grab
                 return s;
             if (!validHand(hand))
                 return Status::InvalidArgument;
-            // The service copies an immutable-value publication under s_snapshotMutex;
-            // it does not read live hands, so F4SE tasks get the same safe snapshot.
             return invoke(owner, kInterfaceId, 1, false,
                 [&] { return p::runtime::getHandInteractionState(owner, hand, *outState); });
         }
